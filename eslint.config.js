@@ -22,6 +22,8 @@ export default tseslint.config(
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
       ],
       '@typescript-eslint/consistent-type-imports': 'error',
+      // TypeScript optional props are undefined by default; requiring defaults fights the types.
+      'vue/require-default-prop': 'off',
     },
   },
   prettier,
