@@ -1,0 +1,24 @@
+# Runs Enlighten on http://localhost:3000.
+#
+# The port is bound to 127.0.0.1 because Milestone 1 has no login: anyone who can reach the
+# server can change devices. To use it from tablets on the AV network, change the port line
+# to "3000:3000" only on a network you trust, until authentication arrives.
+services:
+  enlighten:
+    build: .
+    image: enlighten:dev
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:3000:3000'
+    environment:
+      # Used on first start only; rename later in the admin UI or API.
+      ENLIGHTEN_SITE_NAME: Example Church
+      ENLIGHTEN_ROOM_NAME: Main Auditorium
+      # Adds a simulator device when there are no devices, so there is something to try.
+      ENLIGHTEN_DEMO: 'true'
+      LOG_LEVEL: info
+    volumes:
+      - enlighten-data:/data
+
+volumes:
+  enlighten-data:
