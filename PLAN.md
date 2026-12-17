@@ -1,0 +1,249 @@
+# Enlighten: requirements and architecture
+
+Dec 17, 2026 · @Charles V Garwood
+
+## Overview and goals
+
+Enlighten is a locally hosted control system that lets untrained volunteers run a room’s sound, lighting, video and screens from simple touch panels, without touching the dLive surface, the Onyx desk or the ATEM. It combines Bitfocus Companion’s broad device control, Home Assistant’s entity and automation model, and Q-SYS-style end-user panels. Phase 1 targets the main auditorium. The project will be open source under the Apache 2.0 license.
+
+**Goals**
+
+- Volunteers can run a service from an iPad: mic mutes and levels, music playback, lighting looks, screen sources and slides.
+- An admin with some technical knowledge builds and assigns dashboards in the UI, with no code.
+- Every panel shows live state from the equipment, not just the last button pressed.
+- Automations handle power sequencing, schedules and room presets.
+- Enlighten keeps working when the internet drops. The building is usually online, but no core function depends on it.
+
+**Design principles**
+
+- **Local control first.** Use a device’s local API instead of its cloud API wherever one exists. Cloud-only features such as Spotify show as unavailable when the internet is down; everything else keeps running.
+- **Abstract the gear.** Panels bind to named entities (“Pastor mic, level”), not device addresses (“dLive input 3 fader”). Swapping a device means re-pointing an entity, not rebuilding panels.
+- **State is the source of truth.** Every driver pushes state into one store. Panels, automations and integrations all read the same live values.
+- **Safe by default.** Panels are limited to what their role allows, faders have ceilings, and panels can be locked during a service.
+- **One instance per room.** Each space runs its own server. No room can control another room’s equipment unless it is deliberately linked.
+
+## Scope and deployment
+
+Each room runs its own standalone instance; phase 1 is the main auditorium only. The children’s auditorium and youth center get their own instances later.
+
+**Deployment model**
+
+- One server per room, each with its own devices, dashboards, users and automations.
+- Entity IDs are namespaced (`site/room/device/entity`), so a later building-wide overview can link several instances without a data migration.
+- No redundancy or failover is required.
+
+**Host hardware**
+
+| Host | Fit |
+| --- | --- |
+| Mini PC (N100-class or better) | Recommended. Comfortable headroom for Companion modules and a co-hosted Home Assistant. |
+| Server VM | Fine wherever the building already has a hypervisor on the AV network. |
+| Raspberry Pi 5 (8 GB, SSD) | Adequate for phase 1. Each Companion module runs as its own process in phase 2, so memory is the limit to watch. |
+
+The server ships as a Docker image and a standalone installer. It needs a fixed IP on the AV network and reachability to every device it controls.
+
+**Out of scope for phase 1:** other rooms, remote access from outside the building, Dante, mixer routing and EQ, and alerting.
+
+## Users, panels and safeguards
+
+Wall panels are adopted devices that never log in; people log in only from phones and laptops.
+
+**Roles**
+
+| Role | Signs in from | Can do |
+| --- | --- | --- |
+| Panel (adopted device) | Wall iPad or Android kiosk, no login | Use the dashboards assigned to that device |
+| Technician | Phone, laptop, desktop | Open any panel their account is granted, including ones assigned to wall devices; override a panel lock with permission |
+| Admin | Laptop, desktop | Everything: devices, entities, dashboards, users, automations, backup and restore |
+
+**Device adoption**
+
+1. A new tablet opens the server URL and shows a pairing code.
+2. An admin approves the code in the admin UI, names the device (“Booth left”, “Stage right wall”) and assigns its dashboards.
+3. The device stores a long-lived token. Admins can revoke or reassign it at any time.
+
+Kiosk lockdown uses Guided Access on iPad and a kiosk browser (for example Fully Kiosk Browser) on Android. The UI installs as a PWA.
+
+**Safeguards**
+
+- **Panel lock.** A room-wide “service lock” disables chosen controls on chosen panels, so they cannot override the booth. Locks can be set by hand, by schedule or by automation. Locked controls show their live state but do not respond. A technician can unlock with a PIN or from their account.
+- **Fader ceilings.** Each level control has a maximum (and optional minimum) set by the admin.
+- **Confirmations.** Scene recalls and other disruptive actions can require a confirm tap.
+- **Reset room.** A “service defaults” action returns mutes, levels, sources and looks to a known state.
+- **Audit trail.** Every command records who or what sent it: a panel, a user or an automation.
+
+## Architecture
+
+A single Node.js/TypeScript server holds one live state store; drivers write equipment state into it and every client reads from it over WebSocket.
+
+*Diagram: Every panel and automation reads one live state store (architecture · clients, server, drivers)*
+
+Clients never talk to equipment directly: every command passes through the server, and every driver reports state back into the one store. Dashed parts arrive in phase 2.
+
+**Entity and capability model**
+
+- A **device** is one piece of equipment with its connection settings (the dLive MixRack, the ATEM).
+- A **driver** knows how to talk to one kind of device and exposes its **entities**.
+- An **entity** is one controllable thing with typed **capabilities**: `level`, `mute`, `power`, `source-select`, `transport`, `trigger`, `now-playing`, `status`.
+- An admin can give an entity a friendly name and group it into a **room** or **zone**, so panels show “Pastor mic” instead of “Input 3”.
+- A **scene** captures target states across many entities (“Sunday service”, “All off”) and can be recalled from a panel or an automation.
+
+**State sync**
+
+- Clients subscribe to the entities on their dashboards and receive changes as they happen.
+- Commands go client → server → driver. The panel updates when the device confirms the change, with a short pending state if it has not confirmed yet.
+- Each entity also reports connection health, so panels can grey out controls when a device is offline.
+
+**Drivers**
+
+- Native drivers are TypeScript packages with a manifest: config fields, entities, actions and state.
+- The driver interface deliberately mirrors Companion’s model (config fields, actions, feedbacks, variables), so the phase 2 Companion module host is a thin adapter.
+- A **generic device** driver lets an admin define simple TCP, UDP, HTTP, OSC or MIDI commands in the UI for gear with no driver.
+- A **Home Assistant bridge** imports HA entities (lights, climate, switches, plugs) over HA’s WebSocket API. It connects by URL and access token, so HA can run on the same host or on a separate one.
+
+**Storage, backup and export**
+
+- Configuration lives in SQLite and is edited through the UI.
+- An admin can export the whole configuration as one JSON file and import it into another instance, similar to Companion’s export. That supports backups, cloning a room setup and sharing templates between churches.
+- Secrets (API keys, passwords) are stored separately and are left out of exports unless the admin opts in.
+
+**Stack**
+
+| Layer | Choice |
+| --- | --- |
+| Server | Node.js + TypeScript, Fastify, WebSocket |
+| Storage | SQLite via Drizzle or Kysely |
+| Admin UI | Vue 3 + Vite, Tailwind, Reka UI / shadcn-vue (headless, not Material) |
+| Operator panels | Vue 3, custom touch components (faders, toggles, pickers), per-dashboard themes |
+| Packaging | Docker image plus a standalone installer |
+
+## Device support
+
+Every device in the main auditorium has a usable network protocol, and most report state back; Onyx feedback and the dLive’s unprompted updates still need testing on our hardware.
+
+| Device | Protocol | Phase 1 capabilities | Feedback | Phase |
+| --- | --- | --- | --- | --- |
+| Allen & Heath dLive | A&H MIDI over TCP to the MixRack | Input fader level, input mute, DCA level, DCA mute, scene recall | To verify: what the MixRack sends unprompted vs. what must be queried | 1 |
+| Blackmagic ATEM | `atem-connection` (npm) | Program/preview source, cut/auto, keyer on/off, macros | Full live state | 1 |
+| ProPresenter 7 (2 machines: side screens, LED wall) | Official REST API with streaming status | Next/previous slide, trigger presentation or cue, clear layers, looks, timers | Current slide, layers, timers | 1 |
+| Blackmagic Videohub | Text protocol, TCP port 9990 | Route input to output, labels | Full routing table, pushed on change | 1 |
+| Roku TVs | ECP (HTTP, port 8060) | Power, input, app launch, keypress | Polled: power, active app | 1 |
+| Onyx | Telnet remote | Cuelist go, release, pause; playback level | To verify: active cuelist status | 1 |
+| Music on the Mac Mini | Small host agent on the Mac, scripting Music and Spotify through AppleScript | Play, pause, next, playlist select, volume | Now playing, position, state | 1 |
+| Bitfocus Companion | Companion HTTP API (button press) | Press existing Companion buttons during migration | None | 1 (bridge) |
+| Home Assistant | HA WebSocket API | Lights, switches, smart plugs, climate | Full live state | 1 |
+| Wake-on-LAN | Magic packet | Wake PCs (Onyx PC, both ProPresenter machines) | None (pair with a ping check) | 1 |
+| Companion modules | Module host (`@companion-module/base` IPC) | Long-tail device support | Variables, boolean feedbacks | 2 |
+| sACN / Art-Net output | E1.31 / Art-Net | Simple stored lighting looks for rooms without a console | Not applicable | 2 |
+| dLive routing and EQ | A&H MIDI over TCP | Patching, EQ, dynamics | To verify | 2 |
+| Dante | No official open API; community reverse-engineered tools | Subscription routing | Limited | 3 |
+
+**Notes on the current setup**
+
+- **Music.** iTunes/Music and Spotify both run on the Mac Mini. A lightweight host agent on that Mac exposes them to the server. Music works offline; Spotify needs internet, so panels show it as unavailable when the connection is down.
+- **Two ProPresenter machines.** One runs the side screens (slides, lower thirds) and the other the LED wall backdrop; neither is the music Mac. Each is its own device, so a panel can target either one or both, and the power-on sequence wakes both.
+- **Onyx DMX output.** The Onyx PC stays on, but the NX-Wing that outputs DMX does not. Putting the NX-Wing on a smart plug (through Home Assistant) lets the power-on sequence bring it up.
+- **Companion migration.** Companion currently powers on the Roku TVs, fires ProPresenter graphics, and controls ATEM inputs, keyers and lighting from other stations. Native drivers cover all of these in phase 1. The Companion button bridge keeps anything not yet migrated working.
+- **Stream Deck.** A Companion module for this system (phase 2) exposes its entities as Companion actions, feedbacks and variables, which gives Stream Deck support through Companion.
+
+## Dashboards and UI
+
+Admins build dashboards in a grid editor by placing widgets and binding each one to an entity; operators see only the finished panel.
+
+**Widgets (phase 1)**
+
+| Widget | Binds to | Notes |
+| --- | --- | --- |
+| Fader | `level` | Vertical or horizontal; admin-set ceiling and floor; optional meter later |
+| Mute / toggle | `mute`, `power` | Large touch target, colour shows live state |
+| Button | `trigger`, scene, automation | Optional confirm tap |
+| Source picker | `source-select` | ATEM program, Videohub route, TV input |
+| Now playing | `now-playing`, `transport` | Track, artist, play/pause/next, playlist select |
+| Slide control | ProPresenter | Next, previous, clear, current slide |
+| Lighting looks | Onyx cuelists, HA lights | Row of look buttons with the active one lit |
+| Status | `status`, device health | Device online/offline, lock state, sequence progress |
+| Label / group | None | Headings, separators, instructions for volunteers |
+
+**Builder**
+
+- Grid layout that adapts to tablet, phone and desktop sizes, with a preview of each.
+- Per-dashboard themes (colours, size of touch targets, light or dark) with no Material styling.
+- Dashboards are assigned to adopted devices and granted to technician accounts.
+- Lock rules are set per control: which controls go read-only when the room is in service lock.
+
+**Operator experience**
+
+- Every control shows live state and a clear disabled look when locked or when its device is offline.
+- No hidden menus, long-presses or gestures needed for routine tasks.
+- A visible lock indicator, so volunteers know why a control is not responding.
+
+**First volunteer panel: dLive inputs**
+
+| Channel | Source | Panel controls |
+| --- | --- | --- |
+| VIP1 | Wireless handheld mic | Fader, mute |
+| VIP2 | Wireless handheld mic | Fader, mute |
+| Headset | Headset mic | Fader, mute |
+| Video playback | Main ProPresenter CG computer | Fader, mute |
+| Music | Mac Mini (Music, Spotify) | Fader, mute, paired with the now-playing widget |
+
+DCAs are not on the first panel; they can be added once the input layout is proven. Each fader gets a ceiling set by the admin.
+
+## Automation
+
+Automations are ordered step sequences with triggers and conditions, built in a form-based editor rather than a node graph.
+
+**Building blocks**
+
+- **Triggers:** schedule (time, day of week), panel button, entity state change, server startup, device connected or disconnected.
+- **Conditions:** entity state, time window, room lock state.
+- **Steps:** set an entity, recall a scene, press a Companion button, wait a fixed time, wait until a state is true (with a timeout), set or clear the panel lock, run another automation.
+- **Failure handling:** each wait-until step chooses what happens on timeout: continue, retry or abort. Aborts show on the status widget and in the log. Each device stores a default start-up wait and timeout, which sequences use unless a step overrides them.
+- **Run modes:** an automation cannot start twice at once unless the admin allows it. A running sequence can be cancelled from a panel.
+
+**Example: Sunday power-on**
+
+Trigger: Sunday at 7:00, or the “Room on” button.
+
+1. Wake the Onyx PC and both ProPresenter machines (Wake-on-LAN); wait until all three answer, using each device’s timeout.
+2. Turn on the NX-Wing smart plug; wait its start-up time (a few seconds).
+3. Power on the Roku TVs; wait until each reports on, timeout 60 s, then continue.
+4. Recall the dLive “Service default” scene.
+5. Set the ATEM program to the ProPresenter input; set Videohub routes to defaults.
+6. Fire the Onyx “Walk-in” cuelist.
+7. Start the walk-in playlist on the Mac Mini at a set volume.
+
+A matching “Room off” runs in reverse with longer delays before amplifier and DMX power-down. Every wait and timeout is configurable per device and per step, because a PC or Mac that decides to install updates can take minutes, while the NX-Wing is up in seconds. A step that times out follows its failure rule instead of stalling the whole sequence.
+
+**Service lock example:** at 9:55 on Sundays, set the service lock; at 11:30, release it.
+
+## Roadmap
+
+Phase 1 ships everything the main auditorium needs for a Sunday service; phases 2 and 3 add other rooms, more equipment and building-wide features. No dates are set yet.
+
+*Diagram: Phase 1 delivers a complete Sunday service in the main auditorium (roadmap · 3 phases, 2 gates)*
+
+Each phase starts once the gate before it is met: phase 2 waits for a full service run from panels alone, phase 3 for a second room running on its own instance.
+
+## Risks and open questions
+
+The largest technical unknowns are dLive feedback, Onyx feedback and Dante; each has a fallback that keeps phase 1 on track.
+
+| Risk | Impact | Mitigation |
+| --- | --- | --- |
+| dLive sends little state unprompted | Faders on panels drift from the desk | Query on connect and poll the bound channels; test against our MixRack early |
+| Onyx Telnet gives limited status | Look buttons cannot show which look is live | Track the last look sent; check what the current Onyx release reports for active cuelists |
+| Companion module API changes between versions | Module host breaks on upgrade | Pin a supported API version; test a fixed set of modules |
+| Dante has no official open control API | Routing feature may be fragile | Keep Dante in phase 3; evaluate community tools before committing |
+| Spotify needs internet | Music fails when the connection drops | Show Spotify as unavailable; keep a local Music playlist as fallback |
+| Pi 5 runs out of memory with many Companion modules | Slow or unstable server | Recommend a mini PC for rooms using the module host |
+
+**Open questions**
+
+- [x] Project name: Enlighten.
+- [x] License: Apache 2.0.
+- [x] First panel inputs: VIP1, VIP2, Headset, Video playback, Music.
+- [x] ProPresenter: two machines (side screens, LED wall), separate from the music Mac.
+- [x] Onyx: current release, with each look as a cuelist.
+- [x] Home Assistant: same host or separate; the bridge supports both.
+- [x] Start-up times: configurable per device and per step.

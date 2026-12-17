@@ -1,0 +1,7 @@
+packages:
+  - packages/*
+  - drivers/*
+  - apps/*
+
+allowBuilds:
+  esbuild: true
