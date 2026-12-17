@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import type { DriverManifest } from '@enlighten/core';
 import { manifest as simulator } from '@enlighten/driver-simulator/manifest';
+import { manifest as videohub } from '@enlighten/driver-videohub/manifest';
 
 export interface RegisteredDriver {
   manifest: DriverManifest;
@@ -35,5 +36,6 @@ export class DriverRegistry {
 export function builtInDrivers(): DriverRegistry {
   return new DriverRegistry([
     { manifest: simulator, entry: entryOf('@enlighten/driver-simulator') },
+    { manifest: videohub, entry: entryOf('@enlighten/driver-videohub') },
   ]);
 }

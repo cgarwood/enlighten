@@ -48,6 +48,12 @@ importers:
         specifier: workspace:*
         version: link:../../packages/core
 
+  drivers/videohub:
+    dependencies:
+      '@enlighten/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+
   packages/core:
     dependencies:
       zod:
@@ -62,6 +68,9 @@ importers:
       '@enlighten/driver-simulator':
         specifier: workspace:*
         version: link:../../drivers/simulator
+      '@enlighten/driver-videohub':
+        specifier: workspace:*
+        version: link:../../drivers/videohub
       '@fastify/static':
         specifier: ^11.0.0
         version: 11.0.0
