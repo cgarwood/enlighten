@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@enlighten/core": "workspace:*",
+    "@enlighten/driver-atem": "workspace:*",
     "@enlighten/driver-simulator": "workspace:*",
     "@enlighten/driver-videohub": "workspace:*",
     "@fastify/static": "^11.0.0",

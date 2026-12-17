@@ -4,5 +4,6 @@ packages:
   - apps/*
 
 allowBuilds:
+  '@julusian/freetype2': true
   better-sqlite3: true
   esbuild: true
