@@ -5,7 +5,7 @@
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
-import type { EntitySnapshot, ServerMessage } from '@enlighten/core';
+import type { EntityId, EntitySnapshot, ServerMessage } from '@enlighten/core';
 import { createServer, type EnlightenServer } from '../src/app.ts';
 
 /** A WebSocket client that records messages and can wait for a matching one. */
@@ -84,7 +84,8 @@ describe('server with the simulator driver', () => {
   let wsUrl: string;
   let deviceId: string;
   let client: TestClient;
-  const entity = (key: string) => `example-church/main-auditorium/${deviceId}/${key}`;
+  const entity = (key: string): EntityId =>
+    `example-church/main-auditorium/${deviceId}/${key}`;
 
   const api = async (path: string, init?: RequestInit) => {
     const response = await fetch(`${base}${path}`, {
