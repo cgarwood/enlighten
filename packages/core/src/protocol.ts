@@ -1,0 +1,92 @@
+/**
+ * The WebSocket protocol between clients (panels, admin pages) and the server.
+ * See docs/protocol.md.
+ *
+ * Every message is a JSON object with a `type`. Client messages are validated with Zod on
+ * arrival; server messages are typed but trusted.
+ */
+import { z } from 'zod';
+import type { CapabilityType, TelemetryCapabilityType } from './capabilities.ts';
+import type { CommandError } from './commands.ts';
+import type { DeviceStatus } from './driver.ts';
+import type { Availability, EntitySnapshot } from './entity.ts';
+import type { EntityId } from './ids.ts';
+
+export const PROTOCOL_VERSION = 1;
+export const WEBSOCKET_PATH = '/ws';
+
+// --- client → server ------------------------------------------------------------------------
+
+const EntitySelection = z.union([z.literal('*'), z.array(z.string()).max(10_000)]);
+
+export const ClientMessage = z.discriminatedUnion('type', [
+  z.strictObject({
+    type: z.literal('hello'),
+    protocol: z.number().int(),
+    client: z.strictObject({ name: z.string().max(200).optional() }).optional(),
+  }),
+  /** Receive a snapshot of these entities, then every change to them. */
+  z.strictObject({ type: z.literal('subscribe'), entities: EntitySelection }),
+  z.strictObject({ type: z.literal('unsubscribe'), entities: EntitySelection }),
+  /** Receive telemetry frames (e.g. meters) for these entities, at most `maxRateHz` a second. */
+  z.strictObject({
+    type: z.literal('telemetry-subscribe'),
+    entities: EntitySelection,
+    maxRateHz: z.number().min(1).max(60).optional(),
+  }),
+  z.strictObject({ type: z.literal('telemetry-unsubscribe'), entities: EntitySelection }),
+  /** Ask the server to run a command. `id` is chosen by the client and echoed in the result. */
+  z.strictObject({
+    type: z.literal('command'),
+    id: z.string().min(1).max(64),
+    command: z.strictObject({
+      entityId: z.string(),
+      capability: z.string(),
+      action: z.string(),
+      params: z.unknown().optional(),
+    }),
+  }),
+  /** Measure round-trip time and the server's clock, for clock display. */
+  z.strictObject({ type: z.literal('ping'), id: z.string().min(1).max(64) }),
+]);
+export type ClientMessage = z.infer<typeof ClientMessage>;
+
+// --- server → client ------------------------------------------------------------------------
+
+export interface NamedId {
+  id: string;
+  name: string;
+}
+
+export interface TelemetryFrame {
+  entityId: EntityId;
+  capability: TelemetryCapabilityType;
+  values: number[];
+}
+
+export type ServerMessage =
+  | {
+      type: 'welcome';
+      protocol: number;
+      /** Server time (epoch ms) when sent, for clock display. Refine with `ping`. */
+      serverTime: number;
+      site: NamedId;
+      room: NamedId;
+    }
+  /** The current state of the entities just subscribed to. */
+  | { type: 'snapshot'; entities: EntitySnapshot[] }
+  /** Entities that were added, redefined or removed while subscribed. */
+  | { type: 'entities'; upsert: EntitySnapshot[]; remove: EntityId[] }
+  /** The confirmed new state of one capability (the whole capability state). */
+  | { type: 'state'; entityId: EntityId; capability: CapabilityType; state: unknown }
+  | { type: 'availability'; entities: Record<EntityId, Availability> }
+  /** One batch of telemetry. Frames may be dropped under load; only the latest matters. */
+  | { type: 'telemetry'; frames: TelemetryFrame[] }
+  /** Sent to every client when a device's status changes. */
+  | { type: 'device-status'; deviceId: string; status: DeviceStatus; message?: string }
+  | { type: 'command-result'; id: string; ok: true }
+  | { type: 'command-result'; id: string; ok: false; error: CommandError }
+  | { type: 'pong'; id: string; serverTime: number }
+  | { type: 'error'; code: 'bad_message' | 'unsupported_protocol'; message: string };
+
+export type ServerMessageType = ServerMessage['type'];

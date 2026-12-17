@@ -1,0 +1,178 @@
+import { describe, expect, expectTypeOf, it } from 'vitest';
+import {
+  clockValueAt,
+  defaultConfig,
+  makeEntityId,
+  parseEntityId,
+  slugify,
+  validateActionParams,
+  validateCapabilityState,
+  validateConfig,
+  validateLocalEntityDefinition,
+  ClientMessage,
+  type Command,
+  type ConfigField,
+  type LocalCommand,
+} from './index.ts';
+
+describe('entity ids', () => {
+  it('round-trips site/room/device/entity', () => {
+    const id = makeEntityId({
+      site: 'example-church',
+      room: 'main-auditorium',
+      device: 'k3x9',
+      entity: 'ch1',
+    });
+    expect(id).toBe('example-church/main-auditorium/k3x9/ch1');
+    expect(parseEntityId(id)).toEqual({
+      site: 'example-church',
+      room: 'main-auditorium',
+      device: 'k3x9',
+      entity: 'ch1',
+    });
+  });
+
+  it('rejects malformed ids', () => {
+    expect(parseEntityId('a/b/c')).toBeNull();
+    expect(parseEntityId('a/b/c/D')).toBeNull();
+    expect(() => makeEntityId({ site: 'a', room: 'b', device: 'c/d', entity: 'e' })).toThrow();
+  });
+
+  it('slugifies display names', () => {
+    expect(slugify('Example Church')).toBe('example-church');
+    expect(slugify('  Main Auditorium!  ')).toBe('main-auditorium');
+    expect(slugify('Café')).toBe('cafe');
+    expect(slugify('***')).toBe('unnamed');
+  });
+});
+
+describe('capabilities', () => {
+  it('validates state', () => {
+    expect(validateCapabilityState('level', { value: 0.5 }).ok).toBe(true);
+    expect(validateCapabilityState('level', { value: 1.5 }).ok).toBe(false);
+    expect(validateCapabilityState('power', { state: 'turning-on' }).ok).toBe(true);
+    expect(validateCapabilityState('power', { state: 'warming' }).ok).toBe(false);
+    expect(validateCapabilityState('trigger', {}).ok).toBe(false);
+  });
+
+  it('validates action params, treating missing params as empty', () => {
+    expect(validateActionParams('mute', 'toggle', undefined).ok).toBe(true);
+    expect(validateActionParams('mute', 'set', { muted: true }).ok).toBe(true);
+    expect(validateActionParams('mute', 'set', { muted: 'yes' }).ok).toBe(false);
+    expect(validateActionParams('mute', 'explode', {}).ok).toBe(false);
+    expect(validateActionParams('trigger', 'fire', { extra: 1 }).ok).toBe(false);
+  });
+
+  it('predicts a clock from its reference point', () => {
+    const countdown = { kind: 'countdown', ms: 60_000, at: 1_000, rate: -1 } as const;
+    expect(clockValueAt(countdown, 11_000)).toBe(50_000);
+    expect(clockValueAt({ ...countdown, rate: 0 }, 11_000)).toBe(60_000);
+  });
+
+  it('validates entity definitions including capability metadata', () => {
+    const good = validateLocalEntityDefinition({
+      key: 'ch1',
+      name: 'Channel 1',
+      capabilities: { level: { hasDb: true }, mute: {} },
+    });
+    expect(good.ok).toBe(true);
+
+    const unknownCap = validateLocalEntityDefinition({
+      key: 'ch1',
+      name: 'Channel 1',
+      capabilities: { volume: {} },
+    });
+    expect(unknownCap).toMatchObject({ ok: false });
+
+    const badKey = validateLocalEntityDefinition({
+      key: 'Ch 1',
+      name: 'Channel 1',
+      capabilities: { mute: {} },
+    });
+    expect(badKey.ok).toBe(false);
+
+    const empty = validateLocalEntityDefinition({ key: 'x', name: 'X', capabilities: {} });
+    expect(empty.ok).toBe(false);
+  });
+
+  it('types commands as a precise union', () => {
+    expectTypeOf<Extract<Command, { capability: 'level' }>['params']>().toEqualTypeOf<{
+      value: number;
+    }>();
+    expectTypeOf<Extract<LocalCommand, { capability: 'clock'; action: 'setDuration' }>>()
+      .toHaveProperty('params')
+      .toEqualTypeOf<{ ms: number }>();
+    // Capabilities without actions contribute no commands.
+    expectTypeOf<Extract<Command, { capability: 'status' }>>().toBeNever();
+  });
+});
+
+describe('config fields', () => {
+  const fields: ConfigField[] = [
+    { type: 'static-text', id: 'info', label: 'Info', value: 'Connects over TCP' },
+    { type: 'textinput', id: 'host', label: 'Host', minLength: 1, regex: '/^[\\w.-]+$/' },
+    { type: 'number', id: 'port', label: 'Port', default: 9990, min: 1, max: 65535 },
+    { type: 'checkbox', id: 'verbose', label: 'Verbose', default: false },
+    {
+      type: 'dropdown',
+      id: 'model',
+      label: 'Model',
+      default: 'small',
+      choices: [
+        { id: 'small', label: 'Small' },
+        { id: 'large', label: 'Large' },
+      ],
+    },
+    { type: 'secret-text', id: 'password', label: 'Password' },
+  ];
+
+  it('fills defaults and separates secrets', () => {
+    expect(defaultConfig(fields)).toEqual({
+      config: { port: 9990, verbose: false, model: 'small' },
+      secrets: {},
+    });
+    const result = validateConfig(fields, { host: '10.0.0.5', extra: 1 }, { password: 'pw' });
+    expect(result).toEqual({
+      ok: true,
+      value: {
+        config: { host: '10.0.0.5', port: 9990, verbose: false, model: 'small' },
+        secrets: { password: 'pw' },
+      },
+    });
+  });
+
+  it('reports a message per invalid field', () => {
+    const result = validateConfig(fields, { host: 'bad host', port: 70000, model: 'huge' });
+    expect(result).toEqual({
+      ok: false,
+      errors: {
+        host: 'is not in the expected format',
+        port: 'must be between 1 and 65535',
+        model: 'is not one of the choices',
+      },
+    });
+    expect(validateConfig(fields, {})).toMatchObject({
+      ok: false,
+      errors: { host: 'is required' },
+    });
+  });
+});
+
+describe('protocol', () => {
+  it('accepts well-formed client messages and rejects others', () => {
+    expect(
+      ClientMessage.safeParse({
+        type: 'command',
+        id: 'c1',
+        command: { entityId: 'a/b/c/d', capability: 'mute', action: 'toggle' },
+      }).success,
+    ).toBe(true);
+    expect(ClientMessage.safeParse({ type: 'subscribe', entities: '*' }).success).toBe(true);
+    expect(ClientMessage.safeParse({ type: 'subscribe', entities: 'all' }).success).toBe(false);
+    expect(ClientMessage.safeParse({ type: 'nope' }).success).toBe(false);
+    expect(
+      ClientMessage.safeParse({ type: 'telemetry-subscribe', entities: [], maxRateHz: 500 })
+        .success,
+    ).toBe(false);
+  });
+});

@@ -8,8 +8,8 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "pnpm -r build",
-    "typecheck": "pnpm -r typecheck",
+    "build": "pnpm -r --filter=!enlighten build",
+    "typecheck": "pnpm -r --filter=!enlighten typecheck",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

@@ -1,0 +1,136 @@
+/**
+ * The driver interface. See docs/driver-interface.md.
+ *
+ * A driver knows how to talk to one kind of device. The server runs each configured device in
+ * its own child process; inside it, a small host loads the driver package and connects this
+ * interface to the server over IPC. Driver code never sees the IPC layer.
+ *
+ * Names follow Bitfocus Companion's `InstanceBase` (@companion-module/base 2.x) wherever the
+ * concepts match (init, destroy, configUpdated, updateStatus, log), so a Companion module host
+ * can later sit behind this same interface.
+ */
+import type { Availability, LocalEntityDefinition } from './entity.ts';
+import type {
+  CapabilityState,
+  StatefulCapabilityType,
+  TelemetryCapabilityType,
+} from './capabilities.ts';
+import type { CommandErrorCode, LocalCommand } from './commands.ts';
+import type { ConfigField, DeviceConfig, DeviceSecrets } from './config.ts';
+
+/** Companion's `InstanceStatus` values, plus `disabled`, which only the server sets. */
+export const DeviceStatuses = [
+  'ok',
+  'connecting',
+  'disconnected',
+  'connection_failure',
+  'bad_config',
+  'unknown_error',
+  'unknown_warning',
+  'authentication_failure',
+  'insufficient_permissions',
+  'disabled',
+] as const;
+export type DeviceStatus = (typeof DeviceStatuses)[number];
+
+export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
+
+export interface DriverManifest {
+  /** Stable id, e.g. "blackmagic-videohub". Stored with each device; never rename. */
+  id: string;
+  name: string;
+  version: string;
+  manufacturer?: string;
+  description?: string;
+  configFields: ConfigField[];
+}
+
+/** What a driver can tell the server. Every call is cheap and never throws. */
+export interface DriverContext {
+  readonly deviceId: string;
+
+  /** Write to the device's log. Same as Companion's `log`. */
+  log(level: LogLevel, message: string): void;
+
+  /** Report connection status. Same as Companion's `updateStatus`. */
+  updateStatus(status: Exclude<DeviceStatus, 'disabled'>, message?: string): void;
+
+  /**
+   * Declare the device's full set of entities, replacing any earlier set. Call it once
+   * connected, and again whenever the device's shape changes (e.g. a router reports a
+   * different number of outputs). Like Companion's `setVariableDefinitions`.
+   */
+  setEntities(entities: LocalEntityDefinition[]): void;
+
+  /**
+   * Report the confirmed state of one capability. Send the whole capability state, not a
+   * patch. Like Companion's `setVariableValues` plus `checkFeedbacks`.
+   */
+  updateState<C extends StatefulCapabilityType>(
+    entityKey: string,
+    capability: C,
+    state: CapabilityState<C>,
+  ): void;
+
+  /**
+   * Mark a single entity offline while the device itself stays connected (e.g. a mixer
+   * channel that does not exist on this console). Entities are online by default whenever the
+   * device status is `ok`.
+   */
+  setEntityAvailability(entityKey: string, availability: Availability): void;
+
+  /** Send a high-rate telemetry frame (e.g. one meter reading). Frames may be dropped. */
+  publishTelemetry(entityKey: string, capability: TelemetryCapabilityType, values: number[]): void;
+
+  /**
+   * Tell the host the connection to the device was lost. The host calls `destroy()`, waits
+   * with exponential backoff, then calls `init()` again. Drivers should not run their own
+   * reconnect loops.
+   */
+  connectionLost(reason: string): void;
+}
+
+export interface DriverInstance {
+  /**
+   * Connect to the device. Resolve once connected and the initial state is reported; reject if
+   * the device cannot be reached, and the host retries with backoff. Same role as
+   * Companion's `init`.
+   */
+  init(config: DeviceConfig, secrets: DeviceSecrets): Promise<void>;
+
+  /** Disconnect and release every resource, including timers and sockets. Must not throw. */
+  destroy(): Promise<void>;
+
+  /**
+   * Apply a changed config. When omitted, the host calls `destroy()` and then `init()`.
+   */
+  configUpdated?(config: DeviceConfig, secrets: DeviceSecrets): Promise<void>;
+
+  /**
+   * Carry out a command. Resolve once the device has accepted it; throw a `DriverError` if it
+   * cannot. The resulting state change must still be reported through `updateState`, because
+   * panels only show a change as confirmed when the state arrives.
+   */
+  handleCommand(command: LocalCommand): Promise<void>;
+}
+
+export interface Driver {
+  manifest: DriverManifest;
+  create(context: DriverContext): DriverInstance;
+}
+
+/** Identity helper that gives a driver module its types. */
+export function defineDriver(driver: Driver): Driver {
+  return driver;
+}
+
+/** Throw from `handleCommand` to report a specific failure to the client. */
+export class DriverError extends Error {
+  readonly code: CommandErrorCode;
+
+  constructor(code: CommandErrorCode, message: string) {
+    super(message);
+    this.name = 'DriverError';
+    this.code = code;
+  }
+}
