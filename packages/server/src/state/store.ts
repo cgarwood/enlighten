@@ -1,0 +1,323 @@
+/**
+ * The live state store: the one place every driver reports into and every client reads from.
+ *
+ * It validates everything drivers send (a driver runs in its own process and is not trusted
+ * to send well-formed data), keeps the latest confirmed state of every entity, derives each
+ * entity's availability from its device's status, and emits an event only for real changes.
+ * Telemetry passes straight through without being stored.
+ */
+import { isDeepStrictEqual } from 'node:util';
+import {
+  isCapabilityType,
+  isStatefulCapability,
+  isTelemetryCapability,
+  makeEntityId,
+  validateCapabilityState,
+  validateLocalEntityDefinition,
+  validateMeterFrame,
+  type Availability,
+  type CapabilityType,
+  type DeviceStatus,
+  type EntityDefinition,
+  type EntityId,
+  type EntitySnapshot,
+  type EntityState,
+  type TelemetryCapabilityType,
+} from '@enlighten/core';
+import { silentLogger, type Logger } from '../logger.ts';
+
+export type StoreEvent =
+  | { type: 'entities'; upsert: EntitySnapshot[]; remove: EntityId[] }
+  | { type: 'state'; entityId: EntityId; capability: CapabilityType; state: unknown }
+  | { type: 'availability'; changes: Record<EntityId, Availability> }
+  | { type: 'device-status'; deviceId: string; status: DeviceStatus; message?: string }
+  | {
+      type: 'telemetry';
+      entityId: EntityId;
+      capability: TelemetryCapabilityType;
+      values: number[];
+    };
+
+export type StoreListener = (event: StoreEvent) => void;
+
+interface EntityRecord {
+  definition: EntityDefinition;
+  state: EntityState;
+  /** Set by the driver to take one entity offline while the device is connected. */
+  override: Availability | undefined;
+  availability: Availability;
+}
+
+interface DeviceRecord {
+  status: DeviceStatus;
+  message: string | undefined;
+  entityIds: Set<EntityId>;
+}
+
+export interface Namespace {
+  site: string;
+  room: string;
+}
+
+const STATUS_REASONS: Record<DeviceStatus, string> = {
+  ok: 'Connected',
+  connecting: 'Connecting',
+  disconnected: 'Disconnected',
+  connection_failure: 'Cannot connect',
+  bad_config: 'Configuration error',
+  unknown_error: 'Error',
+  unknown_warning: 'Warning',
+  authentication_failure: 'Login failed',
+  insufficient_permissions: 'Permission denied',
+  disabled: 'Disabled',
+};
+
+export class StateStore {
+  readonly #namespace: Namespace;
+  readonly #log: Logger;
+  readonly #entities = new Map<EntityId, EntityRecord>();
+  readonly #devices = new Map<string, DeviceRecord>();
+  readonly #listeners = new Set<StoreListener>();
+
+  constructor(namespace: Namespace, log: Logger = silentLogger) {
+    this.#namespace = namespace;
+    this.#log = log;
+  }
+
+  get namespace(): Namespace {
+    return this.#namespace;
+  }
+
+  /** Listen to every change. Returns a function that stops listening. */
+  subscribe(listener: StoreListener): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+
+  entityId(deviceId: string, key: string): EntityId {
+    return makeEntityId({ ...this.#namespace, device: deviceId, entity: key });
+  }
+
+  get(entityId: string): EntitySnapshot | undefined {
+    const record = this.#entities.get(entityId as EntityId);
+    return record && snapshotOf(record);
+  }
+
+  /** Snapshots of the selected entities that exist; unknown ids are skipped. */
+  snapshot(selection: readonly string[] | '*'): EntitySnapshot[] {
+    if (selection === '*') return [...this.#entities.values()].map(snapshotOf);
+    const result: EntitySnapshot[] = [];
+    for (const id of selection) {
+      const record = this.#entities.get(id as EntityId);
+      if (record) result.push(snapshotOf(record));
+    }
+    return result;
+  }
+
+  deviceStatus(deviceId: string): { status: DeviceStatus; message?: string } | undefined {
+    const device = this.#devices.get(deviceId);
+    if (!device) return undefined;
+    return device.message === undefined
+      ? { status: device.status }
+      : { status: device.status, message: device.message };
+  }
+
+  setDeviceStatus(deviceId: string, status: DeviceStatus, message?: string): void {
+    const device = this.#device(deviceId);
+    if (device.status === status && device.message === message) return;
+    device.status = status;
+    device.message = message;
+    this.#emit(
+      message === undefined
+        ? { type: 'device-status', deviceId, status }
+        : { type: 'device-status', deviceId, status, message },
+    );
+    this.#refreshAvailability(device.entityIds);
+  }
+
+  /**
+   * Replace a device's entities. Entities that keep their key keep the state of capabilities
+   * they still have. Invalid definitions are logged and skipped.
+   */
+  setDeviceEntities(deviceId: string, definitions: unknown[]): void {
+    const device = this.#device(deviceId);
+    const next = new Map<EntityId, EntityDefinition>();
+    for (const input of definitions) {
+      const result = validateLocalEntityDefinition(input);
+      if (!result.ok) {
+        this.#log.warn(`Device ${deviceId} sent an invalid entity: ${result.error}`);
+        continue;
+      }
+      const id = this.entityId(deviceId, result.value.key);
+      if (next.has(id)) {
+        this.#log.warn(`Device ${deviceId} sent entity "${result.value.key}" twice`);
+        continue;
+      }
+      next.set(id, { ...result.value, id, deviceId });
+    }
+
+    const upsert: EntitySnapshot[] = [];
+    const remove: EntityId[] = [];
+
+    for (const id of device.entityIds) {
+      if (!next.has(id)) {
+        this.#entities.delete(id);
+        remove.push(id);
+      }
+    }
+    for (const [id, definition] of next) {
+      const existing = this.#entities.get(id);
+      if (existing && isDeepStrictEqual(existing.definition, definition)) continue;
+
+      const state: EntityState = {};
+      if (existing) {
+        for (const [capability, value] of Object.entries(existing.state)) {
+          if (Object.hasOwn(definition.capabilities, capability)) {
+            (state as Record<string, unknown>)[capability] = value;
+          }
+        }
+      }
+      const override = existing?.override;
+      const record: EntityRecord = {
+        definition,
+        state,
+        override,
+        availability: availabilityFor(device, override),
+      };
+      this.#entities.set(id, record);
+      upsert.push(snapshotOf(record));
+    }
+
+    device.entityIds = new Set(next.keys());
+    if (upsert.length > 0 || remove.length > 0) this.#emit({ type: 'entities', upsert, remove });
+  }
+
+  /** Forget a device and all its entities. */
+  removeDevice(deviceId: string): void {
+    const device = this.#devices.get(deviceId);
+    if (!device) return;
+    for (const id of device.entityIds) this.#entities.delete(id);
+    this.#devices.delete(deviceId);
+    if (device.entityIds.size > 0) {
+      this.#emit({ type: 'entities', upsert: [], remove: [...device.entityIds] });
+    }
+  }
+
+  /** Record a capability's confirmed state. Returns false if it was rejected. */
+  updateState(deviceId: string, key: string, capability: string, state: unknown): boolean {
+    const record = this.#record(deviceId, key, capability, 'state');
+    if (!record || !isCapabilityType(capability) || !isStatefulCapability(capability)) return false;
+
+    const result = validateCapabilityState(capability, state);
+    if (!result.ok) {
+      this.#log.warn(
+        `Device ${deviceId} sent invalid ${capability} state for "${key}": ${result.error}`,
+      );
+      return false;
+    }
+    const states = record.state as Record<string, unknown>;
+    if (isDeepStrictEqual(states[capability], result.value)) return true;
+    states[capability] = result.value;
+    this.#emit({ type: 'state', entityId: record.definition.id, capability, state: result.value });
+    return true;
+  }
+
+  /** Take one entity offline (or back online) while its device stays connected. */
+  setEntityAvailability(deviceId: string, key: string, availability: Availability): void {
+    const record = this.#entities.get(this.entityId(deviceId, key));
+    const device = this.#devices.get(deviceId);
+    if (!record || !device) return;
+    record.override = availability.online ? undefined : availability;
+    this.#refreshAvailability([record.definition.id]);
+  }
+
+  /** Pass a telemetry frame to listeners without storing it. */
+  publishTelemetry(deviceId: string, key: string, capability: string, values: unknown): void {
+    const record = this.#record(deviceId, key, capability, 'telemetry');
+    if (!record || !isCapabilityType(capability) || !isTelemetryCapability(capability)) return;
+    const frame = validateMeterFrame(values);
+    if (!frame.ok) return;
+    this.#emit({
+      type: 'telemetry',
+      entityId: record.definition.id,
+      capability,
+      values: frame.value,
+    });
+  }
+
+  #device(deviceId: string): DeviceRecord {
+    let device = this.#devices.get(deviceId);
+    if (!device) {
+      device = { status: 'connecting', message: undefined, entityIds: new Set() };
+      this.#devices.set(deviceId, device);
+    }
+    return device;
+  }
+
+  #record(
+    deviceId: string,
+    key: string,
+    capability: string,
+    purpose: 'state' | 'telemetry',
+  ): EntityRecord | undefined {
+    let id: EntityId;
+    try {
+      id = this.entityId(deviceId, key);
+    } catch {
+      return undefined;
+    }
+    const record = this.#entities.get(id);
+    if (!record) {
+      this.#log.debug(`Device ${deviceId} sent ${purpose} for unknown entity "${key}"`);
+      return undefined;
+    }
+    if (!Object.hasOwn(record.definition.capabilities, capability)) {
+      this.#log.warn(
+        `Device ${deviceId} sent ${capability} ${purpose} for "${key}", which lacks it`,
+      );
+      return undefined;
+    }
+    return record;
+  }
+
+  #refreshAvailability(ids: Iterable<EntityId>): void {
+    const changes: Record<EntityId, Availability> = {};
+    let changed = false;
+    for (const id of ids) {
+      const record = this.#entities.get(id);
+      const device = record && this.#devices.get(record.definition.deviceId);
+      if (!record || !device) continue;
+      const availability = availabilityFor(device, record.override);
+      if (isDeepStrictEqual(availability, record.availability)) continue;
+      record.availability = availability;
+      changes[id] = availability;
+      changed = true;
+    }
+    if (changed) this.#emit({ type: 'availability', changes });
+  }
+
+  #emit(event: StoreEvent): void {
+    for (const listener of this.#listeners) {
+      try {
+        listener(event);
+      } catch (error) {
+        this.#log.error(`State listener failed: ${String(error)}`);
+      }
+    }
+  }
+}
+
+function availabilityFor(device: DeviceRecord, override: Availability | undefined): Availability {
+  if (device.status !== 'ok') {
+    return { online: false, reason: device.message ?? STATUS_REASONS[device.status] };
+  }
+  return override ?? { online: true };
+}
+
+function snapshotOf(record: EntityRecord): EntitySnapshot {
+  return {
+    definition: record.definition,
+    state: structuredClone(record.state),
+    availability: record.availability,
+  };
+}
