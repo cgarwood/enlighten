@@ -11,7 +11,7 @@ services:
     ports:
       - '127.0.0.1:3000:3000'
     environment:
-      # Used on first start only; rename later in the admin UI or API.
+      # Used on first start only; rename later with PUT /api/settings.
       ENLIGHTEN_SITE_NAME: Example Church
       ENLIGHTEN_ROOM_NAME: Main Auditorium
       # Adds a simulator device when there are no devices, so there is something to try.

@@ -6,28 +6,86 @@ from a browser. See [PLAN.md](PLAN.md) for goals, architecture and roadmap.
 
 Licensed under the [Apache License 2.0](LICENSE).
 
-> Status: early development (Milestone 1, "walking skeleton").
+> Status: early development. Milestone 1 ("walking skeleton") has a server, three drivers
+> (simulator, Blackmagic Videohub, Blackmagic ATEM), one fixed operator panel and a device admin
+> page. There is **no login yet**: don't expose it to a network you don't trust.
 
 ## Requirements
 
-- Node.js 24 LTS
-- pnpm 11 (`corepack enable` picks up the version pinned in `package.json`)
+- Node.js 24 LTS. The server and drivers run as TypeScript directly, with no build step.
+- pnpm 11: `corepack enable` picks up the version pinned in `package.json`.
+- A C++ toolchain only if `better-sqlite3` has no prebuilt binary for your platform.
 
-## Development setup
+## Development
 
 ```sh
 pnpm install
-pnpm test        # Vitest, all packages
-pnpm lint        # ESLint
-pnpm typecheck   # tsc / vue-tsc in every package
-pnpm format      # Prettier
+pnpm dev
 ```
+
+`pnpm dev` starts the server on http://localhost:3000 (restarting on changes) with a simulator
+device, and the web app on http://localhost:5173 (hot reload, proxying `/api` and `/ws` to the
+server). Open http://localhost:5173 for the panel, and **Devices** to add real devices.
+
+The simulator has six mixer channels with meters, a four-source switcher, a projector and a
+countdown. It answers commands after a short delay, so you can see the panel's pending state.
+
+```sh
+pnpm check       # everything below, as run before each commit
+pnpm typecheck   # tsc / vue-tsc in every package
+pnpm lint        # ESLint
+pnpm format      # Prettier (format:check to only check)
+pnpm test        # Vitest: unit tests and a server + simulator integration test
+pnpm build       # build the web app into apps/web/dist
+```
+
+The server serves the built web app too: `pnpm build`, then `pnpm --filter @enlighten/server start`
+and open http://localhost:3000.
+
+### Server settings
+
+| Variable              | Default                     | Purpose                                                   |
+| --------------------- | --------------------------- | --------------------------------------------------------- |
+| `PORT`, `HOST`        | `3000`, `0.0.0.0`           | Where the server listens.                                 |
+| `ENLIGHTEN_DB`        | `data/enlighten.db`         | SQLite file holding the device configuration.             |
+| `ENLIGHTEN_SITE_NAME` | `Example Church`      | Site name, used when the database is created.             |
+| `ENLIGHTEN_ROOM_NAME` | `Main Auditorium`           | Room name, used when the database is created.             |
+| `ENLIGHTEN_WEB_DIR`   | `apps/web/dist`             | Built web app to serve.                                   |
+| `ENLIGHTEN_DEMO`      | off (`--demo` also sets it) | `true` adds a simulator device when there are no devices. |
+| `LOG_LEVEL`           | `info`                      | `trace`, `debug`, `info`, `warn` or `error`.              |
+
+The site and room names become part of every entity id, which never changes afterwards;
+the names themselves can be changed with `PUT /api/settings`.
+
+### Windows note
+
+The ATEM driver uses `atem-connection`, which loads a native font library. Windows Smart App
+Control or other application-control policies may block that library; the ATEM device then
+shows a connection error, and nothing else is affected. It loads normally on Linux and macOS
+and in Docker.
+
+## Docker
+
+```sh
+docker compose up --build
+```
+
+This builds one image with the server and the web app and serves both on
+http://localhost:3000, keeping the database in the `enlighten-data` volume. The port is bound
+to `127.0.0.1` on purpose; see the comments in [docker-compose.yml](docker-compose.yml).
 
 ## Repository layout
 
-| Path        | Contents                                                      |
-| ----------- | ------------------------------------------------------------- |
-| `packages/` | Shared libraries: `core` (types, protocol), `server`          |
-| `drivers/`  | Device drivers, each run in its own process by the server     |
-| `apps/web`  | Browser UI: operator panel and admin pages                    |
-| `docs/`     | Design documents, including the driver interface and protocol |
+| Path                | Contents                                                                          |
+| ------------------- | --------------------------------------------------------------------------------- |
+| `packages/core`     | Shared types: entities, capabilities, commands, the WS protocol                   |
+| `packages/server`   | Fastify server: state store, command routing, driver processes                    |
+| `drivers/simulator` | Fake mixer, switcher, projector and countdown for development                     |
+| `drivers/videohub`  | Blackmagic Videohub routers (TCP 9990)                                            |
+| `drivers/atem`      | Blackmagic ATEM switchers (via `atem-connection`)                                 |
+| `apps/web`          | Browser UI: operator panel and admin pages (Vue 3, Tailwind)                      |
+| `docs/`             | [Driver interface](docs/driver-interface.md), [client protocol](docs/protocol.md) |
+
+Each configured device runs its driver in a separate process, so a crashing or hung driver
+takes only its own device offline. See [docs/driver-interface.md](docs/driver-interface.md)
+to write one.

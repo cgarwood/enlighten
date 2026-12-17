@@ -1,0 +1,241 @@
+# Writing an Enlighten driver
+
+A driver teaches Enlighten to talk to one kind of device: a mixer, a switcher, a router, a
+media player. It turns the device's protocol into **entities** with typed **capabilities**,
+reports their live state, and carries out commands.
+
+The types live in [`packages/core/src/driver.ts`](../packages/core/src/driver.ts). The
+[simulator driver](../drivers/simulator/src/index.ts) is the simplest complete example;
+[Videohub](../drivers/videohub/src/index.ts) shows a real TCP protocol and
+[ATEM](../drivers/atem/src/index.ts) shows wrapping an existing library.
+
+## How a driver runs
+
+Each configured device runs in **its own child process**. A small host inside that process
+loads your driver and connects it to the server over IPC. You never see the IPC; you call
+methods on a context object and implement a few methods yourself.
+
+That isolation is deliberate: if your driver throws an uncaught exception, leaks memory or
+blocks its event loop, only that device goes offline. The server restarts the process with
+backoff (1 s doubling to 30 s), kills it if it stops answering heartbeats for 15 s, and stops
+restarting it after more than 5 crashes in a minute. Every other device keeps running.
+
+Because the process boundary is the trust boundary, the server validates everything a driver
+sends (entity definitions, state, telemetry) and drops what is malformed, with a warning in the
+log. Likewise, a driver only ever receives commands that have already been checked against the
+entity, capability, action and parameter schema.
+
+## A minimal driver
+
+```ts
+import { DriverError, defineDriver } from '@enlighten/core';
+
+export default defineDriver({
+  manifest: {
+    id: 'acme-amp', // stable: stored with every device, never rename it
+    name: 'Acme amplifier',
+    version: '0.1.0',
+    configFields: [
+      { type: 'textinput', id: 'host', label: 'IP address', minLength: 1 },
+      { type: 'number', id: 'port', label: 'Port', default: 4000, min: 1, max: 65535 },
+    ],
+  },
+
+  create(ctx) {
+    let client: AcmeClient | undefined;
+
+    return {
+      async init(config) {
+        client = await AcmeClient.connect(String(config.host), Number(config.port));
+        client.on('close', () => ctx.connectionLost('Amplifier closed the connection'));
+        client.on('volume', (v) => ctx.updateState('main', 'level', { value: v }));
+
+        ctx.setEntities([{ key: 'main', name: 'Main output', capabilities: { level: {} } }]);
+        ctx.updateState('main', 'level', { value: await client.getVolume() });
+      },
+
+      async destroy() {
+        client?.close();
+        client = undefined;
+      },
+
+      async handleCommand(command) {
+        if (command.capability !== 'level') throw new DriverError('unsupported', 'Level only');
+        await client!.setVolume(command.params.value); // resolves when the amp accepts it
+      },
+    };
+  },
+});
+```
+
+The package exports the driver as its default export, and the manifest separately under
+`./manifest`, so the server can list the driver without loading its code:
+
+```json
+"exports": { ".": "./src/index.ts", "./manifest": "./src/manifest.ts" }
+```
+
+Then add it to [`packages/server/src/drivers/registry.ts`](../packages/server/src/drivers/registry.ts).
+
+## Lifecycle
+
+| Method                           | When it is called                           | What to do                                                                                              |
+| -------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `create(ctx)`                    | Once per process                            | Build your instance. Don't connect yet.                                                                 |
+| `init(config, secrets)`          | To connect, and again after every reconnect | Connect, call `setEntities`, report initial state, then resolve. Reject if the device can't be reached. |
+| `handleCommand(command)`         | While connected                             | Send the command. Resolve when the device has accepted it.                                              |
+| `configUpdated(config, secrets)` | Optional; when the admin edits the device   | Apply the change in place. If omitted, the host calls `destroy()` then `init()`.                        |
+| `destroy()`                      | Before every reconnect, and on stop         | Close sockets, clear timers, remove listeners. Must not throw.                                          |
+
+**Reconnecting is the host's job, not yours.** If `init` rejects, or you call
+`ctx.connectionLost(reason)`, the host calls `destroy()`, waits with exponential backoff, and
+calls `init()` again. Don't write your own retry loop, and turn off any retry loop in a library
+you use (see the ATEM driver), so every device follows one policy and one status display.
+
+**Status.** The host reports `connecting` before each `init`, `ok` when it resolves, and
+`connection_failure` with the error message when it rejects. Call `ctx.updateStatus` yourself
+only for something more specific, such as `authentication_failure`, `bad_config` or an
+`unknown_warning` like "firmware is out of date". A failure status you set before `init`
+rejects is kept.
+
+## The context
+
+| Call                                        | Purpose                                                                                                                   |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `log(level, message)`                       | Write to the server log, tagged with the device.                                                                          |
+| `updateStatus(status, message?)`            | Report connection status (see above).                                                                                     |
+| `setEntities(entities)`                     | Declare the device's full set of entities, replacing the previous set. Call it again whenever the device's shape changes. |
+| `updateState(key, capability, state)`       | Report the **confirmed** state of one capability. Send the whole capability state, not a patch.                           |
+| `setEntityAvailability(key, availability)`  | Take one entity offline while the device stays connected (e.g. a router output locked by someone else).                   |
+| `publishTelemetry(key, capability, values)` | Send a high-rate, lossy reading such as a meter.                                                                          |
+| `connectionLost(reason)`                    | Ask the host to reconnect.                                                                                                |
+
+Calling `updateState` with the same value repeatedly is fine: the server only forwards real
+changes.
+
+## Entities and capabilities
+
+An entity is one controllable thing, named for a person running a service: "Channel 3", "LED
+wall", "Program". Its `key` is unique within the device and must be a lowercase id segment
+(`[a-z0-9][a-z0-9._-]*`). The server turns it into a full id,
+`site/room/device/key`, e.g. `example-church/main-auditorium/k3x9q2mw/ch3`.
+
+An entity has **at most one capability of each type**. A mixer channel is one entity with
+`level` and `mute`; an ATEM M/E is four entities (program, preview, cut, auto). If a device
+has two of the same thing, make two entities.
+
+| Capability      | State                                      | Actions                                        | Notes                                                                   |
+| --------------- | ------------------------------------------ | ---------------------------------------------- | ----------------------------------------------------------------------- |
+| `level`         | `{ value: 0–1, db? }`                      | `set { value }`                                | Normalized fader position. Report `db` if the device gives one.         |
+| `mute`          | `{ muted }`                                | `set { muted }`, `toggle`                      |                                                                         |
+| `power`         | `{ state }`                                | `set { state: on/off/standby }`, `toggle`      | States: `on`, `off`, `standby`, `turning-on`, `turning-off`, `unknown`. |
+| `source-select` | `{ selected, options[] }`                  | `select { option }`                            | Options are in state because devices rename them live.                  |
+| `transport`     | `{ state: playing/paused/stopped }`        | `play`, `pause`, `stop`, `next`, `previous`    | List supported actions in metadata.                                     |
+| `trigger`       | none                                       | `fire`                                         | Cut, auto, a macro, a cue.                                              |
+| `now-playing`   | `{ title?, artist?, album?, artworkUrl? }` | none                                           | Position goes on a `clock`.                                             |
+| `status`        | `{ value, severity }`                      | none                                           | Read-only text.                                                         |
+| `clock`         | see below                                  | `start`, `stop`, `reset`, `setDuration { ms }` | Set `controllable: true` in metadata if it takes actions.               |
+| `meter`         | telemetry                                  | none                                           | See below.                                                              |
+
+The catalog, with full schemas, is in
+[`packages/core/src/capabilities.ts`](../packages/core/src/capabilities.ts).
+
+### Commands and confirmation
+
+`handleCommand` should resolve when the device **accepts** the command, for example when a
+Videohub answers `ACK`, and throw a `DriverError` when it refuses. It should not report the new
+state itself. The panel shows the change as pending until your driver reports the device's
+confirmed state through `updateState`, normally because the device sent its own update.
+That way the panel shows what the device actually did, not what was asked for.
+
+Throw `DriverError(code, message)` with one of these codes; the message is shown to the user:
+
+| Code             | Meaning                                             |
+| ---------------- | --------------------------------------------------- |
+| `invalid_params` | The device doesn't have that input, preset, etc.    |
+| `unsupported`    | This entity can't do that.                          |
+| `unavailable`    | The device or entity can't take commands right now. |
+| `device_error`   | The device refused (e.g. `NAK`).                    |
+| `timeout`        | The device didn't answer.                           |
+
+Any other thrown error is reported as `device_error`. The server also times commands out
+after 5 s whatever the driver does.
+
+### Clocks
+
+A clock is sent as a reference point plus a direction, not as a stream of ticks:
+
+```ts
+{ kind: 'countdown', ms: 300_000, at: Date.now(), rate: -1, durationMs: 300_000 }
+```
+
+The current value is `ms + rate × (now − at)`. Panels compute it every frame, so the display is
+smooth with no traffic while the clock runs. Send a new reference point when the clock starts,
+stops, seeks or is reset, and when the device's own value drifts from the prediction by more
+than the clock's tolerance (`toleranceMs` in metadata). The server's copy is therefore never
+off by more than that tolerance plus network delay.
+
+Set `overrun: true` when a countdown passes zero. If the device itself reports an event such
+as "timer complete", report it the moment it arrives; automations should act on what the
+device reports rather than on a predicted time.
+
+Clocks are not frame-accurate across devices: every command crosses the network. Devices that
+must follow timecode exactly should read it directly; Enlighten can display it.
+
+### Telemetry
+
+Audio meters and other high-rate readings go through `publishTelemetry`, never `updateState`.
+They are not stored, never trigger automations, and may be dropped: the host sends at most one
+frame per entity every 16 ms, and the server sends each client at most what it asked for (20
+a second by default), skipping frames when a client falls behind. A `meter` frame is one number
+per channel listed in the entity's `meter` metadata, in its `unit`.
+
+## Config fields
+
+`manifest.configFields` is a subset of Bitfocus Companion's config fields
+(`@companion-module/base` 2.x), with the same names and properties, so a Companion module's
+fields render in the same form:
+
+| `type`        | Properties                                                                                                             |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `textinput`   | `default?`, `minLength?` (1 = required), `regex?` (`"/pattern/flags"`)                                                 |
+| `secret-text` | `default?`, `minLength?`. Stored separately, passed as `secrets`, never shown again or exported unless the admin asks. |
+| `number`      | `default`, `min`, `max`, `step?`                                                                                       |
+| `checkbox`    | `default`                                                                                                              |
+| `dropdown`    | `choices: { id, label }[]`, `default`                                                                                  |
+| `static-text` | `value` (help text in the form)                                                                                        |
+
+All fields also take `id`, `label`, `tooltip?`, `description?` and `width?` (columns out of 12).
+The server validates config against these fields before saving and before starting the
+driver.
+
+## How this maps to Companion
+
+The interface follows Companion's module model so that a later Companion module host can run
+Companion modules behind the same interface with a thin adapter:
+
+| Companion `InstanceBase`                      | Enlighten                                                 |
+| --------------------------------------------- | --------------------------------------------------------- |
+| `getConfigFields()`                           | `manifest.configFields`                                   |
+| `init(config, isFirstInit, secrets)`          | `init(config, secrets)`                                   |
+| `configUpdated(config, secrets)`              | `configUpdated(config, secrets)`                          |
+| `destroy()`                                   | `destroy()`                                               |
+| `updateStatus(status, message)`               | `ctx.updateStatus(status, message)`; same status values   |
+| `log(level, message)`                         | `ctx.log(level, message)`                                 |
+| `setActionDefinitions` + action callbacks     | Capability actions, handled in `handleCommand`            |
+| `setFeedbackDefinitions`, `checkFeedbacks`    | Entity state, reported with `updateState`                 |
+| `setVariableDefinitions`, `setVariableValues` | Read-only capabilities such as `status` and `now-playing` |
+
+Where they differ: Companion modules reconnect by themselves, while Enlighten drivers leave it
+to the host; and Enlighten actions are typed capability actions rather than free-form actions.
+Device-specific actions that fit no capability (ATEM macros, for example) are not covered yet.
+
+## Testing a driver
+
+- Put protocol parsing in pure functions and test them against examples from the device's
+  documentation.
+- Test the driver with a recording `DriverContext` (see the Videohub and ATEM tests) and either
+  a fake device server or a fake of the library you wrap.
+- Say in the test file what a fake can't prove: a fake built from the same documentation as the
+  driver won't catch a misreading of that documentation. Only real hardware will.
+- Run it for real with `pnpm dev`, then add the device on the Devices page.
