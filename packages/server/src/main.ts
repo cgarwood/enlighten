@@ -7,7 +7,8 @@
  *   ENLIGHTEN_SITE_NAME   Site name on first run (default "Example Church")
  *   ENLIGHTEN_ROOM_NAME   Room name on first run (default "Main Auditorium")
  *   ENLIGHTEN_WEB_DIR     Built web app to serve (default ../../apps/web/dist)
- *   ENLIGHTEN_DEMO        "true" adds a simulator device when there are no devices
+ *   ENLIGHTEN_DEMO        "true" (or the --demo flag) adds a simulator device when there
+ *                         are no devices
  *   LOG_LEVEL             pino log level (default info)
  */
 import { fileURLToPath } from 'node:url';
@@ -22,7 +23,7 @@ const server = await createServer({
   webDir:
     env.ENLIGHTEN_WEB_DIR ?? fileURLToPath(new URL('../../../apps/web/dist', import.meta.url)),
   logLevel: env.LOG_LEVEL ?? 'info',
-  seedSimulator: env.ENLIGHTEN_DEMO === 'true',
+  seedSimulator: env.ENLIGHTEN_DEMO === 'true' || process.argv.includes('--demo'),
 });
 
 let closing = false;

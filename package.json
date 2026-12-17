@@ -8,6 +8,7 @@
     "node": ">=24"
   },
   "scripts": {
+    "dev": "pnpm --parallel --filter @enlighten/server --filter @enlighten/web dev",
     "build": "pnpm -r --filter=!enlighten build",
     "typecheck": "pnpm -r --filter=!enlighten typecheck",
     "lint": "eslint .",

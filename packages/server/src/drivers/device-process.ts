@@ -131,9 +131,13 @@ export class DeviceProcess implements CommandTarget {
   }
 
   #spawn(): void {
+    // `node --watch` (used by `pnpm dev`) sets this so its process reports every import; a
+    // driver child would send those reports to us over IPC instead, so don't pass it on.
+    const { WATCH_REPORT_DEPENDENCIES: _watch, ...env } = process.env;
     const child = fork(CHILD_ENTRY, [], {
       // Node runs the TypeScript sources directly; don't inherit the parent's loaders.
       execArgv: [],
+      env,
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
       serialization: 'json',
     });
