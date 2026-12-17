@@ -1,0 +1,39 @@
+/**
+ * The drivers this server can run. The server imports only each driver's manifest (plain
+ * data); the driver code itself is loaded only inside its child process.
+ */
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+import type { DriverManifest } from '@enlighten/core';
+import { manifest as simulator } from '@enlighten/driver-simulator/manifest';
+
+export interface RegisteredDriver {
+  manifest: DriverManifest;
+  /** URL of the module whose default export is the driver. */
+  entry: string;
+}
+
+const require = createRequire(import.meta.url);
+const entryOf = (pkg: string) => pathToFileURL(require.resolve(pkg)).href;
+
+export class DriverRegistry {
+  readonly #drivers = new Map<string, RegisteredDriver>();
+
+  constructor(drivers: RegisteredDriver[]) {
+    for (const driver of drivers) this.#drivers.set(driver.manifest.id, driver);
+  }
+
+  get(id: string): RegisteredDriver | undefined {
+    return this.#drivers.get(id);
+  }
+
+  list(): RegisteredDriver[] {
+    return [...this.#drivers.values()];
+  }
+}
+
+export function builtInDrivers(): DriverRegistry {
+  return new DriverRegistry([
+    { manifest: simulator, entry: entryOf('@enlighten/driver-simulator') },
+  ]);
+}

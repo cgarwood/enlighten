@@ -1,0 +1,258 @@
+/**
+ * Keeps running driver processes in step with the stored device configuration:
+ * starts enabled devices at boot, and applies every create, edit, enable/disable, removal and
+ * import made through the admin API.
+ */
+import {
+  validateConfig,
+  type DeviceConfig,
+  type DeviceSecrets,
+  type DeviceStatus,
+} from '@enlighten/core';
+import type { CommandTarget } from '../commands/router.ts';
+import type { ConfigExport, ConfigStore, DeviceRecord } from '../db/config-store.ts';
+import type { Logger } from '../logger.ts';
+import type { StateStore } from '../state/store.ts';
+import { DeviceProcess, type DeviceProcessOptions } from './device-process.ts';
+import type { DriverRegistry } from './registry.ts';
+
+/** A device as the admin API shows it. Secret values are never included. */
+export interface DeviceInfo {
+  id: string;
+  driverId: string;
+  driverName: string;
+  label: string;
+  enabled: boolean;
+  config: DeviceConfig;
+  /** Which secret fields have a value, so the form can show "set" without the value. */
+  secretsSet: string[];
+  status: DeviceStatus;
+  statusMessage?: string;
+  entityCount: number;
+}
+
+export interface DeviceInput {
+  driverId: string;
+  label: string;
+  enabled?: boolean;
+  config?: unknown;
+  secrets?: unknown;
+}
+
+export interface DevicePatch {
+  label?: string;
+  enabled?: boolean;
+  config?: unknown;
+  /** Only the secrets given are changed; omitted ones keep their stored value. */
+  secrets?: Record<string, string>;
+}
+
+export class DeviceError extends Error {
+  readonly statusCode: number;
+  readonly fields: Record<string, string> | undefined;
+
+  constructor(statusCode: number, message: string, fields?: Record<string, string>) {
+    super(message);
+    this.statusCode = statusCode;
+    this.fields = fields;
+  }
+}
+
+export interface DeviceManagerOptions {
+  config: ConfigStore;
+  state: StateStore;
+  drivers: DriverRegistry;
+  log: Logger;
+  /** Extra options for every device process (tests shorten timeouts with this). */
+  processOptions?: Partial<DeviceProcessOptions>;
+}
+
+export class DeviceManager {
+  readonly #config: ConfigStore;
+  readonly #state: StateStore;
+  readonly #drivers: DriverRegistry;
+  readonly #log: Logger;
+  readonly #processOptions: Partial<DeviceProcessOptions>;
+  readonly #running = new Map<string, DeviceProcess>();
+
+  constructor(options: DeviceManagerOptions) {
+    this.#config = options.config;
+    this.#state = options.state;
+    this.#drivers = options.drivers;
+    this.#log = options.log;
+    this.#processOptions = options.processOptions ?? {};
+  }
+
+  /** Start every enabled device. */
+  startAll(): void {
+    for (const device of this.#config.listDevices()) {
+      if (device.enabled) this.#start(device);
+      else this.#state.setDeviceStatus(device.id, 'disabled');
+    }
+  }
+
+  async stopAll(): Promise<void> {
+    await Promise.all([...this.#running.values()].map((p) => p.stop()));
+    this.#running.clear();
+  }
+
+  /** The process that carries commands to a device, if it is running. */
+  targetFor = (deviceId: string): CommandTarget | undefined => this.#running.get(deviceId);
+
+  list(): DeviceInfo[] {
+    return this.#config.listDevices().map((d) => this.#info(d));
+  }
+
+  get(id: string): DeviceInfo | undefined {
+    const device = this.#config.getDevice(id);
+    return device && this.#info(device);
+  }
+
+  create(input: DeviceInput): DeviceInfo {
+    const driver = this.#drivers.get(input.driverId);
+    if (!driver) throw new DeviceError(400, `Unknown driver "${input.driverId}"`);
+    const checked = validateConfig(
+      driver.manifest.configFields,
+      input.config ?? {},
+      input.secrets ?? {},
+    );
+    if (!checked.ok) throw new DeviceError(400, 'The configuration is not valid', checked.errors);
+
+    const device = this.#config.createDevice({
+      driverId: driver.manifest.id,
+      label: input.label.trim() || driver.manifest.name,
+      enabled: input.enabled ?? true,
+      config: checked.value.config,
+      secrets: checked.value.secrets,
+    });
+    this.#log.info(`Added device ${device.id} (${device.label}, ${device.driverId})`);
+    if (device.enabled) this.#start(device);
+    else this.#state.setDeviceStatus(device.id, 'disabled');
+    return this.#info(device);
+  }
+
+  async update(id: string, patch: DevicePatch): Promise<DeviceInfo> {
+    const device = this.#config.getDevice(id);
+    if (!device) throw new DeviceError(404, `No device "${id}"`);
+    const driver = this.#drivers.get(device.driverId);
+
+    let config = device.config;
+    let secrets: DeviceSecrets | undefined;
+    if (patch.config !== undefined || patch.secrets !== undefined) {
+      if (!driver) throw new DeviceError(400, `Driver "${device.driverId}" is not installed`);
+      const mergedSecrets = { ...this.#config.getSecrets(id), ...patch.secrets };
+      const checked = validateConfig(
+        driver.manifest.configFields,
+        patch.config ?? device.config,
+        mergedSecrets,
+      );
+      if (!checked.ok) throw new DeviceError(400, 'The configuration is not valid', checked.errors);
+      config = checked.value.config;
+      secrets = checked.value.secrets;
+    }
+
+    const label = patch.label === undefined ? device.label : patch.label.trim() || device.label;
+    const enabled = patch.enabled ?? device.enabled;
+    const updated = this.#config.updateDevice(id, {
+      label,
+      enabled,
+      config,
+      ...(secrets ? { secrets } : {}),
+    })!;
+
+    const configChanged = secrets !== undefined;
+    if (device.enabled && !enabled) {
+      await this.#stop(id);
+      this.#state.setDeviceStatus(id, 'disabled');
+    } else if (!device.enabled && enabled) {
+      this.#start(updated);
+    } else if (enabled && configChanged) {
+      const process = this.#running.get(id);
+      if (process) process.updateConfig(updated.config, this.#config.getSecrets(id));
+      else this.#start(updated);
+    }
+    return this.#info(updated);
+  }
+
+  async remove(id: string): Promise<void> {
+    if (!this.#config.getDevice(id)) throw new DeviceError(404, `No device "${id}"`);
+    await this.#stop(id);
+    this.#config.deleteDevice(id);
+    this.#log.info(`Removed device ${id}`);
+  }
+
+  /** Replace all devices with those in an export, then start them. */
+  async importConfig(data: ConfigExport, options: { restoreSettings: boolean }): Promise<void> {
+    const unknown = data.devices
+      .filter((d) => !this.#drivers.get(d.driverId))
+      .map((d) => d.driverId);
+    if (unknown.length > 0) {
+      throw new DeviceError(
+        400,
+        `The export uses drivers this server lacks: ${[...new Set(unknown)].join(', ')}`,
+      );
+    }
+    if (options.restoreSettings) {
+      const current = this.#config.getSettings();
+      if (current.site.id !== data.settings.site.id || current.room.id !== data.settings.room.id) {
+        throw new DeviceError(
+          400,
+          'Restoring settings from another site or room would change every entity id. Import without restoring settings instead.',
+        );
+      }
+    }
+    for (const device of this.#config.listDevices()) await this.#stop(device.id);
+    this.#config.importConfig(data, options);
+    this.startAll();
+  }
+
+  #start(device: DeviceRecord): void {
+    const driver = this.#drivers.get(device.driverId);
+    if (!driver) {
+      this.#state.setDeviceStatus(
+        device.id,
+        'bad_config',
+        `Driver "${device.driverId}" is not installed`,
+      );
+      return;
+    }
+    const process = new DeviceProcess({
+      deviceId: device.id,
+      driverEntry: driver.entry,
+      config: device.config,
+      secrets: this.#config.getSecrets(device.id),
+      store: this.#state,
+      log: this.#log.child({ device: device.id, driver: device.driverId }),
+      ...this.#processOptions,
+    });
+    this.#running.set(device.id, process);
+    this.#state.setDeviceStatus(device.id, 'connecting');
+    process.start();
+  }
+
+  async #stop(id: string): Promise<void> {
+    const process = this.#running.get(id);
+    this.#running.delete(id);
+    await process?.stop();
+    this.#state.removeDevice(id);
+  }
+
+  #info(device: DeviceRecord): DeviceInfo {
+    const driver = this.#drivers.get(device.driverId);
+    const status = this.#state.deviceStatus(device.id);
+    const secrets = this.#config.getSecrets(device.id);
+    return {
+      id: device.id,
+      driverId: device.driverId,
+      driverName: driver?.manifest.name ?? device.driverId,
+      label: device.label,
+      enabled: device.enabled,
+      config: device.config,
+      secretsSet: Object.keys(secrets).filter((k) => secrets[k] !== ''),
+      status: status?.status ?? (device.enabled ? 'connecting' : 'disabled'),
+      ...(status?.message === undefined ? {} : { statusMessage: status.message }),
+      entityCount: this.#state.snapshot('*').filter((s) => s.definition.deviceId === device.id)
+        .length,
+    };
+  }
+}

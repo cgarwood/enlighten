@@ -1,0 +1,259 @@
+/**
+ * Builds the Enlighten server: state store, config database, device manager, command router,
+ * REST API, WebSocket endpoint and (when built) the web app.
+ */
+import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import fastifyStatic from '@fastify/static';
+import fastifyWebsocket from '@fastify/websocket';
+import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
+import { z } from 'zod';
+import { WEBSOCKET_PATH } from '@enlighten/core';
+import { CommandRouter } from './commands/router.ts';
+import { ConfigExportSchema, ConfigStore } from './db/config-store.ts';
+import { DeviceError, DeviceManager } from './drivers/device-manager.ts';
+import type { DeviceProcessOptions } from './drivers/device-process.ts';
+import { builtInDrivers, type DriverRegistry } from './drivers/registry.ts';
+import type { Logger } from './logger.ts';
+import { StateStore } from './state/store.ts';
+import { ClientSession } from './ws/session.ts';
+
+export interface ServerOptions {
+  /** SQLite file path, or ":memory:". */
+  dbPath: string;
+  siteName: string;
+  roomName: string;
+  /** Directory of the built web app to serve at "/", if any. */
+  webDir?: string;
+  logLevel?: string;
+  drivers?: DriverRegistry;
+  commandTimeoutMs?: number;
+  processOptions?: Partial<DeviceProcessOptions>;
+  /** Add a simulator device when there are no devices yet, for demos and development. */
+  seedSimulator?: boolean;
+}
+
+export interface EnlightenServer {
+  app: FastifyInstance;
+  state: StateStore;
+  config: ConfigStore;
+  devices: DeviceManager;
+  router: CommandRouter;
+  /** Stops drivers, closes connections and the database. */
+  close(): Promise<void>;
+}
+
+const DeviceCreateBody = z.strictObject({
+  driverId: z.string().min(1),
+  label: z.string().max(200).default(''),
+  enabled: z.boolean().optional(),
+  config: z.record(z.string(), z.unknown()).optional(),
+  secrets: z.record(z.string(), z.unknown()).optional(),
+});
+
+const DevicePatchBody = z.strictObject({
+  label: z.string().max(200).optional(),
+  enabled: z.boolean().optional(),
+  config: z.record(z.string(), z.unknown()).optional(),
+  secrets: z.record(z.string(), z.string()).optional(),
+});
+
+const SettingsBody = z.strictObject({
+  siteName: z.string().trim().min(1).max(200).optional(),
+  roomName: z.string().trim().min(1).max(200).optional(),
+});
+
+const ImportQuery = z.object({ restoreSettings: z.enum(['true', 'false']).optional() });
+
+function badRequest(reply: FastifyReply, error: z.ZodError) {
+  return reply.code(400).send({ error: 'Invalid request', details: z.prettifyError(error) });
+}
+
+function deviceError(reply: FastifyReply, error: unknown) {
+  if (error instanceof DeviceError) {
+    return reply
+      .code(error.statusCode)
+      .send({ error: error.message, ...(error.fields ? { fields: error.fields } : {}) });
+  }
+  throw error;
+}
+
+export async function createServer(options: ServerOptions): Promise<EnlightenServer> {
+  const app = Fastify({
+    logger: { level: options.logLevel ?? 'info' },
+    // Commands go over WebSocket; REST bodies are small config documents.
+    bodyLimit: 5 * 1024 * 1024,
+  });
+  const log = app.log as unknown as Logger;
+
+  const config = new ConfigStore({
+    path: options.dbPath,
+    defaultSettings: { siteName: options.siteName, roomName: options.roomName },
+  });
+  const { site, room } = config.getSettings();
+  const state = new StateStore({ site: site.id, room: room.id }, log.child({ component: 'state' }));
+  const drivers = options.drivers ?? builtInDrivers();
+  const devices = new DeviceManager({
+    config,
+    state,
+    drivers,
+    log: log.child({ component: 'devices' }),
+    ...(options.processOptions ? { processOptions: options.processOptions } : {}),
+  });
+  const router = new CommandRouter({
+    store: state,
+    targetFor: devices.targetFor,
+    log: log.child({ component: 'commands' }),
+    ...(options.commandTimeoutMs ? { timeoutMs: options.commandTimeoutMs } : {}),
+  });
+
+  // --- REST API -----------------------------------------------------------------------------
+
+  app.get('/api/health', async () => ({ ok: true }));
+
+  app.get('/api/settings', async () => config.getSettings());
+
+  app.put('/api/settings', async (request, reply) => {
+    const body = SettingsBody.safeParse(request.body);
+    if (!body.success) return badRequest(reply, body.error);
+    const names: { siteName?: string; roomName?: string } = {};
+    if (body.data.siteName !== undefined) names.siteName = body.data.siteName;
+    if (body.data.roomName !== undefined) names.roomName = body.data.roomName;
+    return config.renameRoom(names);
+  });
+
+  app.get('/api/drivers', async () => drivers.list().map((d) => d.manifest));
+
+  app.get('/api/devices', async () => devices.list());
+
+  app.get<{ Params: { id: string } }>('/api/devices/:id', async (request, reply) => {
+    const device = devices.get(request.params.id);
+    return device ?? reply.code(404).send({ error: 'No such device' });
+  });
+
+  app.post('/api/devices', async (request, reply) => {
+    const body = DeviceCreateBody.safeParse(request.body);
+    if (!body.success) return badRequest(reply, body.error);
+    try {
+      const { enabled, config: deviceConfig, secrets, ...rest } = body.data;
+      const device = devices.create({
+        ...rest,
+        ...(enabled === undefined ? {} : { enabled }),
+        ...(deviceConfig === undefined ? {} : { config: deviceConfig }),
+        ...(secrets === undefined ? {} : { secrets }),
+      });
+      return reply.code(201).send(device);
+    } catch (error) {
+      return deviceError(reply, error);
+    }
+  });
+
+  app.put<{ Params: { id: string } }>('/api/devices/:id', async (request, reply) => {
+    const body = DevicePatchBody.safeParse(request.body);
+    if (!body.success) return badRequest(reply, body.error);
+    try {
+      const patch = Object.fromEntries(
+        Object.entries(body.data).filter(([, value]) => value !== undefined),
+      );
+      return await devices.update(request.params.id, patch);
+    } catch (error) {
+      return deviceError(reply, error);
+    }
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/devices/:id', async (request, reply) => {
+    try {
+      await devices.remove(request.params.id);
+      return reply.code(204).send();
+    } catch (error) {
+      return deviceError(reply, error);
+    }
+  });
+
+  app.get<{ Querystring: { includeSecrets?: string } }>(
+    '/api/config/export',
+    async (request, reply) => {
+      const includeSecrets = request.query.includeSecrets === 'true';
+      const date = new Date().toISOString().slice(0, 10);
+      const { room: currentRoom } = config.getSettings();
+      return reply
+        .header(
+          'content-disposition',
+          `attachment; filename="enlighten-${currentRoom.id}-${date}.json"`,
+        )
+        .send(config.exportConfig({ includeSecrets }));
+    },
+  );
+
+  app.post('/api/config/import', async (request, reply) => {
+    const query = ImportQuery.safeParse(request.query);
+    const body = ConfigExportSchema.safeParse(request.body);
+    if (!query.success) return badRequest(reply, query.error);
+    if (!body.success) return badRequest(reply, body.error);
+    try {
+      await devices.importConfig(body.data, {
+        restoreSettings: query.data.restoreSettings === 'true',
+      });
+      return { ok: true, devices: devices.list().length };
+    } catch (error) {
+      return deviceError(reply, error);
+    }
+  });
+
+  // --- WebSocket ------------------------------------------------------------------------------
+
+  await app.register(fastifyWebsocket, { options: { maxPayload: 256 * 1024 } });
+  const sessions = new Set<ClientSession>();
+
+  app.get(WEBSOCKET_PATH, { websocket: true }, (socket) => {
+    const id = randomUUID().slice(0, 8);
+    const session = new ClientSession({
+      id,
+      socket,
+      store: state,
+      router,
+      log: log.child({ client: id }),
+      room: () => config.getSettings(),
+    });
+    sessions.add(session);
+    socket.on('message', (data) => {
+      void session.receive(data.toString());
+    });
+    socket.on('close', () => {
+      session.close();
+      sessions.delete(session);
+    });
+  });
+
+  // --- web app --------------------------------------------------------------------------------
+
+  if (options.webDir && existsSync(options.webDir)) {
+    await app.register(fastifyStatic, { root: options.webDir, wildcard: false });
+    // Client-side routes (e.g. /admin/devices) all load the app shell.
+    app.setNotFoundHandler((request, reply) => {
+      if (request.method === 'GET' && !request.url.startsWith('/api/')) {
+        return reply.sendFile('index.html');
+      }
+      return reply.code(404).send({ error: 'Not found' });
+    });
+  }
+
+  if (options.seedSimulator && config.listDevices().length === 0) {
+    devices.create({ driverId: 'simulator', label: 'Simulator' });
+  } else {
+    devices.startAll();
+  }
+
+  return {
+    app,
+    state,
+    config,
+    devices,
+    router,
+    async close() {
+      await app.close();
+      await devices.stopAll();
+      config.close();
+    },
+  };
+}
