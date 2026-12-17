@@ -1,0 +1,268 @@
+/**
+ * Persistent configuration: devices, their secrets and the room's settings, in SQLite.
+ * Only configuration lives here; live device state is in memory (see state/store.ts).
+ */
+import { randomBytes } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import Database from 'better-sqlite3';
+import { eq } from 'drizzle-orm';
+import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
+import { z } from 'zod';
+import {
+  SEGMENT_PATTERN,
+  slugify,
+  type DeviceConfig,
+  type DeviceSecrets,
+  type NamedId,
+} from '@enlighten/core';
+import { MIGRATIONS, deviceSecrets, devices, settings } from './schema.ts';
+
+export interface DeviceRecord {
+  id: string;
+  driverId: string;
+  label: string;
+  enabled: boolean;
+  config: DeviceConfig;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface RoomSettings {
+  site: NamedId;
+  room: NamedId;
+}
+
+export interface NewDevice {
+  driverId: string;
+  label: string;
+  enabled: boolean;
+  config: DeviceConfig;
+  secrets: DeviceSecrets;
+}
+
+const ROOM_SETTINGS_KEY = 'room';
+
+const NamedIdSchema = z.strictObject({
+  id: z.string().regex(SEGMENT_PATTERN),
+  name: z.string().min(1).max(200),
+});
+const RoomSettingsSchema = z.strictObject({ site: NamedIdSchema, room: NamedIdSchema });
+
+const ConfigValueSchema = z.union([z.string(), z.number(), z.boolean()]);
+
+/** The JSON file an admin exports and imports. */
+export const ConfigExportSchema = z.strictObject({
+  format: z.literal('enlighten-config'),
+  version: z.literal(1),
+  exportedAt: z.string(),
+  settings: RoomSettingsSchema,
+  devices: z.array(
+    z.strictObject({
+      id: z.string().regex(SEGMENT_PATTERN),
+      driverId: z.string().min(1),
+      label: z.string(),
+      enabled: z.boolean(),
+      config: z.record(z.string(), ConfigValueSchema),
+      secrets: z.record(z.string(), z.string()).optional(),
+    }),
+  ),
+});
+export type ConfigExport = z.infer<typeof ConfigExportSchema>;
+
+/** A short random id that is also a valid entity-id segment, e.g. "k3x9q2mw". */
+export function newDeviceId(): string {
+  const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  return Array.from(randomBytes(8), (byte) => alphabet[byte % alphabet.length]).join('');
+}
+
+export interface ConfigStoreOptions {
+  /** A file path, or ":memory:" for tests. */
+  path: string;
+  /** Used only when the database has no room settings yet. */
+  defaultSettings: { siteName: string; roomName: string };
+}
+
+export class ConfigStore {
+  readonly #sqlite: Database.Database;
+  readonly #db: BetterSQLite3Database;
+
+  constructor(options: ConfigStoreOptions) {
+    if (options.path !== ':memory:') mkdirSync(dirname(options.path), { recursive: true });
+    this.#sqlite = new Database(options.path);
+    this.#sqlite.pragma('journal_mode = WAL');
+    this.#sqlite.pragma('foreign_keys = ON');
+    this.#migrate();
+    this.#db = drizzle(this.#sqlite);
+    this.#seedSettings(options.defaultSettings);
+  }
+
+  close(): void {
+    this.#sqlite.close();
+  }
+
+  // --- settings ---------------------------------------------------------------------------
+
+  getSettings(): RoomSettings {
+    const row = this.#db.select().from(settings).where(eq(settings.key, ROOM_SETTINGS_KEY)).get();
+    return RoomSettingsSchema.parse(row?.value);
+  }
+
+  /** Rename the site or room. Their ids are fixed, because every entity id contains them. */
+  renameRoom(names: { siteName?: string; roomName?: string }): RoomSettings {
+    const current = this.getSettings();
+    const next: RoomSettings = {
+      site: { ...current.site, name: names.siteName ?? current.site.name },
+      room: { ...current.room, name: names.roomName ?? current.room.name },
+    };
+    this.#writeSettings(RoomSettingsSchema.parse(next));
+    return next;
+  }
+
+  // --- devices ----------------------------------------------------------------------------
+
+  listDevices(): DeviceRecord[] {
+    return this.#db.select().from(devices).orderBy(devices.createdAt).all();
+  }
+
+  getDevice(id: string): DeviceRecord | undefined {
+    return this.#db.select().from(devices).where(eq(devices.id, id)).get();
+  }
+
+  getSecrets(id: string): DeviceSecrets {
+    const row = this.#db.select().from(deviceSecrets).where(eq(deviceSecrets.deviceId, id)).get();
+    return row?.secrets ?? {};
+  }
+
+  createDevice(input: NewDevice): DeviceRecord {
+    const now = Date.now();
+    let id = newDeviceId();
+    while (this.getDevice(id)) id = newDeviceId();
+    const record: DeviceRecord = {
+      id,
+      driverId: input.driverId,
+      label: input.label,
+      enabled: input.enabled,
+      config: input.config,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.#db.transaction((tx) => {
+      tx.insert(devices).values(record).run();
+      tx.insert(deviceSecrets).values({ deviceId: id, secrets: input.secrets }).run();
+    });
+    return record;
+  }
+
+  updateDevice(
+    id: string,
+    patch: Partial<Pick<DeviceRecord, 'label' | 'enabled' | 'config'>> & {
+      secrets?: DeviceSecrets;
+    },
+  ): DeviceRecord | undefined {
+    const { secrets, ...fields } = patch;
+    this.#db.transaction((tx) => {
+      tx.update(devices)
+        .set({ ...fields, updatedAt: Date.now() })
+        .where(eq(devices.id, id))
+        .run();
+      if (secrets) {
+        tx.insert(deviceSecrets)
+          .values({ deviceId: id, secrets })
+          .onConflictDoUpdate({ target: deviceSecrets.deviceId, set: { secrets } })
+          .run();
+      }
+    });
+    return this.getDevice(id);
+  }
+
+  deleteDevice(id: string): boolean {
+    return this.#db.delete(devices).where(eq(devices.id, id)).run().changes > 0;
+  }
+
+  // --- export / import --------------------------------------------------------------------
+
+  exportConfig(options: { includeSecrets: boolean }): ConfigExport {
+    return {
+      format: 'enlighten-config',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      settings: this.getSettings(),
+      devices: this.listDevices().map((device) => ({
+        id: device.id,
+        driverId: device.driverId,
+        label: device.label,
+        enabled: device.enabled,
+        config: device.config,
+        ...(options.includeSecrets ? { secrets: this.getSecrets(device.id) } : {}),
+      })),
+    };
+  }
+
+  /**
+   * Replace every device with those in an export, keeping their ids so dashboards that refer
+   * to them keep working. The room settings are kept unless `restoreSettings` is set, so a
+   * room's setup can be cloned into another room's instance.
+   */
+  importConfig(data: ConfigExport, options: { restoreSettings: boolean }): void {
+    const now = Date.now();
+    this.#db.transaction((tx) => {
+      tx.delete(devices).run();
+      for (const device of data.devices) {
+        tx.insert(devices)
+          .values({
+            id: device.id,
+            driverId: device.driverId,
+            label: device.label,
+            enabled: device.enabled,
+            config: device.config,
+            createdAt: now,
+            updatedAt: now,
+          })
+          .run();
+        tx.insert(deviceSecrets)
+          .values({ deviceId: device.id, secrets: device.secrets ?? {} })
+          .run();
+      }
+      if (options.restoreSettings) {
+        tx.insert(settings)
+          .values({ key: ROOM_SETTINGS_KEY, value: data.settings })
+          .onConflictDoUpdate({ target: settings.key, set: { value: data.settings } })
+          .run();
+      }
+    });
+  }
+
+  // --- internals --------------------------------------------------------------------------
+
+  #migrate(): void {
+    const applied = this.#sqlite.pragma('user_version', { simple: true }) as number;
+    for (let version = applied; version < MIGRATIONS.length; version++) {
+      this.#sqlite.transaction(() => {
+        this.#sqlite.exec(MIGRATIONS[version]!);
+        this.#sqlite.pragma(`user_version = ${version + 1}`);
+      })();
+    }
+  }
+
+  #seedSettings(defaults: { siteName: string; roomName: string }): void {
+    const exists = this.#db
+      .select()
+      .from(settings)
+      .where(eq(settings.key, ROOM_SETTINGS_KEY))
+      .get();
+    if (exists) return;
+    this.#writeSettings({
+      site: { id: slugify(defaults.siteName), name: defaults.siteName },
+      room: { id: slugify(defaults.roomName), name: defaults.roomName },
+    });
+  }
+
+  #writeSettings(value: RoomSettings): void {
+    this.#db
+      .insert(settings)
+      .values({ key: ROOM_SETTINGS_KEY, value })
+      .onConflictDoUpdate({ target: settings.key, set: { value } })
+      .run();
+  }
+}
