@@ -1,0 +1,291 @@
+/**
+ * The driver host: the runtime inside each driver's child process.
+ *
+ * It loads the driver, implements `DriverContext` by sending IPC messages to the server, and
+ * owns the connection lifecycle: it calls `init`, retries with backoff when connecting fails
+ * or the connection is lost, applies config changes and carries out commands. It is a plain
+ * class (see child.ts for the process wiring) so it can be tested in-process.
+ */
+import {
+  DriverError,
+  type CommandResult,
+  type DeviceConfig,
+  type DeviceSecrets,
+  type DeviceStatus,
+  type Driver,
+  type DriverContext,
+  type DriverInstance,
+  type LocalCommand,
+} from '@enlighten/core';
+import { Backoff, type BackoffOptions } from './backoff.ts';
+import type { ChildMessage, ParentMessage, TelemetryItem } from './ipc.ts';
+
+type DriverStatus = Exclude<DeviceStatus, 'disabled'>;
+
+export interface DriverHostOptions {
+  send: (message: ChildMessage) => void;
+  load: (entry: string) => Promise<Driver>;
+  /** Called once the driver is destroyed after a `stop` message. */
+  onStopped?: () => void;
+  backoff?: BackoffOptions;
+  /** A connection that lasts this long resets the backoff. */
+  stableAfterMs?: number;
+  /** Telemetry frames are batched and sent at most this often. */
+  telemetryIntervalMs?: number;
+  now?: () => number;
+}
+
+type Phase = 'idle' | 'connecting' | 'connected' | 'waiting' | 'stopping' | 'failed';
+
+export class DriverHost {
+  readonly #send: (message: ChildMessage) => void;
+  readonly #load: (entry: string) => Promise<Driver>;
+  readonly #onStopped: () => void;
+  readonly #backoff: Backoff;
+  readonly #stableAfterMs: number;
+  readonly #telemetryIntervalMs: number;
+  readonly #now: () => number;
+
+  #phase: Phase = 'idle';
+  #instance: DriverInstance | undefined;
+  #config: DeviceConfig = {};
+  #secrets: DeviceSecrets = {};
+  /** Increases on every connection attempt, so stale attempts can tell they are stale. */
+  #generation = 0;
+  #connectedAt = 0;
+  #retryTimer: NodeJS.Timeout | undefined;
+  /** The last status the driver itself reported during the current attempt. */
+  #driverStatus: DriverStatus | undefined;
+  #telemetry = new Map<string, TelemetryItem>();
+  #telemetryTimer: NodeJS.Timeout | undefined;
+
+  constructor(options: DriverHostOptions) {
+    this.#send = options.send;
+    this.#load = options.load;
+    this.#onStopped = options.onStopped ?? (() => {});
+    this.#backoff = new Backoff(options.backoff);
+    this.#stableAfterMs = options.stableAfterMs ?? 60_000;
+    this.#telemetryIntervalMs = options.telemetryIntervalMs ?? 16;
+    this.#now = options.now ?? Date.now;
+  }
+
+  get phase(): Phase {
+    return this.#phase;
+  }
+
+  async handle(message: ParentMessage): Promise<void> {
+    switch (message.t) {
+      case 'start':
+        return this.#start(message.deviceId, message.driverEntry, message.config, message.secrets);
+      case 'config':
+        return this.#updateConfig(message.config, message.secrets);
+      case 'command':
+        this.#send({
+          t: 'command-result',
+          id: message.id,
+          result: await this.#command(message.command),
+        });
+        return;
+      case 'ping':
+        this.#send({ t: 'pong' });
+        return;
+      case 'stop':
+        return this.#stop();
+    }
+  }
+
+  async #start(
+    deviceId: string,
+    entry: string,
+    config: DeviceConfig,
+    secrets: DeviceSecrets,
+  ): Promise<void> {
+    if (this.#phase !== 'idle') return;
+    this.#config = config;
+    this.#secrets = secrets;
+    let driver: Driver;
+    try {
+      driver = await this.#load(entry);
+      this.#instance = driver.create(this.#context(deviceId));
+    } catch (error) {
+      this.#phase = 'failed';
+      this.#log('error', `Driver failed to load: ${describeError(error)}`);
+      this.#status('unknown_error', 'Driver failed to load');
+      return;
+    }
+    await this.#connect();
+  }
+
+  #context(deviceId: string): DriverContext {
+    // Calls arriving while stopping are dropped: the server no longer wants them.
+    const live = () => this.#phase !== 'stopping' && this.#phase !== 'failed';
+    return {
+      deviceId,
+      log: (level, message) => this.#log(level, message),
+      updateStatus: (status, message) => {
+        if (!live()) return;
+        this.#driverStatus = status;
+        this.#status(status, message);
+      },
+      setEntities: (entities) => {
+        if (live()) this.#send({ t: 'entities', entities });
+      },
+      updateState: (key, capability, state) => {
+        if (live()) this.#send({ t: 'state', key, capability, state });
+      },
+      setEntityAvailability: (key, availability) => {
+        if (live()) this.#send({ t: 'availability', key, availability });
+      },
+      publishTelemetry: (key, capability, values) => {
+        if (live()) this.#queueTelemetry({ key, capability, values });
+      },
+      connectionLost: (reason) => {
+        if (this.#phase === 'connected') void this.#handleLoss(reason);
+      },
+    };
+  }
+
+  async #connect(): Promise<void> {
+    const instance = this.#instance;
+    if (!instance) return;
+    const generation = ++this.#generation;
+    this.#phase = 'connecting';
+    this.#driverStatus = undefined;
+    this.#status('connecting');
+
+    try {
+      await instance.init(this.#config, this.#secrets);
+    } catch (error) {
+      if (generation !== this.#generation || this.#phase !== 'connecting') return;
+      const message = describeError(error);
+      this.#log('warn', `Connecting failed: ${message}`);
+      const status = isFailureStatus(this.#driverStatus)
+        ? this.#driverStatus
+        : 'connection_failure';
+      this.#status(status, message);
+      await this.#safeDestroy();
+      this.#scheduleRetry(generation);
+      return;
+    }
+
+    if (generation !== this.#generation || this.#phase !== 'connecting') return;
+    this.#phase = 'connected';
+    this.#connectedAt = this.#now();
+    // A driver that reported nothing, or only "connecting", is now connected.
+    if (this.#driverStatus === undefined || this.#driverStatus === 'connecting') {
+      this.#status('ok');
+    }
+  }
+
+  async #handleLoss(reason: string): Promise<void> {
+    const generation = ++this.#generation;
+    if (this.#now() - this.#connectedAt >= this.#stableAfterMs) this.#backoff.reset();
+    this.#log('warn', `Connection lost: ${reason}`);
+    this.#status('disconnected', reason);
+    this.#phase = 'waiting';
+    await this.#safeDestroy();
+    this.#scheduleRetry(generation);
+  }
+
+  #scheduleRetry(generation: number): void {
+    if (generation !== this.#generation || this.#phase === 'stopping') return;
+    this.#phase = 'waiting';
+    const delay = this.#backoff.next();
+    this.#log('info', `Reconnecting in ${Math.round(delay / 100) / 10} s`);
+    this.#retryTimer = setTimeout(() => {
+      this.#retryTimer = undefined;
+      if (generation === this.#generation && this.#phase === 'waiting') void this.#connect();
+    }, delay);
+  }
+
+  async #updateConfig(config: DeviceConfig, secrets: DeviceSecrets): Promise<void> {
+    this.#config = config;
+    this.#secrets = secrets;
+    const instance = this.#instance;
+    if (!instance || this.#phase === 'stopping' || this.#phase === 'failed') return;
+
+    if (this.#phase === 'connected' && instance.configUpdated) {
+      try {
+        await instance.configUpdated(config, secrets);
+        return;
+      } catch (error) {
+        this.#log('warn', `Applying config failed, reconnecting: ${describeError(error)}`);
+      }
+    }
+    // Reconnect from scratch with the new config, without waiting out any backoff.
+    this.#generation++;
+    this.#cancelRetry();
+    this.#backoff.reset();
+    this.#phase = 'waiting';
+    await this.#safeDestroy();
+    await this.#connect();
+  }
+
+  async #command(command: LocalCommand): Promise<CommandResult> {
+    const instance = this.#instance;
+    if (!instance || this.#phase !== 'connected') {
+      return { ok: false, error: { code: 'unavailable', message: 'The device is not connected' } };
+    }
+    try {
+      await instance.handleCommand(command);
+      return { ok: true };
+    } catch (error) {
+      if (error instanceof DriverError) {
+        return { ok: false, error: { code: error.code, message: error.message } };
+      }
+      this.#log('error', `Command failed: ${describeError(error)}`);
+      return { ok: false, error: { code: 'device_error', message: describeError(error) } };
+    }
+  }
+
+  async #stop(): Promise<void> {
+    if (this.#phase === 'stopping') return;
+    this.#generation++;
+    this.#phase = 'stopping';
+    this.#cancelRetry();
+    clearTimeout(this.#telemetryTimer);
+    await this.#safeDestroy();
+    this.#send({ t: 'stopped' });
+    this.#onStopped();
+  }
+
+  async #safeDestroy(): Promise<void> {
+    try {
+      await this.#instance?.destroy();
+    } catch (error) {
+      this.#log('warn', `destroy() threw: ${describeError(error)}`);
+    }
+  }
+
+  #cancelRetry(): void {
+    clearTimeout(this.#retryTimer);
+    this.#retryTimer = undefined;
+  }
+
+  #queueTelemetry(item: TelemetryItem): void {
+    // Only the latest frame per entity and capability matters.
+    this.#telemetry.set(`${item.key}#${item.capability}`, item);
+    this.#telemetryTimer ??= setTimeout(() => {
+      this.#telemetryTimer = undefined;
+      const frames = [...this.#telemetry.values()];
+      this.#telemetry.clear();
+      if (frames.length > 0) this.#send({ t: 'telemetry', frames });
+    }, this.#telemetryIntervalMs);
+  }
+
+  #status(status: DriverStatus, message?: string): void {
+    this.#send(message === undefined ? { t: 'status', status } : { t: 'status', status, message });
+  }
+
+  #log(level: 'debug' | 'info' | 'warn' | 'error', message: string): void {
+    this.#send({ t: 'log', level, message });
+  }
+}
+
+function isFailureStatus(status: DriverStatus | undefined): status is DriverStatus {
+  return status !== undefined && status !== 'ok' && status !== 'connecting';
+}
+
+function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

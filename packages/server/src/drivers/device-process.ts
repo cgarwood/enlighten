@@ -1,0 +1,275 @@
+/**
+ * Runs one device's driver in a child process and supervises it.
+ *
+ * The child reports into the state store through this class. If the child exits unexpectedly
+ * or stops answering heartbeats, it is restarted with backoff; after too many crashes in a
+ * short time it is left stopped until an admin restarts the device. Either way the server
+ * itself keeps running.
+ */
+import { fork, type ChildProcess } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { createInterface } from 'node:readline';
+import type {
+  CommandResult,
+  DeviceConfig,
+  DeviceSecrets,
+  LocalCommand,
+  LogLevel,
+} from '@enlighten/core';
+import type { CommandTarget } from '../commands/router.ts';
+import type { Logger } from '../logger.ts';
+import type { StateStore } from '../state/store.ts';
+import { Backoff, type BackoffOptions } from './backoff.ts';
+import type { ChildMessage, ParentMessage } from './ipc.ts';
+
+const CHILD_ENTRY = fileURLToPath(new URL('./child.ts', import.meta.url));
+
+export interface DeviceProcessOptions {
+  deviceId: string;
+  /** URL of the driver module (see drivers/registry.ts). */
+  driverEntry: string;
+  config: DeviceConfig;
+  secrets: DeviceSecrets;
+  store: StateStore;
+  log: Logger;
+  heartbeatIntervalMs?: number;
+  heartbeatTimeoutMs?: number;
+  /** More than this many crashes within `crashWindowMs` stops restarting. */
+  maxCrashes?: number;
+  crashWindowMs?: number;
+  restartBackoff?: BackoffOptions;
+  /** How long `stop()` waits for the driver to clean up before killing it. */
+  stopTimeoutMs?: number;
+}
+
+interface PendingCommand {
+  resolve: (result: CommandResult) => void;
+  timer: NodeJS.Timeout;
+}
+
+/** Abandon a command the child never answered after this long, so the map can't grow. */
+const PENDING_COMMAND_LIMIT_MS = 30_000;
+
+export class DeviceProcess implements CommandTarget {
+  readonly deviceId: string;
+  readonly #options: DeviceProcessOptions;
+  readonly #store: StateStore;
+  readonly #log: Logger;
+  readonly #restartBackoff: Backoff;
+
+  #config: DeviceConfig;
+  #secrets: DeviceSecrets;
+  #child: ChildProcess | undefined;
+  #stopping = false;
+  #crashTimes: number[] = [];
+  #restartTimer: NodeJS.Timeout | undefined;
+  #heartbeatTimer: NodeJS.Timeout | undefined;
+  #lastPong = 0;
+  #spawnedAt = 0;
+  #nextCommandId = 1;
+  #pending = new Map<number, PendingCommand>();
+  #exited: Promise<void> = Promise.resolve();
+
+  constructor(options: DeviceProcessOptions) {
+    this.deviceId = options.deviceId;
+    this.#options = options;
+    this.#store = options.store;
+    this.#log = options.log;
+    this.#config = options.config;
+    this.#secrets = options.secrets;
+    this.#restartBackoff = new Backoff(options.restartBackoff);
+  }
+
+  get running(): boolean {
+    return this.#child !== undefined;
+  }
+
+  /** The child's process id, for tests and diagnostics. */
+  get pid(): number | undefined {
+    return this.#child?.pid;
+  }
+
+  start(): void {
+    this.#stopping = false;
+    this.#spawn();
+  }
+
+  /** Ask the driver to disconnect cleanly, killing it if it takes too long. */
+  async stop(): Promise<void> {
+    this.#stopping = true;
+    clearTimeout(this.#restartTimer);
+    const child = this.#child;
+    if (!child) return;
+    this.#post({ t: 'stop' });
+    const killTimer = setTimeout(() => child.kill('SIGKILL'), this.#options.stopTimeoutMs ?? 3_000);
+    await this.#exited;
+    clearTimeout(killTimer);
+  }
+
+  updateConfig(config: DeviceConfig, secrets: DeviceSecrets): void {
+    this.#config = config;
+    this.#secrets = secrets;
+    this.#post({ t: 'config', config, secrets });
+  }
+
+  sendCommand(command: LocalCommand): Promise<CommandResult> {
+    if (!this.#child) {
+      return Promise.resolve({
+        ok: false,
+        error: { code: 'unavailable', message: 'The driver is not running' },
+      });
+    }
+    const id = this.#nextCommandId++;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.#pending.delete(id);
+        resolve({ ok: false, error: { code: 'timeout', message: 'The driver did not answer' } });
+      }, PENDING_COMMAND_LIMIT_MS);
+      this.#pending.set(id, { resolve, timer });
+      this.#post({ t: 'command', id, command });
+    });
+  }
+
+  #spawn(): void {
+    const child = fork(CHILD_ENTRY, [], {
+      // Node runs the TypeScript sources directly; don't inherit the parent's loaders.
+      execArgv: [],
+      stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+      serialization: 'json',
+    });
+    this.#child = child;
+    this.#spawnedAt = Date.now();
+    this.#lastPong = this.#spawnedAt;
+    this.#exited = new Promise((resolve) => child.once('exit', () => resolve()));
+
+    const pipeLines = (stream: NodeJS.ReadableStream | null, level: 'info' | 'warn') => {
+      if (!stream) return;
+      createInterface({ input: stream }).on('line', (line) => this.#log[level](line));
+    };
+    pipeLines(child.stdout, 'info');
+    pipeLines(child.stderr, 'warn');
+
+    child.on('message', (message: ChildMessage) => this.#receive(message));
+    child.on('error', (error) => this.#log.error(`Driver process error: ${error.message}`));
+    child.once('exit', (code, signal) => this.#handleExit(child, code, signal));
+
+    this.#post({
+      t: 'start',
+      deviceId: this.deviceId,
+      driverEntry: this.#options.driverEntry,
+      config: this.#config,
+      secrets: this.#secrets,
+    });
+    this.#startHeartbeat();
+  }
+
+  #receive(message: ChildMessage): void {
+    const store = this.#store;
+    switch (message.t) {
+      case 'log':
+        this.#logFromChild(message.level, message.message);
+        break;
+      case 'status':
+        store.setDeviceStatus(this.deviceId, message.status, message.message);
+        break;
+      case 'entities':
+        store.setDeviceEntities(
+          this.deviceId,
+          Array.isArray(message.entities) ? message.entities : [],
+        );
+        break;
+      case 'state':
+        store.updateState(this.deviceId, message.key, message.capability, message.state);
+        break;
+      case 'availability':
+        store.setEntityAvailability(this.deviceId, message.key, message.availability);
+        break;
+      case 'telemetry':
+        for (const frame of message.frames) {
+          store.publishTelemetry(this.deviceId, frame.key, frame.capability, frame.values);
+        }
+        break;
+      case 'command-result': {
+        const pending = this.#pending.get(message.id);
+        if (!pending) break;
+        clearTimeout(pending.timer);
+        this.#pending.delete(message.id);
+        pending.resolve(message.result);
+        break;
+      }
+      case 'pong':
+        this.#lastPong = Date.now();
+        break;
+      case 'stopped':
+        break;
+      default:
+        this.#log.warn(`Driver sent an unknown message: ${JSON.stringify(message).slice(0, 200)}`);
+    }
+  }
+
+  #handleExit(child: ChildProcess, code: number | null, signal: NodeJS.Signals | null): void {
+    if (this.#child !== child) return;
+    this.#child = undefined;
+    clearInterval(this.#heartbeatTimer);
+    for (const [id, pending] of this.#pending) {
+      clearTimeout(pending.timer);
+      pending.resolve({
+        ok: false,
+        error: { code: 'unavailable', message: 'The driver process stopped' },
+      });
+      this.#pending.delete(id);
+    }
+    if (this.#stopping) return;
+
+    const now = Date.now();
+    const windowMs = this.#options.crashWindowMs ?? 60_000;
+    // A process that ran for a while before exiting starts the backoff over.
+    if (now - this.#spawnedAt >= windowMs) this.#restartBackoff.reset();
+    this.#crashTimes = [...this.#crashTimes.filter((t) => now - t < windowMs), now];
+    const how = signal ? `signal ${signal}` : `code ${code}`;
+
+    if (this.#crashTimes.length > (this.#options.maxCrashes ?? 5)) {
+      this.#log.error(`Driver process exited (${how}) and keeps crashing; not restarting`);
+      this.#store.setDeviceStatus(
+        this.deviceId,
+        'unknown_error',
+        'The driver keeps crashing. Disable and re-enable the device to try again.',
+      );
+      return;
+    }
+
+    const delay = this.#restartBackoff.next();
+    this.#log.warn(`Driver process exited (${how}); restarting in ${delay} ms`);
+    this.#store.setDeviceStatus(
+      this.deviceId,
+      'unknown_error',
+      'The driver stopped unexpectedly. Restarting.',
+    );
+    this.#restartTimer = setTimeout(() => {
+      if (!this.#stopping) this.#spawn();
+    }, delay);
+  }
+
+  #startHeartbeat(): void {
+    const interval = this.#options.heartbeatIntervalMs ?? 5_000;
+    const timeout = this.#options.heartbeatTimeoutMs ?? 15_000;
+    clearInterval(this.#heartbeatTimer);
+    this.#heartbeatTimer = setInterval(() => {
+      if (Date.now() - this.#lastPong > timeout) {
+        this.#log.error(`Driver stopped answering for ${timeout} ms; killing it`);
+        this.#child?.kill('SIGKILL');
+        return;
+      }
+      this.#post({ t: 'ping' });
+    }, interval);
+  }
+
+  #post(message: ParentMessage): void {
+    const child = this.#child;
+    if (child?.connected) child.send(message);
+  }
+
+  #logFromChild(level: LogLevel, message: string): void {
+    this.#log[level](message);
+  }
+}

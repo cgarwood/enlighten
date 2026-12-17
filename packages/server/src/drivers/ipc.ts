@@ -1,0 +1,46 @@
+/**
+ * Messages between the server and a driver's child process, over Node's IPC channel.
+ * Internal to the server: driver authors never see these.
+ */
+import type {
+  Availability,
+  CommandResult,
+  DeviceConfig,
+  DeviceSecrets,
+  DeviceStatus,
+  LocalCommand,
+  LogLevel,
+} from '@enlighten/core';
+
+/** Server → child. */
+export type ParentMessage =
+  | {
+      t: 'start';
+      deviceId: string;
+      /** URL of the driver module; its default export is a `Driver`. */
+      driverEntry: string;
+      config: DeviceConfig;
+      secrets: DeviceSecrets;
+    }
+  | { t: 'config'; config: DeviceConfig; secrets: DeviceSecrets }
+  | { t: 'command'; id: number; command: LocalCommand }
+  | { t: 'ping' }
+  | { t: 'stop' };
+
+export interface TelemetryItem {
+  key: string;
+  capability: string;
+  values: number[];
+}
+
+/** Child → server. Content is validated by the state store, not trusted. */
+export type ChildMessage =
+  | { t: 'log'; level: LogLevel; message: string }
+  | { t: 'status'; status: Exclude<DeviceStatus, 'disabled'>; message?: string }
+  | { t: 'entities'; entities: unknown[] }
+  | { t: 'state'; key: string; capability: string; state: unknown }
+  | { t: 'availability'; key: string; availability: Availability }
+  | { t: 'telemetry'; frames: TelemetryItem[] }
+  | { t: 'command-result'; id: number; result: CommandResult }
+  | { t: 'pong' }
+  | { t: 'stopped' };
