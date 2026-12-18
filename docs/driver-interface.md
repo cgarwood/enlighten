@@ -9,7 +9,8 @@ The types live in [`packages/core/src/driver.ts`](../packages/core/src/driver.ts
 [Videohub](../drivers/videohub/src/index.ts) shows a real TCP protocol and
 [ATEM](../drivers/atem/src/index.ts) shows wrapping an existing library, and
 [ProPresenter](../drivers/propresenter/src/index.ts) shows an HTTP API with a streaming status
-feed and clocks.
+feed and clocks, and [Home Assistant](../drivers/homeassistant/src/index.ts) shows a device
+whose entities come and go at run time.
 
 ## How a driver runs
 
@@ -126,18 +127,25 @@ An entity has **at most one capability of each type**. A mixer channel is one en
 `level` and `mute`; an ATEM M/E is four entities (program, preview, cut, auto). If a device
 has two of the same thing, make two entities.
 
-| Capability      | State                                      | Actions                                        | Notes                                                                   |
-| --------------- | ------------------------------------------ | ---------------------------------------------- | ----------------------------------------------------------------------- |
-| `level`         | `{ value: 0–1, db? }`                      | `set { value }`                                | Normalized fader position. Report `db` if the device gives one.         |
-| `mute`          | `{ muted }`                                | `set { muted }`, `toggle`                      |                                                                         |
-| `power`         | `{ state }`                                | `set { state: on/off/standby }`, `toggle`      | States: `on`, `off`, `standby`, `turning-on`, `turning-off`, `unknown`. |
-| `source-select` | `{ selected, options[] }`                  | `select { option }`                            | Options are in state because devices rename them live.                  |
-| `transport`     | `{ state: playing/paused/stopped }`        | `play`, `pause`, `stop`, `next`, `previous`    | List supported actions in metadata.                                     |
-| `trigger`       | none                                       | `fire`                                         | Cut, auto, a macro, a cue.                                              |
-| `now-playing`   | `{ title?, artist?, album?, artworkUrl? }` | none                                           | Position goes on a `clock`.                                             |
-| `status`        | `{ value, severity }`                      | none                                           | Read-only text.                                                         |
-| `clock`         | see below                                  | `start`, `stop`, `reset`, `setDuration { ms }` | Set `controllable: true` in metadata if it takes actions.               |
-| `meter`         | telemetry                                  | none                                           | See below.                                                              |
+| Capability      | State                                                                      | Actions                                        | Notes                                                                      |
+| --------------- | -------------------------------------------------------------------------- | ---------------------------------------------- | -------------------------------------------------------------------------- |
+| `level`         | `{ value: 0–1, db? }`                                                      | `set { value }`                                | Normalized fader position. Report `db` if the device gives one.            |
+| `mute`          | `{ muted }`                                                                | `set { muted }`, `toggle`                      |                                                                            |
+| `power`         | `{ state }`                                                                | `set { state: on/off/standby }`, `toggle`      | States: `on`, `off`, `standby`, `turning-on`, `turning-off`, `unknown`.    |
+| `source-select` | `{ selected, options[] }`                                                  | `select { option }`                            | Options are in state because devices rename them live.                     |
+| `transport`     | `{ state: playing/paused/stopped }`                                        | `play`, `pause`, `stop`, `next`, `previous`    | List supported actions in metadata.                                        |
+| `trigger`       | none                                                                       | `fire`                                         | Cut, auto, a macro, a cue.                                                 |
+| `now-playing`   | `{ title?, artist?, album?, artworkUrl? }`                                 | none                                           | Position goes on a `clock`.                                                |
+| `status`        | `{ value, severity }`                                                      | none                                           | Read-only text.                                                            |
+| `clock`         | see below                                                                  | `start`, `stop`, `reset`, `setDuration { ms }` | Set `controllable: true` in metadata if it takes actions.                  |
+| `meter`         | telemetry                                                                  | none                                           | See below.                                                                 |
+| `switch`        | `{ on }`                                                                   | `set { on }`, `toggle`                         | An on/off flag that isn't a device's power (a relay, a helper).            |
+| `sensor`        | `{ value: number/string/boolean/null }`                                    | none                                           | Read-only reading; `unit` and `deviceClass` in metadata.                   |
+| `number`        | `{ value }`                                                                | `set { value }`                                | `min`, `max`, `step`, `unit` in metadata; reject values outside the range. |
+| `text`          | `{ value }`                                                                | `set { value }`                                | Length limits, `pattern` and `password` in metadata.                       |
+| `datetime`      | `{ value: ISO 8601 or null }`                                              | `set { value }`                                | `YYYY-MM-DD`, `HH:MM[:SS]` or both; `hasDate`, `hasTime` in metadata.      |
+| `climate`       | `{ mode, action?, current?, target?, targetLow?, targetHigh?, humidity? }` | `setMode { mode }`, `setTarget`                | Unit, range and `modes` in metadata.                                       |
+| `color`         | `{ mode: temperature/hs/null, kelvin?, hue?, saturation? }`                | `setTemperature { kelvin }`, `setHs`           | A light's colour; supported `modes` and kelvin range in metadata.          |
 
 The catalog, with full schemas, is in
 [`packages/core/src/capabilities.ts`](../packages/core/src/capabilities.ts).
