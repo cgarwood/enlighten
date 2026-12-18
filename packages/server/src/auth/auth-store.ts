@@ -45,7 +45,7 @@ export class AuthError extends Error {
 
 export interface NewUser {
   username: string;
-  displayName?: string;
+  displayName?: string | undefined;
   role: UserRole;
   password: string;
 }
@@ -142,6 +142,11 @@ export class AuthStore {
 
   getUser(id: string): UserInfo | undefined {
     const row = this.#db.select().from(users).where(eq(users.id, id)).get();
+    return row && toUserInfo(row);
+  }
+
+  findUser(username: string): UserInfo | undefined {
+    const row = this.#db.select().from(users).where(eq(users.username, username.trim())).get();
     return row && toUserInfo(row);
   }
 

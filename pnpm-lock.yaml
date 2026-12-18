@@ -123,6 +123,9 @@ importers:
       '@enlighten/driver-videohub':
         specifier: workspace:*
         version: link:../../drivers/videohub
+      '@fastify/cookie':
+        specifier: ^11.1.6
+        version: 11.1.6
       '@fastify/static':
         specifier: ^11.0.0
         version: 11.0.0
@@ -394,6 +397,9 @@ packages:
 
   '@fastify/ajv-compiler@4.0.9':
     resolution: {integrity: sha512-r7l+tGli5qCwRda9RUxpm97PweKFAQQtSNjqSPaArN6Jhz0iEm1K1Gd+e07WeccEqZtR3UpYS3sQ4kA4U0UBrQ==}
+
+  '@fastify/cookie@11.1.6':
+    resolution: {integrity: sha512-qrbeQYm1FFLKdyEz810EceVcm5SpAZIWKLFfJJlhYvsUZTlbPbBiSXSWyt5aF/tBo9yy63SojZ3dU/vJ14BSWw==}
 
   '@fastify/deepmerge@3.2.4':
     resolution: {integrity: sha512-kc8GQq5gX9RRhw0rov3DMrN8wS8yRlxJRdDzsYwwdBV/wazuVgc/1K7CKL90tlvu3RlHan6Y0R0aE3nJtBz2eQ==}
@@ -2284,6 +2290,11 @@ snapshots:
       ajv: 8.20.0
       ajv-formats: 3.0.1(ajv@8.20.0)
       fast-uri: 4.2.4
+
+  '@fastify/cookie@11.1.6':
+    dependencies:
+      cookie: 2.0.2
+      fastify-plugin: 6.0.1
 
   '@fastify/deepmerge@3.2.4': {}
 

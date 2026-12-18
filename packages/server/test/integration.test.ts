@@ -2,112 +2,33 @@
  * End-to-end: the real server with the simulator driver in its own process, driven through
  * the WebSocket API and the REST API exactly as the web app uses them.
  */
-import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import WebSocket from 'ws';
-import type { EntityId, EntitySnapshot, ServerMessage } from '@enlighten/core';
-import { createServer, type EnlightenServer } from '../src/app.ts';
-
-/** A WebSocket client that records messages and can wait for a matching one. */
-class TestClient {
-  readonly messages: ServerMessage[] = [];
-  readonly #socket: WebSocket;
-  #waiters: { match: (m: ServerMessage) => boolean; resolve: (m: ServerMessage) => void }[] = [];
-
-  private constructor(socket: WebSocket) {
-    this.#socket = socket;
-    socket.on('message', (data) => {
-      const message = JSON.parse(data.toString()) as ServerMessage;
-      this.messages.push(message);
-      this.#waiters = this.#waiters.filter((w) => {
-        if (!w.match(message)) return true;
-        w.resolve(message);
-        return false;
-      });
-    });
-  }
-
-  static async connect(url: string): Promise<TestClient> {
-    const socket = new WebSocket(url);
-    const client = new TestClient(socket);
-    await new Promise((resolve, reject) => {
-      socket.once('open', resolve);
-      socket.once('error', reject);
-    });
-    return client;
-  }
-
-  send(message: unknown): void {
-    this.#socket.send(JSON.stringify(message));
-  }
-
-  /** Resolve with the first message (already received or future) that matches. */
-  waitFor<T extends ServerMessage>(
-    match: (m: ServerMessage) => m is T,
-    timeoutMs?: number,
-  ): Promise<T>;
-  waitFor(match: (m: ServerMessage) => boolean, timeoutMs?: number): Promise<ServerMessage>;
-  waitFor(match: (m: ServerMessage) => boolean, timeoutMs = 5_000): Promise<ServerMessage> {
-    const existing = this.messages.find(match);
-    if (existing) return Promise.resolve(existing);
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('Timed out waiting for message')), timeoutMs);
-      this.#waiters.push({
-        match,
-        resolve: (m) => {
-          clearTimeout(timer);
-          resolve(m);
-        },
-      });
-    });
-  }
-
-  /** Forget messages received so far, so later waits only see new ones. */
-  clear(): void {
-    this.messages.length = 0;
-  }
-
-  close(): void {
-    this.#socket.close();
-  }
-}
-
-type Msg<T extends ServerMessage['type']> = Extract<ServerMessage, { type: T }>;
-const is =
-  <T extends ServerMessage['type']>(type: T, extra: (m: Msg<T>) => boolean = () => true) =>
-  (m: ServerMessage): m is Msg<T> =>
-    m.type === type && extra(m as Msg<T>);
+import type { EntityId, EntitySnapshot } from '@enlighten/core';
+import type { EnlightenServer } from '../src/app.ts';
+import { Http, is, setUpAdmin, startServer, TestClient } from './helpers.ts';
 
 describe('server with the simulator driver', () => {
   let server: EnlightenServer;
-  let base: string;
   let wsUrl: string;
+  let http: Http;
   let deviceId: string;
   let client: TestClient;
   const entity = (key: string): EntityId =>
     `example-church/main-auditorium/${deviceId}/${key}`;
 
-  const api = async (path: string, init?: RequestInit) => {
-    const response = await fetch(`${base}${path}`, {
-      ...init,
-      headers: init?.body ? { 'content-type': 'application/json' } : {},
-    });
-    const text = await response.text();
-    return { status: response.status, body: text ? (JSON.parse(text) as unknown) : undefined };
-  };
+  const api = (path: string, init?: { method?: string; body?: string }) =>
+    http.request(
+      init?.method ?? 'GET',
+      path,
+      init?.body === undefined ? undefined : (JSON.parse(init.body) as unknown),
+    );
 
   beforeAll(async () => {
-    server = await createServer({
-      dbPath: ':memory:',
-      siteName: 'Example Church',
-      roomName: 'Main Auditorium',
-      logLevel: 'silent',
-      commandTimeoutMs: 2_000,
-    });
-    await server.app.listen({ port: 0, host: '127.0.0.1' });
-    const { port } = server.app.server.address() as AddressInfo;
-    base = `http://127.0.0.1:${port}`;
-    wsUrl = `ws://127.0.0.1:${port}/ws`;
+    const running = await startServer({ commandTimeoutMs: 2_000 });
+    server = running.server;
+    wsUrl = running.wsUrl;
+    http = new Http(running.base);
+    await setUpAdmin(http);
 
     const created = await api('/api/devices', {
       method: 'POST',
@@ -120,7 +41,7 @@ describe('server with the simulator driver', () => {
     expect(created.status).toBe(201);
     deviceId = (created.body as { id: string }).id;
 
-    client = await TestClient.connect(wsUrl);
+    client = await TestClient.connect(wsUrl, { http });
   });
 
   afterAll(async () => {
@@ -212,7 +133,7 @@ describe('server with the simulator driver', () => {
   });
 
   it('streams meter telemetry only to clients that ask for it', async () => {
-    const quiet = await TestClient.connect(wsUrl);
+    const quiet = await TestClient.connect(wsUrl, { http });
     quiet.send({ type: 'subscribe', entities: '*' });
 
     client.send({ type: 'telemetry-subscribe', entities: [entity('ch2')], maxRateHz: 10 });

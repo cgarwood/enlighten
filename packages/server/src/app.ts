@@ -9,6 +9,11 @@ import fastifyWebsocket from '@fastify/websocket';
 import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { WEBSOCKET_PATH } from '@enlighten/core';
+import { AuthStore } from './auth/auth-store.ts';
+import { registerAuth } from './auth/http.ts';
+import { PairingManager } from './auth/pairing.ts';
+import { actorOf, CLOSE_UNAUTHORIZED, ConnectionRegistry } from './auth/principal.ts';
+import { newCode, type ScryptCost } from './auth/secrets.ts';
 import { CommandRouter } from './commands/router.ts';
 import { ConfigExportSchema, ConfigStore } from './db/config-store.ts';
 import { DeviceError, DeviceManager } from './drivers/device-manager.ts';
@@ -31,6 +36,15 @@ export interface ServerOptions {
   processOptions?: Partial<DeviceProcessOptions>;
   /** Add a simulator device when there are no devices yet, for demos and development. */
   seedSimulator?: boolean;
+  /**
+   * The code that creates the first admin account. When there are no accounts and this is not
+   * given, a random code is generated and written to the log.
+   */
+  setupCode?: string;
+  /** Origins besides the server's own allowed to send state-changing requests. */
+  trustedOrigins?: string[];
+  /** Password hashing cost; tests lower it. */
+  scryptCost?: ScryptCost;
 }
 
 export interface EnlightenServer {
@@ -39,6 +53,7 @@ export interface EnlightenServer {
   config: ConfigStore;
   devices: DeviceManager;
   router: CommandRouter;
+  auth: AuthStore;
   /** Stops drivers, closes connections and the database. */
   close(): Promise<void>;
 }
@@ -107,11 +122,46 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     ...(options.commandTimeoutMs ? { timeoutMs: options.commandTimeoutMs } : {}),
   });
 
+  // --- access -------------------------------------------------------------------------------
+
+  const auth = new AuthStore({
+    db: config.db,
+    ...(options.scryptCost ? { scryptCost: options.scryptCost } : {}),
+  });
+  const pairing = new PairingManager({ auth });
+  const connections = new ConnectionRegistry(auth);
+  let setupCode: string | undefined;
+  if (auth.userCount() === 0) {
+    setupCode = options.setupCode ?? newCode(3);
+    log.warn(
+      `No accounts yet. Open Enlighten in a browser and create the first admin with setup code ${setupCode}`,
+    );
+  }
+  // Before the auth hooks: the plugin's own request hook must see an upgrade first, so that it
+  // closes the socket when the auth hook refuses the upgrade.
+  await app.register(fastifyWebsocket, { options: { maxPayload: 256 * 1024 } });
+  await registerAuth(app, {
+    auth,
+    pairing,
+    connections,
+    setupCode,
+    ...(options.trustedOrigins ? { trustedOrigins: options.trustedOrigins } : {}),
+    log: log.child({ component: 'auth' }),
+  });
+
+  // Sessions can expire and panels can be removed while their WebSockets are open.
+  const revalidateTimer = setInterval(() => {
+    auth.pruneExpiredSessions();
+    connections.revalidate();
+  }, 60_000);
+  revalidateTimer.unref();
+
   // --- REST API -----------------------------------------------------------------------------
+  // Routes are admin-only unless their config says otherwise (see auth/http.ts).
 
-  app.get('/api/health', async () => ({ ok: true }));
+  app.get('/api/health', { config: { access: 'public' } }, async () => ({ ok: true }));
 
-  app.get('/api/settings', async () => config.getSettings());
+  app.get('/api/settings', { config: { access: 'signed-in' } }, async () => config.getSettings());
 
   app.put('/api/settings', async (request, reply) => {
     const body = SettingsBody.safeParse(request.body);
@@ -202,24 +252,37 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
 
   // --- WebSocket ------------------------------------------------------------------------------
 
-  await app.register(fastifyWebsocket, { options: { maxPayload: 256 * 1024 } });
   const sessions = new Set<ClientSession>();
 
-  app.get(WEBSOCKET_PATH, { websocket: true }, (socket) => {
+  // Public at the HTTP level so that a client that isn't signed in gets a close code it can act
+  // on (4401) rather than a failed upgrade it can't tell from a network error.
+  app.get(WEBSOCKET_PATH, { websocket: true, config: { access: 'public' } }, (socket, request) => {
+    const principal = request.principal;
+    if (!principal) {
+      socket.close(CLOSE_UNAUTHORIZED, 'Sign in first');
+      return;
+    }
     const id = randomUUID().slice(0, 8);
+    const actor = actorOf(principal);
     const session = new ClientSession({
       id,
       socket,
       store: state,
       router,
-      log: log.child({ client: id }),
+      actor,
+      log: log.child({ client: id, [actor.kind]: actor.name }),
       room: () => config.getSettings(),
     });
     sessions.add(session);
+    const untrack = connections.add({
+      principal,
+      close: (code, reason) => socket.close(code, reason),
+    });
     socket.on('message', (data) => {
       void session.receive(data.toString());
     });
     socket.on('close', () => {
+      untrack();
       session.close();
       sessions.delete(session);
     });
@@ -250,7 +313,9 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     config,
     devices,
     router,
+    auth,
     async close() {
+      clearInterval(revalidateTimer);
       await app.close();
       await devices.stopAll();
       config.close();

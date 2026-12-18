@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "node --watch src/main.ts --demo",
     "start": "node src/main.ts",
+    "admin": "node src/cli.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -17,6 +18,7 @@
     "@enlighten/driver-atem": "workspace:*",
     "@enlighten/driver-simulator": "workspace:*",
     "@enlighten/driver-videohub": "workspace:*",
+    "@fastify/cookie": "^11.1.6",
     "@fastify/static": "^11.0.0",
     "@fastify/websocket": "^11.3.8",
     "better-sqlite3": "^13.2.0",

@@ -191,7 +191,9 @@ function describe(raw: RawCommand): string {
 function originLabel(origin: CommandOrigin): string {
   switch (origin.kind) {
     case 'client':
-      return `client ${origin.connectionId}`;
+      return origin.actor
+        ? `${origin.actor.kind} "${origin.actor.name}" (${origin.connectionId})`
+        : `client ${origin.connectionId}`;
     case 'automation':
       return `automation ${origin.automationId}`;
     case 'system':

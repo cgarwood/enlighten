@@ -1,0 +1,230 @@
+/**
+ * Accounts, sign-in and panel adoption, end to end over HTTP and WebSocket, the way a browser
+ * and a wall tablet use them.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { AuthStatus, PairingStatus, PanelInfo, UserInfo } from '@enlighten/core';
+import { CLOSE_UNAUTHORIZED } from '../src/auth/principal.ts';
+import { Http, is, SETUP_CODE, startServer, TestClient, type RunningServer } from './helpers.ts';
+
+describe('accounts and panels', () => {
+  let running: RunningServer;
+  let admin: Http;
+  const http = () => new Http(running.base);
+
+  beforeAll(async () => {
+    running = await startServer();
+    admin = http();
+  });
+  afterAll(() => running?.server.close());
+
+  it('starts locked: setup required, API and live connection refused', async () => {
+    const anonymous = http();
+    expect((await anonymous.get('/api/auth/status')).body).toEqual({
+      setupRequired: true,
+      principal: null,
+    });
+    expect((await anonymous.get('/api/health')).status).toBe(200);
+    expect((await anonymous.get('/api/devices')).status).toBe(401);
+    expect((await anonymous.get('/api/settings')).status).toBe(401);
+
+    const socket = await TestClient.connect(running.wsUrl);
+    expect(await socket.closed).toEqual({ code: CLOSE_UNAUTHORIZED, reason: 'Sign in first' });
+  });
+
+  it('creates the first admin only with the setup code, and only once', async () => {
+    const wrong = await admin.post('/api/auth/setup', {
+      setupCode: 'WRONG-CODE',
+      username: 'admin',
+      password: 'admin-password',
+    });
+    expect(wrong.status).toBe(403);
+
+    const created = await admin.post('/api/auth/setup', {
+      setupCode: SETUP_CODE.toLowerCase(),
+      username: 'admin',
+      displayName: 'Sound booth',
+      password: 'admin-password',
+    });
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({
+      setupRequired: false,
+      principal: { kind: 'user', user: { username: 'admin', role: 'admin' } },
+    });
+    expect(created.headers.getSetCookie()[0]).toMatch(
+      /^enlighten_session=[^;]+;.*HttpOnly; SameSite=Lax/,
+    );
+    expect((await admin.get('/api/devices')).status).toBe(200);
+
+    const again = await http().post('/api/auth/setup', {
+      setupCode: SETUP_CODE,
+      username: 'intruder',
+      password: 'admin-password',
+    });
+    expect(again.status).toBe(409);
+  });
+
+  it('signs a technician in and out; technicians run panels but not admin pages', async () => {
+    const created = await admin.post('/api/users', {
+      username: 'tech',
+      role: 'technician',
+      password: 'tech-password',
+    });
+    expect(created.status).toBe(201);
+
+    const tech = http();
+    expect(
+      (await tech.post('/api/auth/login', { username: 'tech', password: 'nope' })).status,
+    ).toBe(401);
+    const login = await tech.post('/api/auth/login', {
+      username: 'TECH',
+      password: 'tech-password',
+    });
+    expect(login.status).toBe(200);
+    expect((await tech.get('/api/devices')).status).toBe(403);
+    expect((await tech.get('/api/settings')).status).toBe(200);
+
+    const socket = await TestClient.connect(running.wsUrl, { http: tech });
+    await socket.waitFor(is('welcome'));
+
+    // Signing out ends the session and closes its live connection.
+    expect((await tech.post('/api/auth/logout')).status).toBe(204);
+    expect((await socket.closed).code).toBe(CLOSE_UNAUTHORIZED);
+    expect(((await tech.get('/api/auth/status')).body as AuthStatus).principal).toBeNull();
+  });
+
+  it('lets a user change their own password, which signs out their other sessions', async () => {
+    const phone = http();
+    const laptop = http();
+    await phone.post('/api/auth/login', { username: 'tech', password: 'tech-password' });
+    await laptop.post('/api/auth/login', { username: 'tech', password: 'tech-password' });
+
+    const wrong = await phone.post('/api/auth/password', {
+      currentPassword: 'nope',
+      newPassword: 'new-password',
+    });
+    expect(wrong.status).toBe(403);
+    const short = await phone.post('/api/auth/password', {
+      currentPassword: 'tech-password',
+      newPassword: 'short',
+    });
+    expect(short.body).toMatchObject({ fields: { newPassword: expect.any(String) } });
+
+    const changed = await phone.post('/api/auth/password', {
+      currentPassword: 'tech-password',
+      newPassword: 'new-password',
+    });
+    expect(changed.status).toBe(204);
+    expect((await phone.get('/api/settings')).status).toBe(200);
+    expect((await laptop.get('/api/settings')).status).toBe(401);
+  });
+
+  it('closes a user’s connections when an admin disables them', async () => {
+    const tech = http();
+    await tech.post('/api/auth/login', { username: 'tech', password: 'new-password' });
+    const socket = await TestClient.connect(running.wsUrl, { http: tech });
+    await socket.waitFor(is('welcome'));
+
+    const users = (await admin.get('/api/users')).body as UserInfo[];
+    const techUser = users.find((u) => u.username === 'tech')!;
+    await admin.put(`/api/users/${techUser.id}`, { disabled: true });
+    expect((await socket.closed).code).toBe(CLOSE_UNAUTHORIZED);
+    expect(
+      (await http().post('/api/auth/login', { username: 'tech', password: 'new-password' })).status,
+    ).toBe(401);
+  });
+
+  it('keeps the last admin', async () => {
+    const users = (await admin.get('/api/users')).body as UserInfo[];
+    const me = users.find((u) => u.username === 'admin')!;
+    expect((await admin.delete(`/api/users/${me.id}`)).status).toBe(409);
+    expect((await admin.put(`/api/users/${me.id}`, { role: 'technician' })).status).toBe(409);
+  });
+
+  it('refuses state-changing requests and live connections from other sites', async () => {
+    const foreign = await admin.request(
+      'POST',
+      '/api/users',
+      { username: 'evil', role: 'admin', password: 'evil-password' },
+      { origin: 'http://evil.example' },
+    );
+    expect(foreign.status).toBe(403);
+    // The same host on another port is another origin, though the same "site" for cookies.
+    const otherPort = await admin.request('DELETE', '/api/devices/x', undefined, {
+      origin: 'http://127.0.0.1:1',
+    });
+    expect(otherPort.status).toBe(403);
+    const sameOrigin = await admin.request('GET', '/api/users', undefined, {
+      origin: running.base,
+    });
+    expect(sameOrigin.status).toBe(200);
+
+    await expect(
+      TestClient.connect(running.wsUrl, { http: admin, origin: 'http://evil.example' }),
+    ).rejects.toThrow(/refused: 403/);
+    const own = await TestClient.connect(running.wsUrl, { http: admin, origin: running.base });
+    await own.waitFor(is('welcome'));
+    own.close();
+  });
+
+  it('adopts a tablet with the code it shows, and removing it disconnects it', async () => {
+    const tablet = http();
+    const started = await tablet.post('/api/pairing');
+    expect(started.status).toBe(201);
+    const { code } = started.body as Extract<PairingStatus, { status: 'pending' }>;
+    expect(code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    expect((await tablet.get('/api/pairing')).body).toMatchObject({ status: 'pending', code });
+    // Waiting isn't signed in.
+    expect((await tablet.get('/api/settings')).status).toBe(401);
+
+    const pending = (await admin.get('/api/pairings')).body as unknown[];
+    expect(pending).toHaveLength(1);
+    expect(pending[0]).not.toHaveProperty('code');
+
+    expect((await admin.post('/api/panels', { code: 'AAAA-AAAA', name: 'X' })).status).toBe(404);
+    const adopted = await admin.post('/api/panels', { code, name: 'Booth left' });
+    expect(adopted.status).toBe(201);
+    const panel = adopted.body as PanelInfo;
+
+    expect((await tablet.get('/api/pairing')).body).toEqual({
+      status: 'adopted',
+      panel: { id: panel.id, name: 'Booth left' },
+    });
+    expect(tablet.cookies.has('enlighten_panel')).toBe(true);
+    expect(tablet.cookies.has('enlighten_pairing')).toBe(false);
+    expect((await tablet.get('/api/auth/status')).body).toMatchObject({
+      principal: { kind: 'panel', panel: { id: panel.id, name: 'Booth left' } },
+    });
+    expect((await tablet.get('/api/devices')).status).toBe(403);
+    expect((await tablet.post('/api/auth/password', {})).status).toBe(403);
+
+    const socket = await TestClient.connect(running.wsUrl, { http: tablet });
+    await socket.waitFor(is('welcome'));
+    const panels = (await admin.get('/api/panels')).body as PanelInfo[];
+    expect(panels).toMatchObject([
+      { id: panel.id, connected: true, lastSeenAt: expect.any(Number) },
+    ]);
+
+    expect(
+      (await admin.put(`/api/panels/${panel.id}`, { name: 'Booth right' })).body,
+    ).toMatchObject({ name: 'Booth right' });
+    expect((await admin.delete(`/api/panels/${panel.id}`)).status).toBe(204);
+    expect((await socket.closed).code).toBe(CLOSE_UNAUTHORIZED);
+    expect(((await tablet.get('/api/auth/status')).body as AuthStatus).principal).toBeNull();
+  });
+
+  it('slows down password guessing', async () => {
+    const guesser = http();
+    let status = 0;
+    for (let i = 0; i < 12 && status !== 429; i++) {
+      status = (await guesser.post('/api/auth/login', { username: 'admin', password: `guess${i}` }))
+        .status;
+    }
+    expect(status).toBe(429);
+    const correct = await guesser.post('/api/auth/login', {
+      username: 'admin',
+      password: 'admin-password',
+    });
+    expect(correct.status).toBe(429);
+  });
+});

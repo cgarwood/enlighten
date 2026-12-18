@@ -9,7 +9,13 @@
  *   ENLIGHTEN_WEB_DIR     Built web app to serve (default ../../apps/web/dist)
  *   ENLIGHTEN_DEMO        "true" (or the --demo flag) adds a simulator device when there
  *                         are no devices
+ *   ENLIGHTEN_SETUP_CODE  Code for creating the first admin (default: random, written to the
+ *                         log while there are no accounts)
+ *   ENLIGHTEN_TRUSTED_ORIGINS  Comma-separated origins, besides the server's own, that may
+ *                         send changes, e.g. https://enlighten.example.org behind a proxy
  *   LOG_LEVEL             pino log level (default info)
+ *
+ * Locked out? See src/cli.ts.
  */
 import { fileURLToPath } from 'node:url';
 import { createServer } from './app.ts';
@@ -24,6 +30,14 @@ const server = await createServer({
     env.ENLIGHTEN_WEB_DIR ?? fileURLToPath(new URL('../../../apps/web/dist', import.meta.url)),
   logLevel: env.LOG_LEVEL ?? 'info',
   seedSimulator: env.ENLIGHTEN_DEMO === 'true' || process.argv.includes('--demo'),
+  ...(env.ENLIGHTEN_SETUP_CODE ? { setupCode: env.ENLIGHTEN_SETUP_CODE } : {}),
+  ...(env.ENLIGHTEN_TRUSTED_ORIGINS
+    ? {
+        trustedOrigins: env.ENLIGHTEN_TRUSTED_ORIGINS.split(',')
+          .map((o) => o.trim())
+          .filter(Boolean),
+      }
+    : {}),
 });
 
 let closing = false;

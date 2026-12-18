@@ -8,6 +8,7 @@
  */
 import {
   ClientMessage,
+  type Actor,
   PROTOCOL_VERSION,
   type Availability,
   type EntityId,
@@ -33,6 +34,8 @@ export interface SessionOptions {
   store: StateStore;
   router: CommandRouter;
   log: Logger;
+  /** The person or panel on this connection, recorded with each command. */
+  actor?: Actor;
   /** Site and room names for the welcome message. */
   room: () => { site: { id: string; name: string }; room: { id: string; name: string } };
 }
@@ -49,6 +52,7 @@ export class ClientSession {
   readonly #store: StateStore;
   readonly #router: CommandRouter;
   readonly #log: Logger;
+  readonly #actor: Actor | undefined;
 
   #entities: Selection = new Set();
   #telemetry: Selection = new Set();
@@ -64,6 +68,7 @@ export class ClientSession {
     this.#store = options.store;
     this.#router = options.router;
     this.#log = options.log;
+    this.#actor = options.actor;
     this.#unsubscribe = this.#store.subscribe((event) => this.#onStoreEvent(event));
 
     const { site, room } = options.room();
@@ -125,6 +130,7 @@ export class ClientSession {
         const result = await this.#router.execute(message.command, {
           kind: 'client',
           connectionId: this.id,
+          ...(this.#actor ? { actor: this.#actor } : {}),
         });
         this.#send(
           result.ok
