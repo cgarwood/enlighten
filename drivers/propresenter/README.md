@@ -54,13 +54,23 @@ Against **ProPresenter 22.0.1 on Windows** (December 2026), reading only:
 - look changes, media play/pause/stop with name, length and playhead, and the video countdown
 - the macro list item shape, which the document leaves out
 
+Commands, each confirmed by the state ProPresenter reported back about 0.1 s later: next and
+previous slide, looks (and an unknown look refused), timer start, stop, reset and set duration,
+a 5-second countdown running out (`complete` at zero), media play, pause and next, clearing the
+media, audio and slide layers, stage and audience screens on and off, a macro, and a clear
+group.
+
 Seen on ProPresenter 22 but not in the document, and handled: an empty layer is reported as an
 item with empty `uuid` and `name`; slide text can use `\r\n`; `slide_index` includes
-`total_cues`.
+`total_cues`; clearing the slide layer leaves `status/slide` unchanged, so the driver also
+watches `status/layers`; a command with nothing to act on (audio "next" with no audio
+playlist) answers 404.
 
-**Not yet verified:** the commands (next/previous, clear, looks, screens, timers, transport,
-macros), timer states other than `running` and `stopped` (`complete`, `overrunning`,
-`overran`), and the audio layer.
+Setting a countdown's duration doesn't change the time it shows until it is reset; that is how
+ProPresenter behaves.
+
+**Not yet verified:** the `overrunning` and `overran` timer states (a timer that allows
+overrun), and audio playback, as no audio playlist was set up.
 
 ## Not covered yet
 

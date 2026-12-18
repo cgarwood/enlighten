@@ -155,6 +155,7 @@ export const STREAMS = [
   'transport/audio/time',
   // Ticks every second: the driver's sign that the stream is alive.
   'timer/system_time',
+  'status/layers',
 ] as const;
 
 /**
@@ -344,6 +345,16 @@ export function parseTransportItem(value: unknown): TransportItem | undefined {
     ...(typeof value.artist === 'string' && value.artist !== '' ? { artist: value.artist } : {}),
     ...(typeof duration === 'number' && duration >= 0 ? { durationMs: duration * 1000 } : {}),
   };
+}
+
+/**
+ * `GET /v1/status/layers`: whether the slide layer is showing. Clearing the slide layer leaves
+ * `status/slide` reporting the cleared slide (seen on ProPresenter 22), so this decides whether
+ * there is a current slide at all.
+ */
+export function slideLayerShowing(value: unknown): boolean | undefined {
+  if (!isObject(value)) return undefined;
+  return typeof value.slide === 'boolean' ? value.slide : undefined;
 }
 
 /** `GET /v1/transport/{layer}/time`: seconds, as a number. */

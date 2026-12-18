@@ -177,6 +177,20 @@ describe('ProPresenter driver against a fake ProPresenter', () => {
     });
   });
 
+  it('shows no current slide while the slide layer is cleared', async () => {
+    await connect();
+    const layers = pp.data.get('status/layers') as Record<string, boolean>;
+    pp.push('status/layers', { ...layers, slide: false });
+    await eventually(() => expect(state('slide/status')).toEqual({ value: '', severity: 'ok' }));
+    pp.push('status/layers', { ...layers, slide: true });
+    await eventually(() =>
+      expect(state('slide/status')).toEqual({
+        value: 'Amazing Grace, how sweet the sound',
+        severity: 'ok',
+      }),
+    );
+  });
+
   it('adds a timer created in ProPresenter', async () => {
     await connect();
     const timers = pp.data.get('timers') as unknown[];

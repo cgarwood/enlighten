@@ -42,6 +42,7 @@ import {
   parseTimerStatuses,
   parseTransportItem,
   parseVersion,
+  slideLayerShowing,
   timerMotion,
   type ItemId,
   type TimerConfig,
@@ -124,6 +125,8 @@ export function createProPresenterDriver(timings: Partial<ProPresenterTimings> =
       const timerStatus = new Map<string, TimerStatus>();
 
       const screenOn = new Map<string, boolean>();
+      let slideText = '';
+      let slideShowing: boolean | undefined;
       const transport = new Map<LayerKey, TransportItem | undefined>();
       const playheadMs = new Map<LayerKey, number>();
       const clocks = new Map<string, ClockState>();
@@ -319,6 +322,13 @@ export function createProPresenterDriver(timings: Partial<ProPresenterTimings> =
         });
       }
 
+      function publishSlide() {
+        ctx.updateState('slide', 'status', {
+          value: slideShowing === false ? '' : slideText,
+          severity: 'ok',
+        });
+      }
+
       function publishScreen(key: string) {
         const on = screenOn.get(key);
         ctx.updateState(key, 'power', {
@@ -362,10 +372,12 @@ export function createProPresenterDriver(timings: Partial<ProPresenterTimings> =
       function applyUpdate(url: string, data: unknown) {
         switch (url) {
           case 'status/slide':
-            ctx.updateState('slide', 'status', {
-              value: currentSlideText(data) ?? '',
-              severity: 'ok',
-            });
+            slideText = currentSlideText(data) ?? '';
+            publishSlide();
+            return;
+          case 'status/layers':
+            slideShowing = slideLayerShowing(data);
+            publishSlide();
             return;
           case 'presentation/slide_index': {
             const index = parseSlideIndex(data);
@@ -518,7 +530,12 @@ export function createProPresenterDriver(timings: Partial<ProPresenterTimings> =
         } catch (error) {
           if (error instanceof HttpError) {
             if (error.status === 404) {
-              throw new DriverError('invalid_params', 'ProPresenter has no such item');
+              // Also what ProPresenter answers when there is nothing to act on, such as
+              // "next" with no audio playlist loaded (seen on ProPresenter 22).
+              throw new DriverError(
+                'invalid_params',
+                'ProPresenter found nothing to do that with (is anything loaded?)',
+              );
             }
             if (error.status === 400) {
               throw new DriverError('invalid_params', 'ProPresenter refused the request');
@@ -685,6 +702,8 @@ export function createProPresenterDriver(timings: Partial<ProPresenterTimings> =
           clearGroups = [];
           entitySignature = '';
           screenOn.clear();
+          slideText = '';
+          slideShowing = undefined;
           transport.clear();
           playheadMs.clear();
           clocks.clear();

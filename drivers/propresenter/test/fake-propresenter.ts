@@ -94,6 +94,18 @@ export class FakeProPresenter {
     ],
     ['transport/audio/time', 0],
     ['timer/system_time', 1_797_565_886],
+    [
+      'status/layers',
+      {
+        video_input: false,
+        media: true,
+        slide: true,
+        announcements: false,
+        props: false,
+        messages: false,
+        audio: false,
+      },
+    ],
   ]);
 
   /** Streamable URLs this fake rejects with a 400, to imitate an older ProPresenter. */
