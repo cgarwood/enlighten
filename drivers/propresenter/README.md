@@ -43,15 +43,24 @@ that must happen at an exact moment should be triggered from ProPresenter itself
 
 ## Verified so far
 
-Tested against a fake ProPresenter built from the API document, and end to end through the
-server. **Not yet tested against a real ProPresenter.** Points the document leaves unclear,
-which the driver handles every documented way until checked (see `src/protocol.ts`):
+Against **ProPresenter 22.0.1 on Windows** (December 2026), reading only:
 
-- how updates in the stream are separated, and whether it sends current values when opened
-- timer state `overrun` (example) versus `overrunning`/`overran` (schema)
-- timer time with or without hundredths
-- whether the `presentation` transport layer is the media layer as shown in ProPresenter
-- the item shape of `GET /v1/macros`, which the document leaves out
+- connecting, the entity list, and initial state for every entity
+- the update stream: one JSON object per update, each followed by `\r\n\r\n`; current values are
+  sent as soon as it opens; `timer/system_time` ticks every second and serves as a heartbeat
+- slide changes (text, presentation name, slide number and count), within about 0.1 s
+- timers starting, stopping and resetting; while a timer runs, no extra updates were needed
+  (ProPresenter ticks every second and the prediction held)
+- look changes, media play/pause/stop with name, length and playhead, and the video countdown
+- the macro list item shape, which the document leaves out
+
+Seen on ProPresenter 22 but not in the document, and handled: an empty layer is reported as an
+item with empty `uuid` and `name`; slide text can use `\r\n`; `slide_index` includes
+`total_cues`.
+
+**Not yet verified:** the commands (next/previous, clear, looks, screens, timers, transport,
+macros), timer states other than `running` and `stopped` (`complete`, `overrunning`,
+`overran`), and the audio layer.
 
 ## Not covered yet
 

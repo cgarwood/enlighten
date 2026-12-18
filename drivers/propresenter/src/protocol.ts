@@ -14,9 +14,10 @@
  * - The `{uuid, name, index}` identifier is shown with `id` in place of `uuid` in the clear
  *   group example. Both are accepted.
  *
- * TODO(verify on ProPresenter): every point above, and which of these the update stream sends
- * as soon as it is opened. The driver also fetches initial state with plain GETs so that it
- * does not depend on the answer.
+ * Checked against ProPresenter 22.0.1 (Windows): updates are JSON objects each followed by
+ * CRLF CRLF, and current values are sent when the stream opens. Timer times had no fraction, and
+ * only the `running` and `stopped` states were seen. TODO(verify on ProPresenter): `complete`,
+ * `overrunning`, `overran` and the `overrun` of the example.
  */
 
 /** ProPresenter's identifier for timers, looks, macros, clear groups and presentations. */
@@ -294,21 +295,30 @@ export function currentLookIndex(value: unknown): number | undefined {
 export interface SlideIndex {
   presentation: string;
   index: number;
+  /** Not in the API document; ProPresenter 22 sends it. */
+  total?: number;
 }
 
 /** `GET /v1/presentation/slide_index`; `undefined` when no presentation is active. */
 export function parseSlideIndex(value: unknown): SlideIndex | undefined {
   if (!isObject(value) || !isObject(value.presentation_index)) return undefined;
-  const { index, presentation_id: id } = value.presentation_index;
+  const { index, presentation_id: id, total_cues: total } = value.presentation_index;
   const presentation = parseItemId(id);
   if (typeof index !== 'number' || !presentation) return undefined;
-  return { presentation: presentation.name, index };
+  return {
+    presentation: presentation.name,
+    index,
+    ...(typeof total === 'number' && total > 0 ? { total } : {}),
+  };
 }
 
 /** `GET /v1/status/slide`: the current slide's text, or `undefined` if there is none. */
 export function currentSlideText(value: unknown): string | undefined {
   if (!isObject(value) || !isObject(value.current)) return undefined;
-  return typeof value.current.text === 'string' ? value.current.text : undefined;
+  // Slide text mixes \n and \r\n line breaks (seen on ProPresenter 22).
+  return typeof value.current.text === 'string'
+    ? value.current.text.replace(/\r\n?/g, '\n')
+    : undefined;
 }
 
 export interface TransportItem {

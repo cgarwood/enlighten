@@ -370,7 +370,9 @@ export function createProPresenterDriver(timings: Partial<ProPresenterTimings> =
           case 'presentation/slide_index': {
             const index = parseSlideIndex(data);
             ctx.updateState('presentation', 'status', {
-              value: index ? `${index.presentation} · slide ${index.index + 1}` : '',
+              value: index
+                ? `${index.presentation} · slide ${index.index + 1}${index.total ? ` of ${index.total}` : ''}`
+                : '',
               severity: 'ok',
             });
             return;

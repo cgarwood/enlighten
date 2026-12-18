@@ -183,6 +183,20 @@ describe('other responses', () => {
       }),
     ).toEqual({ presentation: 'Amazing Grace', index: 2 });
     expect(parseSlideIndex({ presentation_index: null })).toBeUndefined();
+    // ProPresenter 22.0.1 adds cue counts the document doesn't list.
+    expect(
+      parseSlideIndex({
+        presentation_index: {
+          index: 1,
+          presentation_id: { uuid: 'cfe05d27', name: 'Angels we have heard on high', index: 0 },
+          total_cues: 17,
+          remaining_cues: 15,
+        },
+      }),
+    ).toEqual({ presentation: 'Angels we have heard on high', index: 1, total: 17 });
+    expect(currentSlideText({ current: { text: 'in reply\r\nand the mountains' } })).toBe(
+      'in reply\nand the mountains',
+    );
 
     expect(
       currentSlideText({
