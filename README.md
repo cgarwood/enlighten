@@ -6,9 +6,9 @@ from a browser. See [PLAN.md](PLAN.md) for goals, architecture and roadmap.
 
 Licensed under the [Apache License 2.0](LICENSE).
 
-> Status: early development. Milestone 1 ("walking skeleton") has a server, three drivers
-> (simulator, Blackmagic Videohub, Blackmagic ATEM), one fixed operator panel and a device admin
-> page. There is **no login yet**: don't expose it to a network you don't trust.
+> Status: early development. There is a server, three drivers (simulator, Blackmagic Videohub,
+> Blackmagic ATEM), one fixed operator panel, sign-in with admin and technician roles, wall-panel
+> adoption, and admin pages for devices, panels and users. Dashboards come next.
 
 ## Requirements
 
@@ -25,7 +25,11 @@ pnpm dev
 
 `pnpm dev` starts the server on http://localhost:3000 (restarting on changes) with a simulator
 device, and the web app on http://localhost:5173 (hot reload, proxying `/api` and `/ws` to the
-server). Open http://localhost:5173 for the panel, and **Devices** to add real devices.
+server). Open http://localhost:5173.
+
+The first time, Enlighten asks you to create an admin account with a **setup code**. Find it in
+the server's output: `No accounts yet. … setup code XXXX-XXXX-XXXX`. The account is kept in
+`packages/server/data/`, so this happens once.
 
 The simulator has six mixer channels with meters, a four-source switcher, a projector and a
 countdown. It answers commands after a short delay, so you can see the panel's pending state.
@@ -42,17 +46,40 @@ pnpm build       # build the web app into apps/web/dist
 The server serves the built web app too: `pnpm build`, then `pnpm --filter @enlighten/server start`
 and open http://localhost:3000.
 
+## Signing in and wall panels
+
+- **People** sign in with a username and password. An **admin** configures everything; a
+  **technician** runs panels. Admins manage accounts under **Users**.
+- **Wall panels** (tablets, kiosks) never sign in. Open Enlighten on the tablet and choose
+  **Pair this screen**: it shows a code. On a phone or laptop, an admin opens **Panels**, chooses
+  **Adopt panel**, enters the code and names the panel. The tablet stays a panel until an admin
+  removes it. A technician can sign in on a panel; signing out returns it to being the panel.
+- **Locked out?** Reset a password (or create a new admin) on the server itself:
+
+  ```sh
+  pnpm --filter @enlighten/server admin reset-password <username>   # or create-admin <username>
+  docker compose exec enlighten node packages/server/src/cli.ts reset-password <username>
+  ```
+
+Enlighten serves plain HTTP. On a shared network, put it behind an HTTPS reverse proxy (for
+example Caddy) and set `ENLIGHTEN_TRUST_PROXY`, so that passwords and session cookies don't
+cross the network in the clear. See [docs/protocol.md](docs/protocol.md#who-can-connect) for
+what each role can do.
+
 ### Server settings
 
-| Variable              | Default                     | Purpose                                                   |
-| --------------------- | --------------------------- | --------------------------------------------------------- |
-| `PORT`, `HOST`        | `3000`, `0.0.0.0`           | Where the server listens.                                 |
-| `ENLIGHTEN_DB`        | `data/enlighten.db`         | SQLite file holding the device configuration.             |
-| `ENLIGHTEN_SITE_NAME` | `Example Church`      | Site name, used when the database is created.             |
-| `ENLIGHTEN_ROOM_NAME` | `Main Auditorium`           | Room name, used when the database is created.             |
-| `ENLIGHTEN_WEB_DIR`   | `apps/web/dist`             | Built web app to serve.                                   |
-| `ENLIGHTEN_DEMO`      | off (`--demo` also sets it) | `true` adds a simulator device when there are no devices. |
-| `LOG_LEVEL`           | `info`                      | `trace`, `debug`, `info`, `warn` or `error`.              |
+| Variable                    | Default                     | Purpose                                                                                                                                    |
+| --------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `PORT`, `HOST`              | `3000`, `0.0.0.0`           | Where the server listens.                                                                                                                  |
+| `ENLIGHTEN_DB`              | `data/enlighten.db`         | SQLite file holding the device configuration.                                                                                              |
+| `ENLIGHTEN_SITE_NAME`       | `Example Church`      | Site name, used when the database is created.                                                                                              |
+| `ENLIGHTEN_ROOM_NAME`       | `Main Auditorium`           | Room name, used when the database is created.                                                                                              |
+| `ENLIGHTEN_WEB_DIR`         | `apps/web/dist`             | Built web app to serve.                                                                                                                    |
+| `ENLIGHTEN_DEMO`            | off (`--demo` also sets it) | `true` adds a simulator device when there are no devices.                                                                                  |
+| `ENLIGHTEN_SETUP_CODE`      | random, in the log          | Code for creating the first admin.                                                                                                         |
+| `ENLIGHTEN_TRUSTED_ORIGINS` | none                        | Comma-separated extra origins allowed to send changes, e.g. the proxy's `https://…` address if it differs from the `Host` the server sees. |
+| `ENLIGHTEN_TRUST_PROXY`     | off                         | `true`, or the proxy's address, to trust `X-Forwarded-*` headers.                                                                          |
+| `LOG_LEVEL`                 | `info`                      | `trace`, `debug`, `info`, `warn` or `error`.                                                                                               |
 
 The site and room names become part of every entity id, which never changes afterwards;
 the names themselves can be changed with `PUT /api/settings`.
@@ -71,8 +98,9 @@ docker compose up --build
 ```
 
 This builds one image with the server and the web app and serves both on
-http://localhost:3000, keeping the database in the `enlighten-data` volume. The port is bound
-to `127.0.0.1` on purpose; see the comments in [docker-compose.yml](docker-compose.yml).
+http://localhost:3000, keeping the database in the `enlighten-data` volume. Get the setup code
+with `docker compose logs enlighten`. The port is bound to `127.0.0.1` until you choose
+otherwise; see the comments in [docker-compose.yml](docker-compose.yml).
 
 ## Repository layout
 

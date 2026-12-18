@@ -1,8 +1,12 @@
 # Runs Enlighten on http://localhost:3000.
 #
-# The port is bound to 127.0.0.1 because Milestone 1 has no login: anyone who can reach the
-# server can change devices. To use it from tablets on the AV network, change the port line
-# to "3000:3000" only on a network you trust, until authentication arrives.
+# On first start, the log shows a setup code for creating the first admin:
+#   docker compose logs enlighten
+#
+# The port is bound to 127.0.0.1. To reach it from tablets on the AV network, change the port
+# line to "3000:3000". Everything needs a sign-in or an adopted panel, but the traffic is plain
+# HTTP: on a network others share, put an HTTPS reverse proxy in front instead, and set
+# ENLIGHTEN_TRUST_PROXY.
 services:
   enlighten:
     build: .

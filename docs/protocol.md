@@ -4,7 +4,35 @@ How panels, admin pages and other clients talk to an Enlighten server. Live stat
 go over one WebSocket; configuration goes over a small REST API.
 
 Message types are defined in [`packages/core/src/protocol.ts`](../packages/core/src/protocol.ts).
-Milestone 1 has no authentication: anyone who can reach the server can use both.
+
+## Who can connect
+
+Both need a signed-in person or an adopted panel, identified by an HttpOnly cookie:
+
+- **People** sign in with `POST /api/auth/login`, which sets `enlighten_session`. A session
+  lasts 30 days from its last use.
+- **Wall panels** never sign in. A tablet asks to pair, shows a code, and an admin enters that
+  code (see [Adopting a panel](#adopting-a-panel)). The tablet then holds `enlighten_panel`, a
+  long-lived token that is renewed each time it loads the app.
+
+| Role       | WebSocket (state and commands) | REST                                  |
+| ---------- | ------------------------------ | ------------------------------------- |
+| Panel      | Yes                            | `GET /api/settings`, its own status   |
+| Technician | Yes                            | The above, plus changing own password |
+| Admin      | Yes                            | Everything                            |
+
+Not yet enforced: limiting a panel or technician to the dashboards assigned to them. That
+arrives with dashboards.
+
+Every REST route is admin-only unless the table below says otherwise. A request without a
+valid cookie gets `401`; one whose role is too low gets `403`.
+
+Browsers send cookies with requests made by other pages on the same host, even on another
+port. So a `POST`, `PUT` or `DELETE`, or a WebSocket upgrade, that carries an `Origin` header
+is refused with `403` unless the origin is the server's own (scheme, host and port), or is
+listed in `ENLIGHTEN_TRUSTED_ORIGINS`.
+
+Commands record who sent them (user or panel) in the server log.
 
 ## Entity ids
 
@@ -24,7 +52,12 @@ Connect to `/ws`. Every message, in both directions, is a JSON object with a `ty
 
 ### On connect
 
-The server sends `welcome` straight away:
+Without a valid cookie, the server closes the connection at once with code **4401**. It does
+the same to an open connection when its session ends: sign-out, a password or role change, the
+user being disabled or removed, or the panel being removed. A client that gets 4401 should
+check `GET /api/auth/status` instead of reconnecting.
+
+Otherwise the server sends `welcome` straight away:
 
 ```json
 {
@@ -147,12 +180,66 @@ A message that isn't valid JSON or doesn't match the protocol gets
 
 ## REST API
 
-All bodies are JSON. Validation failures return `400` with `{ error, details? }` or, for
-device config, `{ error, fields: { fieldId: "message" } }`.
+All bodies are JSON. Validation failures return `400` with `{ error, details? }` or, where a
+form field is at fault, `{ error, fields: { fieldId: "message" } }`.
+
+### Signing in
+
+| Method and path           | Access | Purpose                                                                                                                                                                                         |
+| ------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/health`         | Anyone | `{ ok: true }`                                                                                                                                                                                  |
+| `GET /api/auth/status`    | Anyone | `{ setupRequired, principal }`. `principal` is `{ kind: "user", user }`, `{ kind: "panel", panel: { id, name } }` or `null`.                                                                    |
+| `POST /api/auth/setup`    | Anyone | `{ setupCode, username, displayName?, password }`: creates the first admin and signs them in. Works only while there are no accounts. The code is in the server log, or `ENLIGHTEN_SETUP_CODE`. |
+| `POST /api/auth/login`    | Anyone | `{ username, password }` → status, and sets the session cookie. `401` if wrong. After 10 failures from one address in 15 minutes, `429` with `Retry-After`.                                     |
+| `POST /api/auth/logout`   | Anyone | Ends the session. `204`.                                                                                                                                                                        |
+| `POST /api/auth/password` | People | `{ currentPassword, newPassword }`. Signs the user out everywhere else. `204`.                                                                                                                  |
+
+Usernames are compared case-insensitively. Passwords are 8–256 characters, stored as scrypt
+hashes; session and panel tokens are stored only as SHA-256 hashes.
+
+### Adopting a panel
+
+1. The tablet calls `POST /api/pairing`. It gets `{ status: "pending", code, expiresAt }` and an
+   `enlighten_pairing` cookie, and shows the code. Codes look like `K7PQ-4XMN` and expire after
+   10 minutes.
+2. An admin calls `POST /api/panels` with `{ code, name }`. The code is matched ignoring case,
+   spaces and dashes.
+3. The tablet polls `GET /api/pairing` every few seconds. Once adopted, it gets
+   `{ status: "adopted", panel }` and its `enlighten_panel` cookie, exactly once. If it gets
+   `{ status: "expired" }`, it starts again.
+
+`GET /api/pairings` lists the tablets waiting (address, user agent, times) but not their
+codes, so the admin has to read the code off the tablet itself. Each address can have 3
+requests waiting at once, and 20 in all.
+
+| Method and path          | Access | Purpose                                                                        |
+| ------------------------ | ------ | ------------------------------------------------------------------------------ |
+| `POST /api/pairing`      | Anyone | Start pairing (above).                                                         |
+| `GET /api/pairing`       | Anyone | Poll pairing (above).                                                          |
+| `GET /api/pairings`      | Admin  | Tablets waiting to pair.                                                       |
+| `GET /api/panels`        | Admin  | Adopted panels: `{ id, name, createdAt, adoptedBy?, lastSeenAt?, connected }`. |
+| `POST /api/panels`       | Admin  | `{ code, name }`: adopt → `201`. `404` if no tablet shows that code.           |
+| `PUT /api/panels/:id`    | Admin  | `{ name }`: rename.                                                            |
+| `DELETE /api/panels/:id` | Admin  | Remove; the tablet is disconnected at once and must pair again. `204`.         |
+
+### Users
+
+| Method and path         | Access | Purpose                                                                                                                                               |
+| ----------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/users`        | Admin  | Every account.                                                                                                                                        |
+| `POST /api/users`       | Admin  | `{ username, displayName?, role, password }` → `201`. Roles: `admin`, `technician`.                                                                   |
+| `PUT /api/users/:id`    | Admin  | `{ displayName?, role?, disabled?, password? }`. A role or password change, or disabling, signs them out everywhere (except the admin's own session). |
+| `DELETE /api/users/:id` | Admin  | `204`. `409` if it would leave no active admin (also for demoting or disabling).                                                                      |
+
+Locked out of every admin account? On the server, `node packages/server/src/cli.ts
+reset-password <username>` (or `create-admin <username>`) prints a new password.
+
+### Configuration
+
+All admin-only, except `GET /api/settings`, which any signed-in person or panel may read.
 
 | Method and path                                | Purpose                                                                                                                                                                                          |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET /api/health`                              | `{ ok: true }`                                                                                                                                                                                   |
 | `GET /api/settings`                            | Site and room ids and names.                                                                                                                                                                     |
 | `PUT /api/settings`                            | `{ siteName?, roomName? }`: rename (ids don't change).                                                                                                                                           |
 | `GET /api/drivers`                             | Each driver's manifest, including its config fields.                                                                                                                                             |

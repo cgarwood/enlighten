@@ -13,6 +13,8 @@
  *                         log while there are no accounts)
  *   ENLIGHTEN_TRUSTED_ORIGINS  Comma-separated origins, besides the server's own, that may
  *                         send changes, e.g. https://enlighten.example.org behind a proxy
+ *   ENLIGHTEN_TRUST_PROXY "true", or the reverse proxy's address(es), to trust its
+ *                         X-Forwarded-* headers (needed behind an HTTPS proxy)
  *   LOG_LEVEL             pino log level (default info)
  *
  * Locked out? See src/cli.ts.
@@ -30,6 +32,9 @@ const server = await createServer({
     env.ENLIGHTEN_WEB_DIR ?? fileURLToPath(new URL('../../../apps/web/dist', import.meta.url)),
   logLevel: env.LOG_LEVEL ?? 'info',
   seedSimulator: env.ENLIGHTEN_DEMO === 'true' || process.argv.includes('--demo'),
+  ...(env.ENLIGHTEN_TRUST_PROXY
+    ? { trustProxy: env.ENLIGHTEN_TRUST_PROXY === 'true' ? true : env.ENLIGHTEN_TRUST_PROXY }
+    : {}),
   ...(env.ENLIGHTEN_SETUP_CODE ? { setupCode: env.ENLIGHTEN_SETUP_CODE } : {}),
   ...(env.ENLIGHTEN_TRUSTED_ORIGINS
     ? {

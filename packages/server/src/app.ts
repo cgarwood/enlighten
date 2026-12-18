@@ -43,6 +43,11 @@ export interface ServerOptions {
   setupCode?: string;
   /** Origins besides the server's own allowed to send state-changing requests. */
   trustedOrigins?: string[];
+  /**
+   * Trust X-Forwarded-* headers from a reverse proxy: `true`, or the proxy's address(es).
+   * Needed behind an HTTPS proxy so cookies are marked Secure and clients are told apart.
+   */
+  trustProxy?: boolean | string;
   /** Password hashing cost; tests lower it. */
   scryptCost?: ScryptCost;
 }
@@ -98,6 +103,7 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     logger: { level: options.logLevel ?? 'info' },
     // Commands go over WebSocket; REST bodies are small config documents.
     bodyLimit: 5 * 1024 * 1024,
+    ...(options.trustProxy === undefined ? {} : { trustProxy: options.trustProxy }),
   });
   const log = app.log as unknown as Logger;
 
