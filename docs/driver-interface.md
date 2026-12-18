@@ -7,7 +7,9 @@ reports their live state, and carries out commands.
 The types live in [`packages/core/src/driver.ts`](../packages/core/src/driver.ts). The
 [simulator driver](../drivers/simulator/src/index.ts) is the simplest complete example;
 [Videohub](../drivers/videohub/src/index.ts) shows a real TCP protocol and
-[ATEM](../drivers/atem/src/index.ts) shows wrapping an existing library.
+[ATEM](../drivers/atem/src/index.ts) shows wrapping an existing library, and
+[ProPresenter](../drivers/propresenter/src/index.ts) shows an HTTP API with a streaming status
+feed and clocks.
 
 ## How a driver runs
 
