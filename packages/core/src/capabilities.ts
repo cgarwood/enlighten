@@ -154,6 +154,132 @@ const MeterMeta = z.strictObject({
 /** A meter frame is one number per channel, in `unit`. */
 export const MeterFrame = z.array(z.number());
 
+// --- switch: a plain on/off flag that is not a device's power ---------------------------------
+
+const SwitchState = z.strictObject({ on: z.boolean() });
+const SwitchActions = {
+  set: z.strictObject({ on: z.boolean() }),
+  toggle: NoParams,
+};
+
+// --- sensor: a read-only reading --------------------------------------------------------------
+
+const SensorMeta = z.strictObject({
+  /** Unit of a numeric reading, e.g. "°F", "%", "W". */
+  unit: z.string().optional(),
+  /** What the reading measures, e.g. "temperature", "door", "motion". Free text. */
+  deviceClass: z.string().optional(),
+});
+/** `null` means the device has no reading right now. */
+const SensorState = z.strictObject({
+  value: z.union([z.number(), z.string(), z.boolean(), z.null()]),
+});
+
+// --- number: a settable value in a range ------------------------------------------------------
+
+const NumberMeta = z.strictObject({
+  min: z.number(),
+  max: z.number(),
+  step: z.number().positive().optional(),
+  unit: z.string().optional(),
+});
+const NumberState = z.strictObject({ value: z.number() });
+/** The driver rejects values outside the entity's `min`..`max` with `invalid_params`. */
+const NumberActions = {
+  set: z.strictObject({ value: z.number() }),
+};
+
+// --- text: a settable string ------------------------------------------------------------------
+
+const TextMeta = z.strictObject({
+  minLength: z.number().int().nonnegative().optional(),
+  maxLength: z.number().int().positive().optional(),
+  /** A regular expression the value must match, as the device states it. */
+  pattern: z.string().optional(),
+  /** Panels mask the value. */
+  password: z.boolean().optional(),
+});
+const TextState = z.strictObject({ value: z.string() });
+const TextActions = {
+  set: z.strictObject({ value: z.string() }),
+};
+
+// --- datetime: a settable date, time of day, or both ------------------------------------------
+
+const DATE = '\\d{4}-\\d{2}-\\d{2}';
+const TIME = '\\d{2}:\\d{2}(?::\\d{2})?';
+const OFFSET = '(?:Z|[+-]\\d{2}:\\d{2})?';
+/**
+ * `YYYY-MM-DD`, `HH:MM[:SS]`, or `YYYY-MM-DDTHH:MM[:SS]` with an optional UTC offset. Without
+ * an offset a date and time is in the device's local time zone.
+ */
+export const DateTimeValue = z
+  .string()
+  .regex(new RegExp(`^(?:${DATE}|${TIME}|${DATE}T${TIME}${OFFSET})$`), 'must be ISO 8601');
+const DateTimeMeta = z.strictObject({ hasDate: z.boolean(), hasTime: z.boolean() });
+const DateTimeState = z.strictObject({ value: DateTimeValue.nullable() });
+const DateTimeActions = {
+  set: z.strictObject({ value: DateTimeValue }),
+};
+
+// --- climate: a thermostat --------------------------------------------------------------------
+
+const ClimateMeta = z.strictObject({
+  /** Temperature unit, e.g. "°F". */
+  unit: z.string(),
+  min: z.number(),
+  max: z.number(),
+  step: z.number().positive().optional(),
+  /** Operating modes, e.g. ["off", "heat", "cool", "heat_cool"]. */
+  modes: z.array(z.string().min(1)),
+  /** True if the device takes a single target temperature. */
+  target: z.boolean().optional(),
+  /** True if the device takes a low and high target (heat and cool together). */
+  targetRange: z.boolean().optional(),
+});
+const ClimateState = z.strictObject({
+  mode: z.string(),
+  /** What the device is doing now, e.g. "heating", "idle". */
+  action: z.string().optional(),
+  current: z.number().optional(),
+  target: z.number().optional(),
+  targetLow: z.number().optional(),
+  targetHigh: z.number().optional(),
+  humidity: z.number().optional(),
+});
+const ClimateActions = {
+  setMode: z.strictObject({ mode: z.string().min(1) }),
+  setTarget: z.union([
+    z.strictObject({ target: z.number() }),
+    z.strictObject({ targetLow: z.number(), targetHigh: z.number() }),
+  ]),
+};
+
+// --- color: a light's colour ------------------------------------------------------------------
+
+export const ColorModes = ['temperature', 'hs'] as const;
+const ColorMeta = z.strictObject({
+  /** `temperature`: white in kelvin; `hs`: hue and saturation. */
+  modes: z.array(z.enum(ColorModes)).min(1),
+  minKelvin: z.number().positive().optional(),
+  maxKelvin: z.number().positive().optional(),
+});
+const ColorState = z.strictObject({
+  mode: z.enum(ColorModes).nullable(),
+  kelvin: z.number().positive().optional(),
+  /** 0–360 degrees. */
+  hue: z.number().min(0).max(360).optional(),
+  /** 0–1. */
+  saturation: z.number().min(0).max(1).optional(),
+});
+const ColorActions = {
+  setTemperature: z.strictObject({ kelvin: z.number().positive() }),
+  setHs: z.strictObject({
+    hue: z.number().min(0).max(360),
+    saturation: z.number().min(0).max(1),
+  }),
+};
+
 // --- catalog ----------------------------------------------------------------------------------
 
 type ActionSchemas = Record<string, z.ZodType>;
@@ -186,6 +312,13 @@ export const CAPABILITIES = {
   status: { kind: 'state', meta: NoMeta, state: StatusState, actions: {} },
   clock: { kind: 'state', meta: ClockMeta, state: ClockState, actions: ClockActions },
   meter: { kind: 'telemetry', meta: MeterMeta, state: null, actions: {} },
+  switch: { kind: 'state', meta: NoMeta, state: SwitchState, actions: SwitchActions },
+  sensor: { kind: 'state', meta: SensorMeta, state: SensorState, actions: {} },
+  number: { kind: 'state', meta: NumberMeta, state: NumberState, actions: NumberActions },
+  text: { kind: 'state', meta: TextMeta, state: TextState, actions: TextActions },
+  datetime: { kind: 'state', meta: DateTimeMeta, state: DateTimeState, actions: DateTimeActions },
+  climate: { kind: 'state', meta: ClimateMeta, state: ClimateState, actions: ClimateActions },
+  color: { kind: 'state', meta: ColorMeta, state: ColorState, actions: ColorActions },
 } as const satisfies Record<string, CapabilityDefinition>;
 
 type Catalog = typeof CAPABILITIES;
