@@ -1,5 +1,15 @@
-/** The admin REST API. */
-import type { DeviceConfig, DeviceStatus, DriverManifest } from '@enlighten/core';
+/** The REST API: signing in, pairing panels, and admin configuration. */
+import type {
+  AuthStatus,
+  DeviceConfig,
+  DeviceStatus,
+  DriverManifest,
+  PairingStatus,
+  PanelInfo,
+  PendingPairing,
+  UserInfo,
+  UserRole,
+} from '@enlighten/core';
 
 export interface DeviceInfo {
   id: string;
@@ -23,6 +33,13 @@ export class ApiError extends Error {
   }
 }
 
+let onUnauthorized: (() => void) | undefined;
+
+/** Called when the server answers 401: the session ended or the panel was removed. */
+export function setUnauthorizedHandler(handler: () => void): void {
+  onUnauthorized = handler;
+}
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   // Only send a JSON content type with a body: Fastify rejects an empty JSON body.
   const response = await fetch(path, {
@@ -33,6 +50,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   });
   const text = await response.text();
   const data = text ? (JSON.parse(text) as unknown) : undefined;
+  if (response.status === 401 && !path.startsWith('/api/auth/')) onUnauthorized?.();
   if (!response.ok) {
     const error = data as { error?: string; fields?: Record<string, string> } | undefined;
     throw new ApiError(error?.error ?? `Request failed (${response.status})`, error?.fields);
@@ -41,6 +59,38 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 }
 
 export const api = {
+  authStatus: () => request<AuthStatus>('GET', '/api/auth/status'),
+  setup: (body: { setupCode: string; username: string; displayName?: string; password: string }) =>
+    request<AuthStatus>('POST', '/api/auth/setup', body),
+  login: (body: { username: string; password: string }) =>
+    request<AuthStatus>('POST', '/api/auth/login', body),
+  logout: () => request<void>('POST', '/api/auth/logout'),
+  changePassword: (body: { currentPassword: string; newPassword: string }) =>
+    request<void>('POST', '/api/auth/password', body),
+
+  startPairing: () => request<PairingStatus>('POST', '/api/pairing'),
+  pairingStatus: () => request<PairingStatus>('GET', '/api/pairing'),
+  pendingPairings: () => request<PendingPairing[]>('GET', '/api/pairings'),
+  panels: () => request<PanelInfo[]>('GET', '/api/panels'),
+  adoptPanel: (body: { code: string; name: string }) =>
+    request<PanelInfo>('POST', '/api/panels', body),
+  renamePanel: (id: string, name: string) =>
+    request<PanelInfo>('PUT', `/api/panels/${id}`, { name }),
+  removePanel: (id: string) => request<void>('DELETE', `/api/panels/${id}`),
+
+  users: () => request<UserInfo[]>('GET', '/api/users'),
+  createUser: (body: {
+    username: string;
+    displayName?: string;
+    role: UserRole;
+    password: string;
+  }) => request<UserInfo>('POST', '/api/users', body),
+  updateUser: (
+    id: string,
+    body: { displayName?: string; role?: UserRole; disabled?: boolean; password?: string },
+  ) => request<UserInfo>('PUT', `/api/users/${id}`, body),
+  removeUser: (id: string) => request<void>('DELETE', `/api/users/${id}`),
+
   drivers: () => request<DriverManifest[]>('GET', '/api/drivers'),
   devices: () => request<DeviceInfo[]>('GET', '/api/devices'),
   createDevice: (body: {

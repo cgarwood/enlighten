@@ -19,8 +19,13 @@ import {
   type NamedId,
   type ServerMessage,
 } from '@enlighten/core';
+import { signedOutByServer } from './auth.ts';
 
-export type ConnectionState = 'connecting' | 'connected' | 'disconnected';
+/** `idle`: not connected on purpose (signed out); `disconnected`: lost, reconnecting. */
+export type ConnectionState = 'idle' | 'connecting' | 'connected' | 'disconnected';
+
+/** The server closes with this when the session ends or the panel is removed. */
+const CLOSE_UNAUTHORIZED = 4401;
 
 export interface Pending {
   /** The value the control should show while waiting. */
@@ -53,7 +58,7 @@ interface LiveState {
 }
 
 const state = reactive<LiveState>({
-  connection: 'connecting',
+  connection: 'idle',
   site: undefined,
   room: undefined,
   entities: new Map(),
@@ -69,6 +74,8 @@ const state = reactive<LiveState>({
 export const telemetry = shallowReactive(new Map<string, number[]>());
 
 let socket: WebSocket | undefined;
+/** Whether we want to be connected; false after `disconnect()` or a sign-out. */
+let wanted = false;
 let reconnectDelay = 500;
 let reconnectTimer: number | undefined;
 let pingTimer: number | undefined;
@@ -94,6 +101,8 @@ function socketUrl(): string {
 }
 
 export function connect(): void {
+  wanted = true;
+  window.clearTimeout(reconnectTimer);
   if (socket) return;
   state.connection = 'connecting';
   const ws = new WebSocket(socketUrl());
@@ -113,21 +122,50 @@ export function connect(): void {
 
   ws.onmessage = (event) => receive(JSON.parse(String(event.data)) as ServerMessage);
 
-  ws.onclose = () => {
+  ws.onclose = (event) => {
+    // A socket we already let go of (disconnect, or replaced by a newer one).
+    if (socket !== ws) return;
     window.clearInterval(pingTimer);
     socket = undefined;
-    state.connection = 'disconnected';
     // Nothing in flight can be confirmed any more.
     for (const [k, p] of state.pending) fail(k, p.commandId, 'Connection lost');
+    if (event.code === CLOSE_UNAUTHORIZED) {
+      wanted = false;
+      signedOutByServer();
+    }
+    if (!wanted) {
+      reset();
+      return;
+    }
+    state.connection = 'disconnected';
     reconnectTimer = window.setTimeout(connect, reconnectDelay);
     reconnectDelay = Math.min(reconnectDelay * 2, 5_000);
   };
 }
 
+/** Close the connection and forget what it showed, e.g. on sign-out. */
+export function disconnect(): void {
+  wanted = false;
+  window.clearTimeout(reconnectTimer);
+  window.clearInterval(pingTimer);
+  const ws = socket;
+  socket = undefined;
+  ws?.close();
+  reset();
+}
+
+function reset(): void {
+  state.connection = 'idle';
+  state.entities.clear();
+  state.devices.clear();
+  state.pending.clear();
+  state.failures.clear();
+  telemetry.clear();
+}
+
 /** Reconnect now instead of waiting for the backoff. */
 export function reconnectNow(): void {
-  window.clearTimeout(reconnectTimer);
-  if (!socket) connect();
+  if (wanted && !socket) connect();
 }
 
 function ping(): void {
