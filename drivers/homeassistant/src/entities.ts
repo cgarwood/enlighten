@@ -239,6 +239,8 @@ export function describeEntity(hass: HassState, baseUrl: string): EntityDescript
           report({ capability: 'level', state: { value: clamp01(brightness / 255) } });
         }
         if (temperature || hs) report({ capability: 'color', state: lightColor(attrs) });
+      } else if (raw === UNKNOWN) {
+        report({ capability: 'power', state: { state: 'unknown' } });
       }
       break;
     }
@@ -262,6 +264,8 @@ export function describeEntity(hass: HassState, baseUrl: string): EntityDescript
             state: options(presets, str(attrs.preset_mode)),
           });
         }
+      } else if (raw === UNKNOWN) {
+        report({ capability: 'power', state: { state: 'unknown' } });
       }
       break;
     }

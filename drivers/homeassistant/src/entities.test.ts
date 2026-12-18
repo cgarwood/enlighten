@@ -156,6 +156,13 @@ describe('describeEntity', () => {
     expect(off.state.level).toEqual({ value: 0 });
   });
 
+  it('reports power as unknown for a light or fan whose state Home Assistant doesn’t know', () => {
+    const light = describe_({ ...DIMMER, state: 'unknown' });
+    expect(light.states).toEqual([{ capability: 'power', state: { state: 'unknown' } }]);
+    const fan = describe_({ ...FAN, state: 'unknown' });
+    expect(fan.states).toEqual([{ capability: 'power', state: { state: 'unknown' } }]);
+  });
+
   it('maps an on/off light to power only', () => {
     const result = describe_(hass('light.exit', 'off', { supported_color_modes: ['onoff'] }));
     expect(result.caps).toEqual(['power']);

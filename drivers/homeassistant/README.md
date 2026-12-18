@@ -75,5 +75,8 @@ driver pings Home Assistant after 20 seconds of silence and reconnects if no ans
 - Not covered yet: light effects, fan direction and oscillation, climate fan and preset modes,
   media sound modes and seeking, and domains outside the table (covers, locks, scenes,
   scripts, `select`, `text`, `button`).
-- Tested against a fake server built from the documentation and against attribute shapes from a
-  real Home Assistant 2026.12; not yet run against a live server.
+- Checked read-only against a real Home Assistant 2026.12 (2,203 states, 1,551 in supported
+  domains): every definition and state passed the server's validation, and live updates came
+  through for 60 seconds. Commands have only been tested against the fake server, and no
+  media player was playing, so the playhead clock is unverified. To repeat the check, see
+  [scripts/live-check.ts](scripts/live-check.ts).
