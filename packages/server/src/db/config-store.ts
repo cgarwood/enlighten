@@ -101,6 +101,11 @@ export class ConfigStore {
     this.#sqlite.close();
   }
 
+  /** The database, for other stores that keep their tables in it (see auth/auth-store.ts). */
+  get db(): BetterSQLite3Database {
+    return this.#db;
+  }
+
   // --- settings ---------------------------------------------------------------------------
 
   getSettings(): RoomSettings {

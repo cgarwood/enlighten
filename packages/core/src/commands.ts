@@ -1,3 +1,4 @@
+import type { Actor } from './auth.ts';
 import type {
   CapabilityActionName,
   CapabilityActionParams,
@@ -46,6 +47,6 @@ export type CommandResult = { ok: true } | { ok: false; error: CommandError };
 
 /** Who sent a command. Kept with each command for the audit trail. */
 export type CommandOrigin =
-  | { kind: 'client'; connectionId: string }
+  | { kind: 'client'; connectionId: string; actor?: Actor }
   | { kind: 'automation'; automationId: string }
   | { kind: 'system' };
