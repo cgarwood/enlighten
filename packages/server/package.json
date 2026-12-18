@@ -16,6 +16,7 @@
   "dependencies": {
     "@enlighten/core": "workspace:*",
     "@enlighten/driver-atem": "workspace:*",
+    "@enlighten/driver-propresenter": "workspace:*",
     "@enlighten/driver-simulator": "workspace:*",
     "@enlighten/driver-videohub": "workspace:*",
     "@fastify/cookie": "^11.1.6",

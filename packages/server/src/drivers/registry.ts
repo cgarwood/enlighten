@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import type { DriverManifest } from '@enlighten/core';
 import { manifest as atem } from '@enlighten/driver-atem/manifest';
+import { manifest as propresenter } from '@enlighten/driver-propresenter/manifest';
 import { manifest as simulator } from '@enlighten/driver-simulator/manifest';
 import { manifest as videohub } from '@enlighten/driver-videohub/manifest';
 
@@ -39,5 +40,6 @@ export function builtInDrivers(): DriverRegistry {
     { manifest: simulator, entry: entryOf('@enlighten/driver-simulator') },
     { manifest: videohub, entry: entryOf('@enlighten/driver-videohub') },
     { manifest: atem, entry: entryOf('@enlighten/driver-atem') },
+    { manifest: propresenter, entry: entryOf('@enlighten/driver-propresenter') },
   ]);
 }

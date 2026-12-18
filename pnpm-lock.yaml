@@ -123,6 +123,9 @@ importers:
       '@enlighten/driver-atem':
         specifier: workspace:*
         version: link:../../drivers/atem
+      '@enlighten/driver-propresenter':
+        specifier: workspace:*
+        version: link:../../drivers/propresenter
       '@enlighten/driver-simulator':
         specifier: workspace:*
         version: link:../../drivers/simulator
