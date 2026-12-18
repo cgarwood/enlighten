@@ -8,9 +8,11 @@ export default defineConfig({
   plugins: [vue(), tailwindcss()],
   server: {
     host: true,
+    // Keep the browser's Host header (no changeOrigin): the server refuses state-changing
+    // requests whose Origin doesn't match Host, and the browser's Origin is this dev server.
     proxy: {
-      '/api': server,
-      '/ws': { target: server.replace(/^http/, 'ws'), ws: true },
+      '/api': { target: server, changeOrigin: false },
+      '/ws': { target: server.replace(/^http/, 'ws'), ws: true, changeOrigin: false },
     },
   },
 });
