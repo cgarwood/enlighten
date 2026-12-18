@@ -6,8 +6,8 @@ from a browser. See [PLAN.md](PLAN.md) for goals, architecture and roadmap.
 
 Licensed under the [Apache License 2.0](LICENSE).
 
-> Status: early development. There is a server, four drivers (simulator, Blackmagic Videohub,
-> Blackmagic ATEM, ProPresenter), one fixed operator panel, sign-in with admin and technician roles, wall-panel
+> Status: early development. There is a server, five drivers (simulator, Blackmagic Videohub,
+> Blackmagic ATEM, ProPresenter, Allen & Heath dLive), one fixed operator panel, sign-in with admin and technician roles, wall-panel
 > adoption, and admin pages for devices, panels and users. Dashboards come next.
 
 ## Requirements
@@ -104,16 +104,17 @@ otherwise; see the comments in [docker-compose.yml](docker-compose.yml).
 
 ## Repository layout
 
-| Path                   | Contents                                                                                   |
-| ---------------------- | ------------------------------------------------------------------------------------------ |
-| `packages/core`        | Shared types: entities, capabilities, commands, the WS protocol                            |
-| `packages/server`      | Fastify server: state store, command routing, driver processes                             |
-| `drivers/simulator`    | Fake mixer, switcher, projector and countdown for development                              |
-| `drivers/videohub`     | Blackmagic Videohub routers (TCP 9990)                                                     |
-| `drivers/atem`         | Blackmagic ATEM switchers (via `atem-connection`)                                          |
-| `drivers/propresenter` | ProPresenter 7 over its network API ([setup and entities](drivers/propresenter/README.md)) |
-| `apps/web`             | Browser UI: operator panel and admin pages (Vue 3, Tailwind)                               |
-| `docs/`                | [Driver interface](docs/driver-interface.md), [client protocol](docs/protocol.md)          |
+| Path                   | Contents                                                                                                         |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `packages/core`        | Shared types: entities, capabilities, commands, the WS protocol                                                  |
+| `packages/server`      | Fastify server: state store, command routing, driver processes                                                   |
+| `drivers/simulator`    | Fake mixer, switcher, projector and countdown for development                                                    |
+| `drivers/videohub`     | Blackmagic Videohub routers (TCP 9990)                                                                           |
+| `drivers/atem`         | Blackmagic ATEM switchers (via `atem-connection`)                                                                |
+| `drivers/propresenter` | ProPresenter 7 over its network API ([setup and entities](drivers/propresenter/README.md))                       |
+| `drivers/dlive`        | Allen & Heath dLive over MIDI/TCP ([setup](drivers/dlive/README.md), [hardware tests](drivers/dlive/TESTING.md)) |
+| `apps/web`             | Browser UI: operator panel and admin pages (Vue 3, Tailwind)                                                     |
+| `docs/`                | [Driver interface](docs/driver-interface.md), [client protocol](docs/protocol.md)                                |
 
 Each configured device runs its driver in a separate process, so a crashing or hung driver
 takes only its own device offline. See [docs/driver-interface.md](docs/driver-interface.md)

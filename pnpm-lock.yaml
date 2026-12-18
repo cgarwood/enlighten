@@ -91,6 +91,12 @@ importers:
         specifier: ^3.11.1
         version: 3.11.1
 
+  drivers/dlive:
+    dependencies:
+      '@enlighten/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+
   drivers/propresenter:
     dependencies:
       '@enlighten/core':
@@ -123,6 +129,9 @@ importers:
       '@enlighten/driver-atem':
         specifier: workspace:*
         version: link:../../drivers/atem
+      '@enlighten/driver-dlive':
+        specifier: workspace:*
+        version: link:../../drivers/dlive
       '@enlighten/driver-propresenter':
         specifier: workspace:*
         version: link:../../drivers/propresenter

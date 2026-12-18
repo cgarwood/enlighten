@@ -1,0 +1,66 @@
+# dLive driver
+
+Controls an Allen & Heath dLive through its MIDI over TCP/IP protocol, as documented in
+"dLive MIDI Over TCP/IP Protocol, Firmware V1.9" (allen-heath.com). Driver id:
+`allenheath-dlive`.
+
+It connects to the **MixRack**, which holds the mix and the current show's scenes, so it works
+with the Surface switched off. Scenes are built and stored on the Surface; Enlighten only
+recalls them.
+
+## Setting up the desk
+
+- Note the MixRack's IP address (Utility / Control / Network on the Surface, or the MixRack's
+  own screen).
+- Note the base MIDI channel in **Utility / Control / MIDI**. dLive uses that channel and the
+  four above it, so it is between 1 and 12. Enter the same number in Enlighten.
+- MIDI over TCP has no password on port 51325: anything that can reach the MixRack can control
+  it. Keep the control network to trusted machines. (Port 51327 uses TLS and a dLive user
+  profile; this driver doesn't support it yet.)
+
+## Config
+
+| Field                            | Example                         | Notes                                                            |
+| -------------------------------- | ------------------------------- | ---------------------------------------------------------------- |
+| Inputs, DCAs, Mains, Mute groups | `1-8, 12`                       | Only listed channels become entities.                            |
+| Scenes                           | `1=Service default; 12=Walk-in` | Only listed scenes can be recalled. Names are Enlighten's own.   |
+| Re-read every (seconds)          | `5`                             | Polls faders and mutes, in case the desk doesn't report changes. |
+
+## Entities
+
+| Key              | Name                                          | Capabilities          | Protocol                              |
+| ---------------- | --------------------------------------------- | --------------------- | ------------------------------------- |
+| `ip-<n>`         | the channel name the desk shows, or "Input n" | level (with dB), mute | NRPN parameter 17; Note On; SysEx get |
+| `main-<n>`       | the desk's name, or "Main n"                  | level (with dB), mute | as above, on base channel + 4         |
+| `dca-<n>`        | the desk's name, or "DCA n"                   | level (with dB), mute | as above, on base channel + 4         |
+| `mute-group-<n>` | "Mute group n"                                | mute                  | Note On, on base channel + 4          |
+| `scene`          | Scene                                         | source-select         | Bank select + program change          |
+
+Selecting a scene recalls it. A scene recalled on the Surface shows as selected; if it isn't in
+the config's list it is added to the options as "Scene n".
+
+## How state is kept
+
+- **On connect** the driver asks for every listed channel's name, fader and mute, and waits
+  for the first answer (so a wrong address fails fast).
+- **After a change** it reads the channel back about 50 ms later. A forum report says the
+  MixRack doesn't echo a change to the connection that made it, so the read-back is the
+  confirmation.
+- **After a scene recall**, from Enlighten or the Surface, it re-reads every channel.
+- **Every poll interval** it re-reads faders and mutes, and names every 12th poll. If nothing
+  at all comes back for three intervals (at least 10 s), it reconnects.
+- A scene recall sent by Enlighten is shown as selected as soon as it is sent: the protocol
+  can't read the current scene.
+
+## Not available
+
+- **Metering.** The MIDI protocol has no meter data, and Allen & Heath publishes no other
+  protocol for it.
+- Storing scenes, reading scene names, and powering the desk off: not in the protocol.
+- Sends, preamp gain, EQ, HPF and channel names/colours can be controlled by the protocol, but
+  the driver doesn't do so yet.
+
+## Verified so far
+
+Nothing against hardware yet. Everything was built from the protocol document and tested
+against a fake MixRack. See [TESTING.md](TESTING.md) for the plan.
