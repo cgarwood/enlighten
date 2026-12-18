@@ -7,3 +7,6 @@ data/
 .env.*
 !.env.example
 .DS_Store
+
+# Local UI mockups, not part of the project
+apps/mockups/
