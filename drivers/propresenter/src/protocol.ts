@@ -152,6 +152,8 @@ export const STREAMS = [
   'transport/presentation/time',
   'transport/audio/current',
   'transport/audio/time',
+  // Ticks every second: the driver's sign that the stream is alive.
+  'timer/system_time',
 ] as const;
 
 /**
@@ -323,6 +325,8 @@ export interface TransportItem {
 export function parseTransportItem(value: unknown): TransportItem | undefined {
   if (!isObject(value)) return undefined;
   if (typeof value.is_playing !== 'boolean') return undefined;
+  // ProPresenter 22 answers an empty layer with an empty item rather than nothing.
+  if (value.uuid === '' && value.name === '' && !value.is_playing) return undefined;
   const duration = typeof value.duration === 'number' ? value.duration : value.length;
   return {
     playing: value.is_playing,

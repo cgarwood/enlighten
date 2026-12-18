@@ -93,6 +93,7 @@ export class FakeProPresenter {
       },
     ],
     ['transport/audio/time', 0],
+    ['timer/system_time', 1_797_565_886],
   ]);
 
   /** Streamable URLs this fake rejects with a 400, to imitate an older ProPresenter. */

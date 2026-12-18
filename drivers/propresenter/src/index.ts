@@ -375,6 +375,8 @@ export function createProPresenterDriver(timings: Partial<ProPresenterTimings> =
             });
             return;
           }
+          case 'timer/system_time':
+            return; // heartbeat only
           case 'timers':
             applyTimerList(data);
             return;
@@ -650,10 +652,12 @@ export function createProPresenterDriver(timings: Partial<ProPresenterTimings> =
 
         // Initial state, in case the stream only sends changes.
         await Promise.all(
-          STREAMS.filter((url) => url !== 'timers').map(async (url) => {
-            const data = await tryGet(`/v1/${url}`);
-            if (data !== undefined && gen === generation) applyUpdate(url, data);
-          }),
+          STREAMS.filter((url) => url !== 'timers' && url !== 'timer/system_time').map(
+            async (url) => {
+              const data = await tryGet(`/v1/${url}`);
+              if (data !== undefined && gen === generation) applyUpdate(url, data);
+            },
+          ),
         );
 
         await openStream(gen);

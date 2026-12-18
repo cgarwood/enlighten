@@ -214,6 +214,17 @@ describe('other responses', () => {
       durationMs: 2_000,
     });
     expect(parseTransportItem({ name: 'no state' })).toBeUndefined();
+    // What ProPresenter 22.0.1 sends for an empty layer.
+    expect(
+      parseTransportItem({
+        is_playing: false,
+        uuid: '',
+        name: '',
+        artist: '',
+        audio_only: false,
+        duration: 0.0,
+      }),
+    ).toBeUndefined();
   });
 
   it('reads GET /version', () => {
