@@ -33,9 +33,10 @@ watch(identity, (now, before) => {
 });
 
 const links = computed(() => [
-  { to: '/', label: 'Panel' },
+  { to: '/', label: 'Dashboards' },
   ...(isAdmin.value
     ? [
+        { to: '/admin/dashboards', label: 'Dashboard config' },
         { to: '/admin/devices', label: 'Devices' },
         { to: '/admin/panels', label: 'Panels' },
         { to: '/admin/users', label: 'Users' },

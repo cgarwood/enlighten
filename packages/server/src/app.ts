@@ -3,7 +3,7 @@
  * REST API, WebSocket endpoint and (when built) the web app.
  */
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { createReadStream, existsSync } from 'node:fs';
 import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
 import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
@@ -16,6 +16,7 @@ import { actorOf, CLOSE_UNAUTHORIZED, ConnectionRegistry } from './auth/principa
 import { newCode, type ScryptCost } from './auth/secrets.ts';
 import { CommandRouter } from './commands/router.ts';
 import { ConfigExportSchema, ConfigStore } from './db/config-store.ts';
+import { DashboardService } from './dashboards/service.ts';
 import { DeviceError, DeviceManager } from './drivers/device-manager.ts';
 import type { DeviceProcessOptions } from './drivers/device-process.ts';
 import { builtInDrivers, type DriverRegistry } from './drivers/registry.ts';
@@ -34,7 +35,9 @@ export interface ServerOptions {
   drivers?: DriverRegistry;
   commandTimeoutMs?: number;
   processOptions?: Partial<DeviceProcessOptions>;
-  /** Add a simulator device when there are no devices yet, for demos and development. */
+  /** Folder of dashboard YAML (see dashboards/service.ts). Without it there are no dashboards. */
+  dashboardsDir?: string;
+  /** Add any missing simulator devices (one per profile), for demos and development. */
   seedSimulator?: boolean;
   /**
    * The code that creates the first admin account. When there are no accounts and this is not
@@ -59,6 +62,7 @@ export interface EnlightenServer {
   devices: DeviceManager;
   router: CommandRouter;
   auth: AuthStore;
+  dashboards: DashboardService | undefined;
   /** Stops drivers, closes connections and the database. */
   close(): Promise<void>;
 }
@@ -128,6 +132,15 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     ...(options.commandTimeoutMs ? { timeoutMs: options.commandTimeoutMs } : {}),
   });
 
+  const dashboards = options.dashboardsDir
+    ? new DashboardService({
+        root: options.dashboardsDir,
+        room: () => config.getSettings(),
+        devices: () => config.listDevices(),
+        log: log.child({ component: 'dashboards' }),
+      })
+    : undefined;
+
   // --- access -------------------------------------------------------------------------------
 
   const auth = new AuthStore({
@@ -176,6 +189,46 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     if (body.data.siteName !== undefined) names.siteName = body.data.siteName;
     if (body.data.roomName !== undefined) names.roomName = body.data.roomName;
     return config.renameRoom(names);
+  });
+
+  // --- dashboards -------------------------------------------------------------------------
+
+  app.get('/api/dashboards', { config: { access: 'signed-in' } }, async (request) =>
+    dashboards ? dashboards.list(request.principal!) : [],
+  );
+
+  app.get('/api/dashboards/issues', async () =>
+    dashboards ? dashboards.issues() : { issues: [], loadedAt: 0 },
+  );
+
+  app.get<{ Params: { id: string } }>(
+    '/api/dashboards/:id',
+    { config: { access: 'signed-in' } },
+    async (request, reply) => {
+      const dashboard = dashboards?.get(request.params.id, request.principal!);
+      return dashboard ?? reply.code(404).send({ error: 'No such dashboard' });
+    },
+  );
+
+  // Theme stylesheets, wallpapers and fonts from the dashboards folder. YAML is never served.
+  app.get<{ Params: { '*': string } }>(
+    '/api/dashboard-files/*',
+    { config: { access: 'signed-in' } },
+    async (request, reply) => {
+      const asset = dashboards?.asset(request.params['*']);
+      if (!asset) return reply.code(404).send({ error: 'Not found' });
+      return reply
+        .type(asset.type)
+        .header('cache-control', 'no-cache')
+        .send(createReadStream(asset.file));
+    },
+  );
+
+  // Devices added, removed or renamed change which entities `device/key` references name.
+  app.addHook('onResponse', async (request) => {
+    if (request.method !== 'GET' && /^\/api\/(devices|settings|config\/import)/.test(request.url)) {
+      dashboards?.devicesChanged();
+    }
   });
 
   app.get('/api/drivers', async () => drivers.list().map((d) => d.manifest));
@@ -259,6 +312,10 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
   // --- WebSocket ------------------------------------------------------------------------------
 
   const sessions = new Set<ClientSession>();
+  // Open panels refetch their dashboard when its files change.
+  dashboards?.on('changed', () => {
+    for (const session of sessions) session.push({ type: 'dashboards-changed' });
+  });
 
   // Public at the HTTP level so that a client that isn't signed in gets a close code it can act
   // on (4401) rather than a failed upgrade it can't tell from a network error.
@@ -307,11 +364,31 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     });
   }
 
-  if (options.seedSimulator && config.listDevices().length === 0) {
-    devices.create({ driverId: 'simulator', label: 'Simulator' });
-  } else {
-    devices.startAll();
+  devices.startAll();
+  if (options.seedSimulator) {
+    // One simulated device per profile, matched by label, so existing development databases
+    // gain any that are missing. Dashboards refer to these devices by their label's slug
+    // (dlive-sim, onyx-sim, ...), so the labels must not change. "Simulator" comes first: the
+    // hard-coded panel page binds to the first simulator device.
+    const seeds: { label: string; profile: string }[] = [
+      { label: 'Simulator', profile: 'basic' },
+      { label: 'dLive (sim)', profile: 'dlive' },
+      { label: 'ONYX (sim)', profile: 'onyx' },
+      { label: 'ProPresenter Screens (sim)', profile: 'propresenter' },
+      { label: 'ProPresenter LED (sim)', profile: 'propresenter' },
+      { label: 'ATEM (sim)', profile: 'atem' },
+      { label: 'Videohub (sim)', profile: 'videohub' },
+      { label: 'Wireless (sim)', profile: 'wireless' },
+      { label: 'Music (sim)', profile: 'music' },
+      { label: 'Power (sim)', profile: 'power' },
+    ];
+    const labels = new Set(config.listDevices().map((device) => device.label));
+    for (const { label, profile } of seeds) {
+      if (!labels.has(label)) devices.create({ driverId: 'simulator', label, config: { profile } });
+    }
   }
+
+  dashboards?.start();
 
   return {
     app,
@@ -320,8 +397,10 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     devices,
     router,
     auth,
+    dashboards,
     async close() {
       clearInterval(revalidateTimer);
+      dashboards?.stop();
       await app.close();
       await devices.stopAll();
       config.close();

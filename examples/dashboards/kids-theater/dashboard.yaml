@@ -1,0 +1,82 @@
+# Kids Theater: the same widgets as the main room with the light glass theme, bigger touch
+# targets, friendlier names and fewer controls. In the building this room runs its own
+# server; here it shares the simulated devices.
+title: Kids Theater
+theme: kids
+home: sound
+shell:
+  logo: themes/logo.png
+
+# Kids Theater names: these override entities.yaml for this dashboard only.
+entities:
+  mic1: vip1
+  mic2: vip2
+  computer: video-audio
+
+defaults:
+  channel-strip:
+    # Kids volunteers can't push anything past unity.
+    max: 0.84
+  button:
+    variant: soft
+
+pages:
+  - id: sound
+    title: Sound
+    icon: audio
+    color: $c-audio
+    columns: 12
+    rows: 1
+    widgets:
+      - use: mic-strip
+        with: { input: mic1, rx: vip1, title: Mic 1 }
+        at: [1, 1, 2, 1]
+      - use: mic-strip
+        with: { input: mic2, rx: vip2, title: Mic 2 }
+        at: [3, 1, 2, 1]
+      - type: channel-strip
+        entity: computer
+        title: Computer
+        subtitle: Videos, music and sound effects
+        icon: laptop
+        at: [5, 1, 2, 1]
+      - type: channel-strip
+        entity: aux
+        title: Aux
+        subtitle: Phone or laptop · 3.5 mm
+        icon: phone
+        at: [7, 1, 2, 1]
+      - type: now-playing
+        entity: spotify
+        title: Music
+        at: [9, 1, 4, 1]
+
+  - id: lights
+    title: Lights
+    icon: light
+    color: $c-light
+    columns: 12
+    rows: 3
+    widgets:
+      - type: group
+        title: Pick a look
+        columns: 2
+        at: [1, 1, 12, 2]
+        defaults:
+          button: { color: $c-light }
+        widgets:
+          - { type: button, entity: house-look, title: Bright, icon: sun }
+          - { type: button, entity: walk-in, title: Party, icon: sparkles }
+          - { type: button, entity: worship, title: Worship, icon: star }
+          - { type: button, entity: sermon, title: Story time, icon: book }
+      - type: group
+        title: Room lights
+        at: [1, 3, 12, 1]
+        widgets:
+          - type: fader
+            entity: house-lights
+            orientation: horizontal
+            color: $c-light
+            readout: false
+
+  - !include ../shared/power.yaml

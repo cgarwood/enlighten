@@ -1,0 +1,203 @@
+# Main Auditorium: the booth and stage panels. Rebuilds the UI mockups from config.
+title: Main Auditorium
+theme: main
+home: audio
+shell:
+  logo: themes/logo.png
+access:
+  panels: all
+  technicians: all
+
+# Every channel strip on every page: the admin's fader ceiling (about +5 dB on a dLive).
+defaults:
+  channel-strip:
+    max: 0.92
+
+pages:
+  - id: audio
+    title: Audio
+    icon: audio
+    color: $c-audio
+    columns: 12
+    rows: 2
+    widgets:
+      - use: mic-strip
+        with: { input: vip1, rx: vip1, title: VIP 1 }
+        at: [1, 1, 2, 2]
+      - use: mic-strip
+        with: { input: vip2, rx: vip2, title: VIP 2 }
+        at: [3, 1, 2, 2]
+      - use: mic-strip
+        with: { input: headset, rx: headset, title: Headset, icon: headset }
+        at: [5, 1, 2, 2]
+        # Overrides the template: warn when the pastor's pack switch is off.
+        subtitle: "{{ state('headset-pack') == 'muted' ? 'Pack switch is OFF' : 'Pastor · beltpack' }}"
+      - type: channel-strip
+        entity: video-audio
+        title: Video
+        subtitle: ProPresenter audio
+        icon: film
+        at: [7, 1, 2, 2]
+      - type: channel-strip
+        entity: aux
+        title: Aux
+        subtitle: Stage laptop · 3.5 mm
+        icon: laptop
+        at: [9, 1, 2, 2]
+
+      - type: group
+        title: Scenes
+        at: [11, 1, 2, 1]
+        # Every button in this group recalls a dLive scene, after a confirm tap.
+        defaults:
+          button:
+            entity: scenes
+            confirm: true
+            style: { justify-content: flex-start }
+        widgets:
+          - { type: button, option: scene-2, title: Walk-in music, icon: music }
+          - { type: button, option: scene-1, title: Service, icon: mic }
+          - { type: button, option: scene-3, title: Speaking only, icon: message }
+          - { type: button, option: scene-4, title: Video playback, icon: video }
+
+      - type: group
+        title: All channels
+        at: [11, 2, 2, 1]
+        widgets:
+          - type: button
+            title: Mute all
+            icon: mute
+            color: $danger
+            confirm: Mute every channel?
+            style: { justify-content: flex-start }
+            # Lit only while every channel is muted.
+            active:
+              match: all
+              conditions:
+                - { entity: vip1, value: mute.muted, state: true }
+                - { entity: vip2, value: mute.muted, state: true }
+                - { entity: headset, value: mute.muted, state: true }
+                - { entity: video-audio, value: mute.muted, state: true }
+                - { entity: aux, value: mute.muted, state: true }
+            tap:
+              - { action: call, entity: vip1, call: mute.set, params: { muted: true } }
+              - { action: call, entity: vip2, call: mute.set, params: { muted: true } }
+              - { action: call, entity: headset, call: mute.set, params: { muted: true } }
+              - { action: call, entity: video-audio, call: mute.set, params: { muted: true } }
+              - { action: call, entity: aux, call: mute.set, params: { muted: true } }
+          - type: button
+            title: Music player
+            icon: music
+            style: { justify-content: flex-start }
+            tap: { action: navigate, page: music }
+
+  - id: music
+    title: Music
+    icon: music
+    color: $c-audio
+    nav: false
+    columns: 12
+    rows: 1
+    widgets:
+      - type: channel-strip
+        entity: music-input
+        title: Music
+        subtitle: Mac Mini
+        icon: music
+        at: [1, 1, 2, 1]
+      - { type: now-playing, entity: music, title: Music (Mac), at: [3, 1, 5, 1] }
+      - { type: now-playing, entity: spotify, title: Spotify, at: [8, 1, 5, 1] }
+
+  - id: lighting
+    title: Lighting
+    icon: light
+    color: $c-light
+    columns: 12
+    widgets:
+      - type: group
+        title: Looks
+        columns: { tablet: 2, phone: 1 }
+        at: { tablet: [1, 1, 8, 4] }
+        defaults:
+          button: { color: $c-light, variant: soft }
+        widgets:
+          - { type: button, entity: house-look, title: House, icon: sun }
+          - { type: button, entity: walk-in, title: Walk-in, icon: music }
+          - { type: button, entity: worship, title: Worship, icon: sparkles }
+          - { type: button, entity: sermon, title: Sermon, icon: book }
+      - type: group
+        title: House lights
+        at: { tablet: [9, 1, 4, 3] }
+        widgets:
+          - { type: toggle, entity: house-lights, color: $c-light }
+          - { type: fader, entity: house-lights, orientation: horizontal, color: $c-light }
+      - type: button
+        entity: release-all
+        title: Release all looks
+        icon: x
+        color: $danger
+        confirm: true
+        at: { tablet: [9, 4, 4, 1] }
+
+  - id: video
+    title: Video
+    icon: video
+    color: $c-video
+    columns: 12
+    widgets:
+      - type: source-picker
+        entity: program
+        title: On the screens (program)
+        tone: live
+        columns: 3
+        options: [in-1, in-2, in-3, in-4, in-5, in-3010]
+        at: { tablet: [1, 1, 8, 2] }
+      - type: source-picker
+        entity: preview
+        title: Next up (preview)
+        tone: cue
+        columns: 3
+        options: [in-1, in-2, in-3, in-4, in-5, in-3010]
+        at: { tablet: [1, 3, 8, 2] }
+      - type: button
+        entity: cut
+        title: Cut
+        icon: zap
+        color: $c-video
+        at: { tablet: [9, 1, 2, 2] }
+      - type: button
+        entity: auto
+        title: Fade
+        icon: sparkles
+        color: $c-video
+        at: { tablet: [11, 1, 2, 2] }
+      - type: group
+        title: ProPresenter
+        at: { tablet: [9, 3, 4, 4] }
+        columns: 2
+        widgets:
+          - type: label
+            entity: pp-slide
+            size: lg
+            text: "{{ state('pp-slide') | default('Nothing on screen') }}"
+            at: [1, 1, 2, 1]
+          - type: label
+            size: sm
+            text: "{{ state('pp-presentation') }}"
+            at: [1, 2, 2, 1]
+          - { type: button, entity: pp-previous, title: Back, icon: left, at: [1, 3, 1, 1] }
+          - type: button
+            entity: pp-next
+            title: Next
+            icon: right
+            variant: solid
+            color: $c-video
+            at: [2, 3, 1, 1]
+          - { type: button, entity: pp-clear, title: Clear slide, icon: eraser, at: [1, 4, 2, 1] }
+      - type: clock
+        entity: service-countdown
+        title: Service countdown
+        controls: true
+        at: { tablet: [1, 5, 8, 2] }
+
+  - !include ../shared/power.yaml

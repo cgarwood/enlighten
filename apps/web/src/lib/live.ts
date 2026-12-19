@@ -55,6 +55,8 @@ interface LiveState {
   devices: Map<string, { status: DeviceStatus; message?: string }>;
   pending: Map<string, Pending>;
   failures: Map<string, CommandFailure>;
+  /** Goes up each time the server says dashboard config changed. */
+  dashboardsVersion: number;
 }
 
 const state = reactive<LiveState>({
@@ -65,6 +67,7 @@ const state = reactive<LiveState>({
   devices: new Map(),
   pending: new Map(),
   failures: new Map(),
+  dashboardsVersion: 0,
 });
 
 /**
@@ -242,6 +245,9 @@ function receive(message: ServerMessage): void {
       else if (capability === 'trigger') settle(k);
       return;
     }
+    case 'dashboards-changed':
+      state.dashboardsVersion++;
+      return;
     case 'error':
       console.warn(`Server: ${message.message}`);
       return;

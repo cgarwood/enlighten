@@ -1,0 +1,299 @@
+<script setup lang="ts">
+/**
+ * Shows one dashboard full screen: the navigation rail (or bottom bar on phones), the title
+ * bar and the current page's grid. Loads the theme's stylesheets, applies its tokens, and
+ * refetches when the server says the config changed.
+ */
+import { computed, onBeforeUnmount, onMounted, provide, ref, watch, watchEffect } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import {
+  breakpointFor,
+  evaluateBoolean,
+  pickBreakpoint,
+  refResolver,
+  tokenValue,
+  type Breakpoint,
+  type ResolvedDashboard,
+} from '@enlighten/core/dashboard';
+import { api } from '../lib/api.ts';
+import { auth } from '../lib/auth.ts';
+import { live, subscribe } from '../lib/live.ts';
+import DashIcon from './DashIcon.vue';
+import GridLayout from './GridLayout.vue';
+import { RUNTIME, viewOf, type DashboardRuntime } from './runtime.ts';
+import './dashboard.css';
+
+const route = useRoute();
+const router = useRouter();
+const dashboardId = computed(() => String(route.params.dashboard));
+const dashboard = ref<ResolvedDashboard>();
+const error = ref<string>();
+
+async function load() {
+  try {
+    dashboard.value = await api.dashboard(dashboardId.value);
+    error.value = undefined;
+  } catch (e) {
+    // Keep showing the last version if a refetch fails; only say so when there is nothing.
+    if (!dashboard.value) error.value = e instanceof Error ? e.message : String(e);
+  }
+}
+watch(
+  dashboardId,
+  () => {
+    dashboard.value = undefined;
+    void load();
+  },
+  { immediate: true },
+);
+watch(
+  () => live.dashboardsVersion,
+  () => void load(),
+);
+watch(
+  () => dashboard.value?.entities,
+  (entities) => entities && subscribe(entities),
+  { immediate: true },
+);
+
+// ---------- Screen size ----------
+
+const width = ref(window.innerWidth);
+const onResize = () => (width.value = window.innerWidth);
+onMounted(() => window.addEventListener('resize', onResize));
+onBeforeUnmount(() => window.removeEventListener('resize', onResize));
+const breakpoint = computed<Breakpoint>(() =>
+  breakpointFor(width.value, dashboard.value?.breakpoints),
+);
+
+// ---------- Runtime for widgets ----------
+
+const resolve = computed(() =>
+  dashboard.value ? refResolver(dashboard.value.refs) : () => undefined,
+);
+const reported = new Set<string>();
+const confirmRequest = ref<{ message: string; done: (ok: boolean) => void }>();
+
+const runtime: DashboardRuntime = {
+  dashboard: dashboard as never,
+  breakpoint,
+  resolve: (ref) => resolve.value(ref),
+  navigate: (page) => void router.push(`/d/${dashboardId.value}/${page}`),
+  confirm: (message) =>
+    new Promise((done) => {
+      confirmRequest.value?.done(false);
+      confirmRequest.value = { message, done };
+    }),
+  report(message) {
+    if (reported.has(message)) return;
+    reported.add(message);
+    console.warn(`Dashboard: ${message}`);
+  },
+};
+provide(RUNTIME, runtime);
+
+function answer(ok: boolean) {
+  confirmRequest.value?.done(ok);
+  confirmRequest.value = undefined;
+}
+
+// ---------- Pages ----------
+
+const pageScope = {
+  entity: (ref: string) => viewOf(runtime.resolve(ref)),
+  self: null,
+  slots: {},
+  onError: (message: string) => runtime.report(message),
+};
+const pages = computed(() =>
+  (dashboard.value?.pages ?? []).filter((p) => evaluateBoolean(p.visibility, pageScope) ?? true),
+);
+const navPages = computed(() => pages.value.filter((p) => p.nav));
+const page = computed(() => {
+  const all = dashboard.value?.pages ?? [];
+  const wanted = route.params.page ? String(route.params.page) : dashboard.value?.home;
+  return all.find((p) => p.id === wanted) ?? pages.value[0];
+});
+
+const nav = computed(() => {
+  const chosen = pickBreakpoint(dashboard.value?.shell.nav, breakpoint.value) ?? 'rail';
+  // A rail doesn't fit beside a phone layout; use the bottom bar unless told otherwise.
+  const explicitPhone =
+    typeof dashboard.value?.shell.nav === 'object' && dashboard.value.shell.nav.phone !== undefined;
+  return breakpoint.value === 'phone' && chosen === 'rail' && !explicitPhone ? 'bottom' : chosen;
+});
+
+// ---------- Theme ----------
+
+const tokens = computed(() => {
+  const out: Record<string, string> = {};
+  const all = {
+    ...dashboard.value?.theme.tokens,
+    ...dashboard.value?.tokens,
+    ...page.value?.tokens,
+  };
+  for (const [name, value] of Object.entries(all)) out[`--${name}`] = String(tokenValue(value));
+  if (page.value?.color) out['--page-c'] = String(tokenValue(page.value.color));
+  return out;
+});
+
+const assetUrl = (path: string) =>
+  /^(https?:)?\/\//.test(path) || path.startsWith('/') ? path : `/api/dashboard-files/${path}`;
+
+// Theme stylesheets go in <head> after the app's own, so their rules win.
+const links: HTMLLinkElement[] = [];
+watchEffect(() => {
+  const theme = dashboard.value?.theme;
+  for (const link of links.splice(0)) link.remove();
+  if (!theme) return;
+  const version = live.dashboardsVersion;
+  for (const href of [...theme.fonts, ...theme.css.map((css) => `${assetUrl(css)}?v=${version}`)]) {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = href;
+    link.dataset.dashboardTheme = theme.id;
+    document.head.append(link);
+    links.push(link);
+  }
+});
+onBeforeUnmount(() => {
+  for (const link of links.splice(0)) link.remove();
+});
+
+// ---------- Title bar ----------
+
+const time = ref('');
+const tickClock = () =>
+  (time.value = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
+tickClock();
+const clockTimer = window.setInterval(tickClock, 10_000);
+onBeforeUnmount(() => window.clearInterval(clockTimer));
+
+const isPerson = computed(() => auth.principal?.kind === 'user');
+const connectionText = computed(() =>
+  live.connection === 'connected'
+    ? undefined
+    : live.connection === 'connecting'
+      ? 'Connecting…'
+      : 'Reconnecting…',
+);
+</script>
+
+<template>
+  <div v-if="error" class="grid min-h-full place-items-center p-8 text-center text-ink-300">
+    <div>
+      <p class="mb-4">{{ error }}</p>
+      <RouterLink to="/" class="text-accent">Back</RouterLink>
+    </div>
+  </div>
+  <div
+    v-else-if="dashboard && page"
+    class="dash"
+    :class="[`nav-${nav}`, `bp-${breakpoint}`, `theme-${dashboard.theme.id}`, `page-${page.id}`]"
+    :style="{ ...tokens, colorScheme: dashboard.theme.colorScheme }"
+  >
+    <nav v-if="nav === 'rail'" class="rail">
+      <RouterLink v-if="dashboard.shell.logo" class="logo" :to="`/d/${dashboard.id}`">
+        <img
+          :src="assetUrl(dashboard.shell.logo)"
+          alt=""
+          @error="($event.target as HTMLElement).style.display = 'none'"
+        />
+      </RouterLink>
+      <RouterLink
+        v-for="p in navPages"
+        :key="p.id"
+        class="nav"
+        :class="{ active: p.id === page.id }"
+        :style="p.color ? { '--c': String(tokenValue(p.color)) } : undefined"
+        :to="`/d/${dashboard.id}/${p.id}`"
+      >
+        <DashIcon :name="p.icon" /><span>{{ p.title }}</span>
+      </RouterLink>
+      <div class="spacer" />
+      <RouterLink v-if="isPerson" class="nav small" to="/">
+        <DashIcon name="left" /><span>Exit</span>
+      </RouterLink>
+    </nav>
+
+    <div class="main">
+      <header v-if="dashboard.shell.title_bar" class="topbar">
+        <h1>{{ page.title }}</h1>
+        <span class="where">{{ live.room?.name ?? dashboard.title }}</span>
+        <div class="grow" />
+        <span v-if="connectionText" class="conn"
+          ><span class="dot warn" />{{ connectionText }}</span
+        >
+        <span v-if="dashboard.shell.clock" class="clock">{{ time }}</span>
+      </header>
+      <main
+        class="content"
+        :class="{
+          scrolls:
+            (pickBreakpoint(page.rows, breakpoint) ?? 'auto') === 'auto' || breakpoint === 'phone',
+        }"
+      >
+        <GridLayout
+          :key="page.id"
+          :widgets="page.widgets"
+          :columns="page.columns"
+          :rows="page.rows"
+          :gap="page.gap"
+          :default-columns="12"
+        />
+      </main>
+    </div>
+
+    <nav v-if="nav === 'bottom'" class="bottom-nav">
+      <RouterLink
+        v-for="p in navPages"
+        :key="p.id"
+        class="nav"
+        :class="{ active: p.id === page.id }"
+        :style="p.color ? { '--c': String(tokenValue(p.color)) } : undefined"
+        :to="`/d/${dashboard.id}/${p.id}`"
+      >
+        <DashIcon :name="p.icon" /><span>{{ p.title }}</span>
+      </RouterLink>
+    </nav>
+
+    <div v-if="confirmRequest" class="confirm" role="dialog" aria-modal="true">
+      <div class="card">
+        <p>{{ confirmRequest.message }}</p>
+        <div class="actions">
+          <button type="button" class="btn" @click="answer(false)">Cancel</button>
+          <button type="button" class="btn solid" @click="answer(true)">Yes</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div v-else class="grid min-h-full place-items-center text-ink-400">Loading…</div>
+</template>
+
+<style>
+.dash .confirm {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.5);
+  z-index: 10;
+}
+.dash .confirm .card {
+  width: min(420px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  font-size: 18px;
+}
+.dash .confirm p {
+  margin: 0;
+}
+.dash .confirm .actions {
+  display: flex;
+  gap: 12px;
+}
+.dash .confirm .actions .btn {
+  flex: 1;
+}
+</style>

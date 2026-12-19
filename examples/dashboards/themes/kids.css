@@ -1,0 +1,155 @@
+/*
+  Kids Theater: the same widgets as the main room, drawn as light glass. Loaded after the
+  built-in styles, so these rules win. Ported from the mockups' kids/theme.css.
+*/
+
+.dash {
+  --wallpaper: url('kids-wallpaper.jpg');
+  --glass-bg:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0) 45%),
+    rgba(255, 255, 255, 0.5);
+  --glass-shadow: 0 12px 32px -10px rgba(18, 50, 74, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --glass-blur: blur(22px) saturate(1.5);
+  padding: 14px 0 14px 14px;
+}
+.dash.nav-bottom,
+.dash.nav-none {
+  padding: 0;
+}
+
+/* ---------- Shell: floating glass rail over the full wallpaper ---------- */
+
+.rail {
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--line);
+  border-radius: 30px;
+  box-shadow: var(--glass-shadow);
+  padding: 14px 0 12px;
+}
+.rail .logo {
+  background: linear-gradient(160deg, #38bdf8, #2563eb);
+  box-shadow: 0 6px 16px -6px #2563eb;
+}
+.rail .logo img {
+  height: 40px;
+}
+.rail .nav {
+  width: 84px;
+}
+.rail .nav.active,
+.bottom-nav .nav.active {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--c) 70%, white), var(--c));
+  color: #fff;
+  box-shadow: 0 8px 18px -8px var(--c);
+}
+.rail .nav.active svg.i,
+.bottom-nav .nav.active svg.i {
+  color: #fff;
+}
+.rail .nav.active::before {
+  display: none;
+}
+.bottom-nav {
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  border-top: 1px solid var(--line);
+}
+
+.topbar {
+  border-bottom: 0;
+}
+.topbar h1 {
+  font-size: 30px;
+  font-weight: 800;
+}
+.topbar .where {
+  border-left-color: rgba(18, 50, 74, 0.2);
+}
+.topbar .clock {
+  font-weight: 800;
+}
+
+/* ---------- Cards and glass ---------- */
+
+.card {
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--line);
+  box-shadow: var(--glass-shadow);
+}
+.label {
+  font-weight: 800;
+}
+
+/* ---------- Buttons: glossy, and filled with colour when active ---------- */
+
+.btn {
+  font-weight: 700;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.55));
+  border-color: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 3px 8px -3px rgba(18, 50, 74, 0.25);
+}
+.btn.active,
+.btn.solid {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--c) 65%, white), var(--c));
+  border-color: color-mix(in srgb, var(--c) 60%, white);
+  color: #fff;
+  box-shadow:
+    0 8px 20px -8px var(--c),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+}
+.btn.active svg.i,
+.btn.solid svg.i {
+  color: #fff;
+}
+.btn.outline {
+  background: rgba(255, 255, 255, 0.25);
+}
+.btn .hint {
+  color: inherit;
+  opacity: 0.75;
+}
+
+.seg {
+  background: rgba(18, 50, 74, 0.08);
+}
+
+.switch {
+  background: rgba(18, 50, 74, 0.18);
+  box-shadow: inset 0 2px 4px rgba(18, 50, 74, 0.15);
+}
+.switch::after {
+  background: #fff;
+  box-shadow: 0 2px 5px rgba(18, 50, 74, 0.35);
+}
+
+/* ---------- Faders ---------- */
+
+.fader .track {
+  background: rgba(18, 50, 74, 0.14);
+}
+.fader.v .thumb {
+  background: linear-gradient(#ffffff, #e9f1f6 48%, #dbe7ee 52%, #f4f8fb);
+  border: 1px solid rgba(18, 50, 74, 0.18);
+  box-shadow: 0 6px 14px -4px rgba(18, 50, 74, 0.45);
+}
+.fader.bar .track {
+  background: rgba(255, 255, 255, 0.55);
+  border-color: rgba(255, 255, 255, 0.95);
+  box-shadow: inset 0 2px 6px rgba(18, 50, 74, 0.12);
+}
+.fader.bar .fill {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--c) 45%, white), var(--c));
+}
+.fader.bar .thumb {
+  box-shadow:
+    0 0 0 1px rgba(18, 50, 74, 0.25),
+    0 2px 6px rgba(18, 50, 74, 0.3);
+}
+.rf {
+  background: rgba(255, 255, 255, 0.6);
+}

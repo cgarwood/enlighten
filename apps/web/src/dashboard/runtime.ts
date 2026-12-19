@@ -1,0 +1,201 @@
+/**
+ * What every widget needs from the dashboard it is on, and the per-widget composable that
+ * evaluates its config against live state.
+ */
+import { computed, inject, type ComputedRef, type InjectionKey, type Ref } from 'vue';
+import type {
+  CapabilityType,
+  EntityId,
+  EntitySnapshot,
+  StatefulCapabilityType,
+} from '@enlighten/core';
+import {
+  WIDGETS,
+  entityView,
+  evaluateBoolean,
+  evaluateValue,
+  slotRef,
+  tokenValue,
+  type Action,
+  type Breakpoint,
+  type EntityView,
+  type ResolvedDashboard,
+  type WidgetConfig,
+  type WidgetScope,
+  type WidgetSpec,
+} from '@enlighten/core/dashboard';
+import { failureFor, live, pendingFor, sendCommand, type SendOptions } from '../lib/live.ts';
+
+export interface DashboardRuntime {
+  dashboard: Ref<ResolvedDashboard>;
+  breakpoint: Ref<Breakpoint>;
+  resolve(ref: string): EntityId | undefined;
+  navigate(page: string): void;
+  /** Ask the operator to confirm; resolves false if they cancel. */
+  confirm(message: string): Promise<boolean>;
+  /** A template failed at run time: shown once in the console, not to the operator. */
+  report(message: string): void;
+}
+
+export const RUNTIME: InjectionKey<DashboardRuntime> = Symbol('dashboard');
+
+export function useRuntime(): DashboardRuntime {
+  const runtime = inject(RUNTIME);
+  if (!runtime) throw new Error('Widget rendered outside a dashboard');
+  return runtime;
+}
+
+export function viewOf(id: EntityId | undefined): EntityView | null {
+  if (id === undefined) return null;
+  const snapshot = live.entities.get(id) as EntitySnapshot | undefined;
+  return snapshot ? entityView(snapshot) : null;
+}
+
+/** One slot of a widget: the entity bound to it and helpers for one of its capabilities. */
+export interface SlotHandle {
+  id: ComputedRef<EntityId | undefined>;
+  snapshot: ComputedRef<EntitySnapshot | undefined>;
+  has(capability: CapabilityType): boolean;
+  state<T = Record<string, unknown>>(capability: StatefulCapabilityType): T | undefined;
+  /** Connected, entity known and online. */
+  available: ComputedRef<boolean>;
+  reason: ComputedRef<string | undefined>;
+  /** The value a pending command asked for (undefined for commands without one). */
+  pending(capability: CapabilityType): unknown;
+  /** A command is waiting for the device to confirm it. */
+  isPending(capability: CapabilityType): boolean;
+  failure(capability: CapabilityType): string | undefined;
+  send(
+    capability: CapabilityType,
+    action: string,
+    params?: Record<string, unknown>,
+    options?: SendOptions,
+  ): void;
+}
+
+export function useWidget(widget: () => WidgetConfig) {
+  const runtime = useRuntime();
+  const spec = computed<WidgetSpec | undefined>(() => {
+    const type = widget().type;
+    return Object.hasOwn(WIDGETS, type) ? (WIDGETS as Record<string, WidgetSpec>)[type] : undefined;
+  });
+
+  const handles = new Map<string, SlotHandle>();
+  function slot(name: string): SlotHandle {
+    let handle = handles.get(name);
+    if (handle) return handle;
+    const id = computed(() => {
+      const ref = slotRef(widget(), name);
+      return ref === undefined ? undefined : runtime.resolve(ref);
+    });
+    const snapshot = computed(() =>
+      id.value === undefined
+        ? undefined
+        : (live.entities.get(id.value) as EntitySnapshot | undefined),
+    );
+    handle = {
+      id,
+      snapshot,
+      has: (capability) => Object.hasOwn(snapshot.value?.definition.capabilities ?? {}, capability),
+      state: <T>(capability: StatefulCapabilityType) =>
+        (snapshot.value?.state as Record<string, unknown> | undefined)?.[capability] as
+          T | undefined,
+      available: computed(
+        () => live.connection === 'connected' && snapshot.value?.availability.online === true,
+      ),
+      reason: computed(() => {
+        if (id.value === undefined) return undefined;
+        if (live.connection !== 'connected') return 'Not connected';
+        if (!snapshot.value) return 'Not found';
+        return snapshot.value.availability.online
+          ? undefined
+          : (snapshot.value.availability.reason ?? 'Offline');
+      }),
+      pending: (capability) => (id.value ? pendingFor(id.value, capability)?.target : undefined),
+      isPending: (capability) =>
+        id.value ? pendingFor(id.value, capability) !== undefined : false,
+      failure: (capability) => (id.value ? failureFor(id.value, capability)?.message : undefined),
+      send(capability, action, params = {}, options = {}) {
+        if (!id.value) return;
+        sendCommand({ entityId: id.value, capability, action, params } as never, options);
+      },
+    };
+    handles.set(name, handle);
+    return handle;
+  }
+
+  // Expressions see `self` and each slot; getters keep reads lazy and reactive.
+  const slots: Record<string, EntityView | null> = {};
+  for (const name of Object.keys(spec.value?.slots ?? {})) {
+    Object.defineProperty(slots, name, {
+      enumerable: true,
+      get: () => viewOf(slot(name).id.value),
+    });
+  }
+  const scope: WidgetScope = {
+    entity: (ref) => viewOf(runtime.resolve(ref)),
+    get self() {
+      const ref = widget().entity;
+      return ref === undefined ? null : viewOf(runtime.resolve(ref));
+    },
+    slots,
+    onError: (message) => runtime.report(message),
+  };
+
+  /** The value of a dynamic config key, or `fallback`. */
+  const value = <T = unknown>(key: string, fallback?: T): T =>
+    (evaluateValue(widget()[key], scope) ?? fallback) as T;
+  const text = (key: string, fallback = ''): string => {
+    const result = value<unknown>(key);
+    return result === undefined || result === null ? fallback : String(result);
+  };
+  const bool = (key: string, fallback: boolean): boolean =>
+    evaluateBoolean(widget()[key], scope) ?? fallback;
+  /** Evaluate any dynamic value written inside the widget (e.g. an option's label). */
+  const evaluate = (raw: unknown) => evaluateValue(raw, scope);
+  const evaluateBool = (raw: unknown, fallback: boolean) => evaluateBoolean(raw, scope) ?? fallback;
+
+  /** Run tap actions; returns false when the widget has none, so it can do its default. */
+  async function run(actions: Action | Action[] | undefined): Promise<boolean> {
+    if (actions === undefined) return false;
+    for (const action of Array.isArray(actions) ? actions : [actions]) {
+      if (action.action === 'navigate') runtime.navigate(action.page);
+      else if (action.action === 'call') {
+        const ref = action.entity ?? widget().entity;
+        const id = ref === undefined ? undefined : runtime.resolve(ref);
+        if (!id) {
+          runtime.report(`Tap: no entity for ${action.call}`);
+          continue;
+        }
+        const [capability, name] = action.call.split('.') as [CapabilityType, string];
+        sendCommand({
+          entityId: id,
+          capability,
+          action: name,
+          params: action.params ?? {},
+        } as never);
+      }
+    }
+    return true;
+  }
+
+  /** Ask first when the widget's `confirm` says so. */
+  async function confirmed(): Promise<boolean> {
+    const confirm = widget().confirm;
+    if (!confirm) return true;
+    const title = text('title');
+    return runtime.confirm(
+      typeof confirm === 'string' ? confirm : title ? `${title}?` : 'Are you sure?',
+    );
+  }
+
+  return { runtime, spec, slot, scope, value, text, bool, evaluate, evaluateBool, run, confirmed };
+}
+
+export type WidgetContext = ReturnType<typeof useWidget>;
+
+/** `$token` → `var(--token)`, for colours and styles. */
+export const css = (value: unknown): string | undefined => {
+  const out = tokenValue(value);
+  return out === undefined || out === null || out === '' ? undefined : String(out);
+};

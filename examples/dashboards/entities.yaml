@@ -1,0 +1,63 @@
+# Entity aliases shared by every dashboard in this folder.
+#
+# Dashboards name these aliases, never devices. These point at the simulated devices that
+# `pnpm dev` (demo mode) creates; to move the room onto real equipment, re-point each alias,
+# e.g. `vip1: dlive/ip-1` for a device labelled "dLive". `device/key` uses the device's label
+# (as a slug) or its id.
+
+# dLive inputs
+vip1: dlive-sim/ip-1
+vip2: dlive-sim/ip-2
+headset: dlive-sim/ip-3
+video-audio: dlive-sim/ip-4
+aux: dlive-sim/ip-5
+music-input: dlive-sim/ip-6
+scenes: dlive-sim/scene
+
+# Shure receivers: battery %, RF bars and the pack's own mute switch
+vip1-battery: wireless-sim/rx-1-battery
+vip1-rf: wireless-sim/rx-1-rf
+vip1-pack: wireless-sim/rx-1-pack
+vip2-battery: wireless-sim/rx-2-battery
+vip2-rf: wireless-sim/rx-2-rf
+vip2-pack: wireless-sim/rx-2-pack
+headset-battery: wireless-sim/rx-3-battery
+headset-rf: wireless-sim/rx-3-rf
+headset-pack: wireless-sim/rx-3-pack
+
+# Music Mac
+music: music-sim/music
+spotify: music-sim/spotify
+
+# ATEM
+program: atem-sim/me1-program
+preview: atem-sim/me1-preview
+cut: atem-sim/me1-cut
+auto: atem-sim/me1-auto
+
+# ProPresenter (side screens). Timer keys are ProPresenter's own ids, so alias them.
+pp-next: propresenter-screens-sim/next
+pp-previous: propresenter-screens-sim/previous
+pp-slide: propresenter-screens-sim/slide
+pp-presentation: propresenter-screens-sim/presentation
+pp-clear: propresenter-screens-sim/clear-slide
+pp-audience: propresenter-screens-sim/audience-screens
+service-countdown: propresenter-screens-sim/timer-a3c9e2f0-1d4b-4e6a-8c7f-2b9d0e1f3a41
+
+# ONYX cuelists
+house-look: onyx-sim/cuelist-1
+walk-in: onyx-sim/cuelist-2
+worship: onyx-sim/cuelist-3
+sermon: onyx-sim/cuelist-4
+release-all: onyx-sim/release-all
+onyx: onyx-sim/onyx
+
+# Power, through Home Assistant
+house-lights: power-sim/light.house
+balcony-lights: power-sim/light.balcony
+nx-wing: power-sim/switch.nx_wing
+stage-rack: power-sim/switch.stage_rack
+amp-rack: power-sim/switch.amp_rack
+lobby-tv: power-sim/switch.lobby_tv
+projector: power-sim/media_player.side_projector
+rack-temperature: power-sim/sensor.rack_temperature

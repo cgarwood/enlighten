@@ -1,0 +1,4 @@
+/* Images in a theme's CSS resolve next to this file. */
+.dash {
+  --wallpaper: url('wallpaper.jpg');
+}

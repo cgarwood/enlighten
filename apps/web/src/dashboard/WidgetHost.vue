@@ -1,0 +1,106 @@
+<script setup lang="ts">
+/**
+ * Wraps every widget with what all of them share: placement in the grid, visibility,
+ * `disabled`, tokens and accent colour, the offline look with its reason, and the last command
+ * failure. The widget component itself only draws its controls.
+ */
+import { computed, type Component } from 'vue';
+import type { CapabilityType } from '@enlighten/core';
+import type { WidgetConfig } from '@enlighten/core/dashboard';
+import { css, useWidget } from './runtime.ts';
+import ButtonWidget from './widgets/ButtonWidget.vue';
+import ChannelStripWidget from './widgets/ChannelStripWidget.vue';
+import ClockWidget from './widgets/ClockWidget.vue';
+import FaderWidget from './widgets/FaderWidget.vue';
+import GroupWidget from './widgets/GroupWidget.vue';
+import LabelWidget from './widgets/LabelWidget.vue';
+import NowPlayingWidget from './widgets/NowPlayingWidget.vue';
+import SourcePickerWidget from './widgets/SourcePickerWidget.vue';
+import StatusWidget from './widgets/StatusWidget.vue';
+import ToggleWidget from './widgets/ToggleWidget.vue';
+
+const COMPONENTS: Record<string, Component> = {
+  group: GroupWidget,
+  label: LabelWidget,
+  button: ButtonWidget,
+  toggle: ToggleWidget,
+  fader: FaderWidget,
+  'channel-strip': ChannelStripWidget,
+  'source-picker': SourcePickerWidget,
+  status: StatusWidget,
+  clock: ClockWidget,
+  'now-playing': NowPlayingWidget,
+};
+
+const props = defineProps<{ widget: WidgetConfig; placement: Record<string, string> }>();
+const ctx = useWidget(() => props.widget);
+
+const visible = computed(() => ctx.bool('visibility', true));
+const disabled = computed(() => ctx.bool('disabled', false));
+
+/** The first slot that has an entity decides whether the widget is offline. */
+const primary = computed(() => {
+  for (const name of Object.keys(ctx.spec.value?.slots ?? {})) {
+    const slot = ctx.slot(name);
+    if (slot.id.value !== undefined) return slot;
+  }
+  return undefined;
+});
+const offlineReason = computed(() => primary.value?.reason.value);
+
+const failure = computed(() => {
+  for (const [name, spec] of Object.entries(ctx.spec.value?.slots ?? {})) {
+    for (const capability of spec.capabilities as CapabilityType[]) {
+      const message = ctx.slot(name).failure(capability);
+      if (message) return message;
+    }
+  }
+  return undefined;
+});
+
+const hostStyle = computed(() => {
+  const style: Record<string, string> = { ...props.placement };
+  for (const [name, value] of Object.entries(props.widget.tokens ?? {})) {
+    style[`--${name}`] = String(css(value) ?? value);
+  }
+  const color = css(ctx.value('color'));
+  if (color) style['--c'] = color;
+  return style;
+});
+
+/** `background`, `style` and `class` go on the widget's own card. */
+const innerStyle = computed(() => {
+  const style: Record<string, string> = {};
+  const background = css(ctx.value('background'));
+  if (background) style.background = background;
+  for (const [name, raw] of Object.entries(props.widget.style ?? {})) {
+    const value = css(ctx.evaluate(raw));
+    if (value !== undefined) style[name] = value;
+  }
+  return style;
+});
+const innerClass = computed(() => ctx.text('class'));
+</script>
+
+<template>
+  <div
+    v-if="visible"
+    class="w"
+    :class="[
+      `w-${widget.type}`,
+      { 'is-offline': offlineReason !== undefined, 'is-disabled': disabled },
+    ]"
+    :style="hostStyle"
+    :data-widget="widget.id"
+  >
+    <component
+      :is="COMPONENTS[widget.type]"
+      :widget="widget"
+      :ctx="ctx"
+      :style="innerStyle"
+      :class="innerClass"
+    />
+    <span v-if="offlineReason" class="why">{{ offlineReason }}</span>
+    <p v-else-if="failure" class="fail" role="alert">{{ failure }}</p>
+  </div>
+</template>

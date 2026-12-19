@@ -1,0 +1,32 @@
+# A page both rooms use, pulled in with `!include ../shared/power.yaml`.
+id: power
+title: Power
+icon: power
+color: $c-power
+columns: { tablet: 12, phone: 2 }
+defaults:
+  toggle:
+    color: $c-power
+    confirm: true
+widgets:
+  - type: group
+    title: Systems
+    columns: { tablet: 2, phone: 1 }
+    at: { tablet: [1, 1, 8, 4], phone: [1, 1, 2, 6] }
+    widgets:
+      - { type: toggle, entity: stage-rack, title: Stage rack, icon: rack }
+      - { type: toggle, entity: amp-rack, title: Amplifiers, icon: volume }
+      - { type: toggle, entity: nx-wing, title: Lighting (NX-Wing), icon: light }
+      - { type: toggle, entity: projector, title: Side projector, icon: video }
+      - { type: toggle, entity: lobby-tv, title: Lobby TV, icon: video, confirm: false }
+  - type: group
+    title: Health
+    at: { tablet: [9, 1, 4, 4], phone: [1, 7, 2, 4] }
+    widgets:
+      - { type: status, entity: rack-temperature, title: Rack temperature }
+      - { type: status, entity: onyx, title: Lighting console }
+      - type: status
+        entity: projector
+        title: Projector
+        # A template: wording chosen from live state.
+        text: "{{ state('projector') == 'turning-on' ? 'Warming up…' : state('projector') == 'turning-off' ? 'Cooling down…' : state('projector') | upper }}"

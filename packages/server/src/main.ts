@@ -7,8 +7,10 @@
  *   ENLIGHTEN_SITE_NAME   Site name on first run (default "Example Church")
  *   ENLIGHTEN_ROOM_NAME   Room name on first run (default "Main Auditorium")
  *   ENLIGHTEN_WEB_DIR     Built web app to serve (default ../../apps/web/dist)
- *   ENLIGHTEN_DEMO        "true" (or the --demo flag) adds a simulator device when there
- *                         are no devices
+ *   ENLIGHTEN_DASHBOARDS  Folder of dashboard YAML (default ./data/dashboards, or the example
+ *                         dashboards in examples/dashboards in demo mode)
+ *   ENLIGHTEN_DEMO        "true" (or the --demo flag) adds any missing simulated devices,
+ *                         one per simulator profile
  *   ENLIGHTEN_SETUP_CODE  Code for creating the first admin (default: random, written to the
  *                         log while there are no accounts)
  *   ENLIGHTEN_TRUSTED_ORIGINS  Comma-separated origins, besides the server's own, that may
@@ -23,6 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from './app.ts';
 
 const env = process.env;
+const demo = env.ENLIGHTEN_DEMO === 'true' || process.argv.includes('--demo');
 
 const server = await createServer({
   dbPath: env.ENLIGHTEN_DB ?? 'data/enlighten.db',
@@ -31,7 +34,12 @@ const server = await createServer({
   webDir:
     env.ENLIGHTEN_WEB_DIR ?? fileURLToPath(new URL('../../../apps/web/dist', import.meta.url)),
   logLevel: env.LOG_LEVEL ?? 'info',
-  seedSimulator: env.ENLIGHTEN_DEMO === 'true' || process.argv.includes('--demo'),
+  dashboardsDir:
+    env.ENLIGHTEN_DASHBOARDS ??
+    (demo
+      ? fileURLToPath(new URL('../../../examples/dashboards', import.meta.url))
+      : 'data/dashboards'),
+  seedSimulator: demo,
   ...(env.ENLIGHTEN_TRUST_PROXY
     ? { trustProxy: env.ENLIGHTEN_TRUST_PROXY === 'true' ? true : env.ENLIGHTEN_TRUST_PROXY }
     : {}),

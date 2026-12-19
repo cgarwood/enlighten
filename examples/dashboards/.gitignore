@@ -1,0 +1,5 @@
+# Room photos and logos are site-specific: keep them out of the repository.
+*.jpg
+*.jpeg
+*.png
+*.webp

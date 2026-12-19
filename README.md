@@ -23,16 +23,27 @@ pnpm install
 pnpm dev
 ```
 
-`pnpm dev` starts the server on http://localhost:3000 (restarting on changes) with a simulator
-device, and the web app on http://localhost:5173 (hot reload, proxying `/api` and `/ws` to the
+`pnpm dev` starts the server on http://localhost:3000 (restarting on changes) with simulated
+devices, and the web app on http://localhost:5173 (hot reload, proxying `/api` and `/ws` to the
 server). Open http://localhost:5173.
 
 The first time, Enlighten asks you to create an admin account with a **setup code**. Find it in
 the server's output: `No accounts yet. … setup code XXXX-XXXX-XXXX`. The account is kept in
 `packages/server/data/`, so this happens once.
 
-The simulator has six mixer channels with meters, a four-source switcher, a projector and a
-countdown. It answers commands after a short delay, so you can see the panel's pending state.
+The simulated devices answer commands after a short delay, so you can see the panel's pending
+state. "Simulator" has six mixer channels with meters, a four-source switcher, a projector and a
+countdown. The others each stand in for a real device with the same entities as its driver, so
+dashboards built against them work on the real hardware:
+
+- "dLive (sim)", "ONYX (sim)", "ATEM (sim)", "Videohub (sim)"
+- "ProPresenter Screens (sim)" and "ProPresenter LED (sim)"
+- "Wireless (sim)": wireless mic receivers (battery, RF, pack mute)
+- "Music (sim)": the Music and Spotify players
+- "Power (sim)": Home Assistant switches, lights, a temperature sensor and a projector
+
+A device's profile, in its settings, picks what it simulates. The profiles are in
+[drivers/simulator/src/profiles](drivers/simulator/src/profiles).
 
 ```sh
 pnpm check       # everything below, as run before each commit
@@ -75,7 +86,7 @@ what each role can do.
 | `ENLIGHTEN_SITE_NAME`       | `Example Church`      | Site name, used when the database is created.                                                                                              |
 | `ENLIGHTEN_ROOM_NAME`       | `Main Auditorium`           | Room name, used when the database is created.                                                                                              |
 | `ENLIGHTEN_WEB_DIR`         | `apps/web/dist`             | Built web app to serve.                                                                                                                    |
-| `ENLIGHTEN_DEMO`            | off (`--demo` also sets it) | `true` adds a simulator device when there are no devices.                                                                                  |
+| `ENLIGHTEN_DEMO`            | off (`--demo` also sets it) | `true` adds any missing simulated devices (one per simulator profile).                                                                     |
 | `ENLIGHTEN_SETUP_CODE`      | random, in the log          | Code for creating the first admin.                                                                                                         |
 | `ENLIGHTEN_TRUSTED_ORIGINS` | none                        | Comma-separated extra origins allowed to send changes, e.g. the proxy's `https://…` address if it differs from the `Host` the server sees. |
 | `ENLIGHTEN_TRUST_PROXY`     | off                         | `true`, or the proxy's address, to trust `X-Forwarded-*` headers.                                                                          |
@@ -108,7 +119,7 @@ otherwise; see the comments in [docker-compose.yml](docker-compose.yml).
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `packages/core`         | Shared types: entities, capabilities, commands, the WS protocol                                                  |
 | `packages/server`       | Fastify server: state store, command routing, driver processes                                                   |
-| `drivers/simulator`     | Fake mixer, switcher, projector and countdown for development                                                    |
+| `drivers/simulator`     | Fake devices for development, mirroring the real drivers' entities                                               |
 | `drivers/videohub`      | Blackmagic Videohub routers (TCP 9990)                                                                           |
 | `drivers/atem`          | Blackmagic ATEM switchers (via `atem-connection`)                                                                |
 | `drivers/propresenter`  | ProPresenter 7 over its network API ([setup and entities](drivers/propresenter/README.md))                       |

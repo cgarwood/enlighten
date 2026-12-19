@@ -225,6 +225,26 @@ Phase 1 ships everything the main auditorium needs for a Sunday service; phases 
 
 Each phase starts once the gate before it is met: phase 2 waits for a full service run from panels alone, phase 3 for a second room running on its own instance.
 
+**Later milestones (not yet assigned to a phase)**
+
+*Guest media upload by QR code or URL.* An admin or technician opens an upload session for an event; a panel or screen shows a QR code and short URL, and anyone on the building network can send photos or videos to be shown on screens.
+
+- **Sessions.** Each session has a short-lived token, an expiry, a size limit and allowed file types. Closing the session kills the link.
+- **Review queue.** Uploads land in a queue, not on screen. A technician approves, rejects or reorders them from a panel; an admin can allow auto-approve for trusted sessions.
+- **Targets.**
+  - *Host agent (Windows or Mac):* the agent planned for the music Mac grows a media role and writes approved files into a folder on the presentation machine. For ProPresenter this is a hot folder, which imports anything dropped into it straight into the media bin. Needs a Windows build of the agent.
+  - *ATEM media pool:* `atem-connection` can upload stills and clips (`uploadStill`, `uploadClip`). The server converts and scales files to the switcher’s video format first (ffmpeg); clips are limited by the pool’s frame memory, so stills are the realistic default.
+- **Processing.** The server checks file type, strips metadata, makes thumbnails for the review queue and transcodes to what the target accepts.
+- **Networking.** The server serves the upload page like any other page. How guests reach it (guest versus production Wi-Fi) is a deployment matter for the building, not something the server handles at first.
+
+*Live video on kiosks.* Some panels benefit from seeing a feed (the program output on a booth tablet, the stage camera at the door), even delayed or at a low frame rate.
+
+- **Sources.** NDI (ProPresenter outputs, NDI cameras), or a capture input on the server for SDI/HDMI from the Videohub.
+- **Pipeline.** The server pulls one stream per source and re-encodes it once (ffmpeg): low resolution, low bitrate H.264, or periodic JPEG frames for very low frame rates. Every panel watching that source shares the one encode.
+- **Delivery.** WebRTC for the lowest delay, or HLS if a few seconds’ delay is acceptable and simpler; JPEG snapshots as the fallback that works everywhere.
+- **Budget.** The admin sets resolution, frame rate and bitrate per source, and a cap on concurrent viewers, so kiosks cannot saturate the AV network. The stream stops when no panel is watching.
+- **Widget.** A video widget binds to a source, with a clear “delayed” label and a stale indicator when frames stop.
+
 ## Risks and open questions
 
 The largest technical unknowns are dLive feedback, Onyx feedback and Dante; each has a fallback that keeps phase 1 on track.
@@ -237,6 +257,9 @@ The largest technical unknowns are dLive feedback, Onyx feedback and Dante; each
 | Dante has no official open control API | Routing feature may be fragile | Keep Dante in phase 3; evaluate community tools before committing |
 | Spotify needs internet | Music fails when the connection drops | Show Spotify as unavailable; keep a local Music playlist as fallback |
 | Pi 5 runs out of memory with many Companion modules | Slow or unstable server | Recommend a mini PC for rooms using the module host |
+| Guest uploads expose the server or put unwanted content on screen | Security hole or an embarrassing moment mid-service | Expiring session tokens; the upload page exposes nothing else; nothing reaches a screen without approval |
+| NDI needs the proprietary NDI SDK | Licence conflict with an Apache 2.0 project; harder packaging | Keep NDI support an optional plug-in the admin installs; offer capture-card input as the open path |
+| Video encoding load on small hosts | Server slows down while a feed is open | One encode per source, low resolution, stop when unwatched; recommend a mini PC (hardware encode) for video |
 
 **Open questions**
 
@@ -247,3 +270,6 @@ The largest technical unknowns are dLive feedback, Onyx feedback and Dante; each
 - [x] Onyx: current release, with each look as a cuelist.
 - [x] Home Assistant: same host or separate; the bridge supports both.
 - [x] Start-up times: configurable per device and per step.
+- [x] Media upload networking: handled by the building's network setup, not the server, at first.
+- [x] Media upload into ProPresenter: hot folders import dropped files into the media bin automatically.
+- [ ] Live video: which ATEM model, and does it have a streaming or USB output that could feed the server directly?

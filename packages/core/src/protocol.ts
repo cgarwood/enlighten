@@ -87,6 +87,8 @@ export type ServerMessage =
   | { type: 'command-result'; id: string; ok: true }
   | { type: 'command-result'; id: string; ok: false; error: CommandError }
   | { type: 'pong'; id: string; serverTime: number }
+  /** Dashboard config changed: refetch the dashboard being shown. */
+  | { type: 'dashboards-changed' }
   | { type: 'error'; code: 'bad_message' | 'unsupported_protocol'; message: string };
 
 export type ServerMessageType = ServerMessage['type'];

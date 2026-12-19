@@ -5,12 +5,17 @@
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./dashboard": "./src/dashboard/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "jexl": "^2.3.0",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/jexl": "^2.3.4"
   }
 }

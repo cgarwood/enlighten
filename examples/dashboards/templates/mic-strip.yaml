@@ -1,0 +1,27 @@
+description: >
+  A wireless mic's channel strip: the dLive input's fader, meter and mute, plus the
+  receiver's battery, RF and pack switch. Aliases for the receiver are `<rx>-battery`,
+  `<rx>-rf` and `<rx>-pack`.
+params:
+  input:
+    required: true
+    description: The input's alias, e.g. vip1
+  rx:
+    required: true
+    description: The receiver's alias prefix, e.g. vip1 for vip1-battery
+  title:
+    required: true
+  subtitle:
+    default: Handheld · wireless
+  icon:
+    default: mic
+widget:
+  type: channel-strip
+  entity: ${input}
+  title: ${title}
+  subtitle: ${subtitle}
+  icon: ${icon}
+  bind:
+    battery: ${rx}-battery
+    rf: ${rx}-rf
+    pack: ${rx}-pack

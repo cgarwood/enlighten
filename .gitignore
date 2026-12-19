@@ -10,3 +10,6 @@ data/
 
 # Local UI mockups, not part of the project
 apps/mockups/
+
+# Local notes/todo list.
+TODO.md

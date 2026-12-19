@@ -216,6 +216,11 @@ export class ClientSession {
     this.#send({ type: 'telemetry', frames });
   }
 
+  /** Send a message that isn't a reply, such as a notice that dashboards changed. */
+  push(message: ServerMessage): void {
+    this.#send(message);
+  }
+
   #send(message: ServerMessage): void {
     if (this.#closed) return;
     try {

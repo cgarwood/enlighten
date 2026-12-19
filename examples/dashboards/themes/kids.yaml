@@ -1,0 +1,37 @@
+# Kids Theater: light "aero" glass over a bright wallpaper. Colours and sizes are tokens;
+# kids.css redraws a few components (glass cards, glossy buttons, floating rail).
+title: Kids Theater (light glass)
+color_scheme: light
+css: kids.css
+# Needs the internet; without it the font falls back to the system's.
+fonts:
+  - https://fonts.googleapis.com/css2?family=Nunito:wght@500;600;700;800&display=swap
+tokens:
+  bg: '#bfe0ec'
+  surface: rgba(255, 255, 255, 0.55)
+  surface-2: rgba(255, 255, 255, 0.62)
+  surface-3: rgba(18, 50, 74, 0.12)
+  line: rgba(255, 255, 255, 0.75)
+  line-2: rgba(255, 255, 255, 0.95)
+  text: '#12324a'
+  muted: '#4b6a80'
+  dim: '#87a2b4'
+  on: '#16a34a'
+  warn: '#d97706'
+  danger: '#e11d48'
+  accent: '#0ea5e9'
+  c-power: '#22c55e'
+  c-audio: '#0ea5e9'
+  c-light: '#f59e0b'
+  c-video: '#8b5cf6'
+  radius: 26px
+  radius-sm: 18px
+  # Bigger touch targets for small hands and quick volunteers.
+  target: 68px
+  rail-width: 104px
+  font: Nunito, 'Segoe UI', system-ui, sans-serif
+  wallpaper-dim: transparent
+  wallpaper-fallback: linear-gradient(#5aa6c2, #d9ecc0 70%, #6fd400)
+defaults:
+  channel-strip:
+    scale: dlive

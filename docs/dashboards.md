@@ -1,0 +1,259 @@
+# Dashboards
+
+Dashboards are written as YAML files in the server's **dashboards folder**
+(`ENLIGHTEN_DASHBOARDS`, default `data/dashboards`; demo mode uses
+[`examples/dashboards`](../examples/dashboards)). The server reloads them when a file is
+saved and open panels update at once. A visual editor will come later and write the same
+files.
+
+The idea: sensible defaults, everything overridable, and most things able to follow the live
+state of any entity.
+
+```
+entities.yaml                 aliases for entities, shared by every dashboard
+themes/<theme>.yaml           tokens, CSS and widget defaults
+themes/<theme>.css            optional restyling; images here resolve next to it
+templates/<template>.yaml     parameterised widgets
+<dashboard>/dashboard.yaml    one dashboard per folder (the folder name is its id)
+anything else                 free to !include
+```
+
+`!include path/to/file.yaml` pulls another file in anywhere (relative to the including
+file, never outside the folder); that is how two dashboards share a page. YAML anchors,
+aliases and `<<` merge keys work too.
+
+**Problems** are listed under _Dashboard config_ in the admin UI and in the server log, each
+with its file, line and path (`pages[0].widgets[3].bind.level`). If a dashboard picks up an
+error, panels keep showing its last good version until it is fixed.
+
+## Entities and references
+
+Config never needs full entity ids. Anywhere an entity is expected, write one of:
+
+| Form         | Example                                          | Meaning                                                  |
+| ------------ | ------------------------------------------------ | -------------------------------------------------------- |
+| alias        | `vip1`                                           | from `entities.yaml`, or the dashboard's own `entities:` |
+| `device/key` | `dlive-sim/ip-1`                                 | the device's label as a slug ("dLive (sim)"), or its id  |
+| full id      | `example-church/main-auditorium/k3x9/ip-1` | as the server names it                                   |
+
+Point aliases at devices once in `entities.yaml` and use only aliases on dashboards: moving a
+room from the simulator to real gear, or swapping a device, then means editing one file.
+
+## Dashboard file
+
+```yaml
+title: Main Auditorium # required
+theme: main # themes/main.yaml; `default` if there is one
+home: audio # first page to open; defaults to the first page
+tokens: { accent: '#38bdf8' } # override theme tokens for this dashboard
+breakpoints: { phone: 700, desktop: 1400 } # widths in CSS px
+shell:
+  nav: rail # rail | bottom | none, or per size: { phone: bottom, tablet: rail }
+  title_bar: true
+  clock: true
+  logo: themes/logo.png # relative to the dashboards folder, or a URL
+access:
+  panels: all # or a list of adopted panel names / ids
+  technicians: all # or a list of usernames; admins always see every dashboard
+entities: { mic1: vip1 } # aliases for this dashboard only
+defaults: { channel-strip: { max: 0.92 } } # see "Defaults"
+pages: [...] # required
+```
+
+On phones a `rail` becomes a bottom bar unless `nav` says otherwise for `phone`.
+
+## Pages
+
+```yaml
+- id: audio # required; used in the URL
+  title: Audio # required
+  icon: audio
+  color: $c-audio # rail accent
+  nav: true # false: hidden from the rail, still reachable by a navigate action
+  columns: 12 # grid columns, or per size { tablet: 12, phone: 4 }
+  rows: 2 # a number divides the height evenly; `auto` (default) scrolls
+  gap: 16
+  tokens: {}
+  defaults: {}
+  visibility: ... # a condition; hides the page from navigation
+  widgets: [...]
+```
+
+## Layout
+
+Every page and every `group` is a grid. A widget's `at` is `[column, row, width, height]`
+(1-based, in cells), or one per screen size:
+
+```yaml
+at: [1, 1, 2, 8] # tablet and desktop
+at: { tablet: [1, 1, 2, 8], phone: [1, 1, 4, 6], desktop: false } # false hides it there
+size: [2, 8] # used when there is no `at`: widgets flow in order
+```
+
+Tablets and desktops borrow each other's values. **Phones never borrow**: unless a page or
+widget gives a `phone:` value, a phone shows widgets in order, 4 columns wide, scrolling.
+
+## Widgets
+
+Keys every widget takes:
+
+| Key                         | Notes                                                                  |
+| --------------------------- | ---------------------------------------------------------------------- |
+| `type`                      | required                                                               |
+| `id`                        | optional, stable; generated from the position if absent                |
+| `entity`                    | the entity its slots use (see each type)                               |
+| `bind`                      | `{ slot: entity }` for slots that use another entity                   |
+| `title`, `subtitle`, `icon` | dynamic; title defaults to the entity's name where it makes sense      |
+| `color`                     | dynamic; the widget's accent (`--c`), e.g. `$c-audio`                  |
+| `background`, `class`       | dynamic; on the widget's card                                          |
+| `style`                     | `{ css-property: dynamic value }` on the widget's card                 |
+| `tokens`                    | token overrides for this widget and its children                       |
+| `visibility`                | condition; hidden widgets leave their cell empty                       |
+| `disabled`                  | condition; greyed and untouchable                                      |
+| `confirm`                   | `true` or the question to ask before acting                            |
+| `tap`                       | an action or list of actions, replacing the widget's own               |
+| `lock`                      | `readonly` / `normal`: behaviour under service lock (not enforced yet) |
+| `at`, `size`                | see Layout                                                             |
+
+Widgets whose entity is offline turn grey with the reason; a command the device refuses
+shows its error on the widget for a few seconds.
+
+| Type            | Slots (capabilities)                                                               | Own keys                                                              |
+| --------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `group`         | —                                                                                  | `widgets`, `columns` (default 1), `rows`, `gap`, `card`, `defaults`   |
+| `label`         | `target` (any)                                                                     | `text`, `size` (sm/md/lg/xl), `align`                                 |
+| `button`        | `target` (trigger, switch, power, mute, source-select)                             | `option`, `active`, `variant` (solid/soft/outline)                    |
+| `toggle`        | `target` (mute, power, switch)                                                     | `on_label`, `off_label`, `on_icon`, `off_icon`                        |
+| `fader`         | `level`, `meter`                                                                   | `orientation`, `min`, `max`, `scale` (dlive/none), `meter`, `readout` |
+| `channel-strip` | `level`, `mute`, `meter`; `battery`, `rf`, `pack` (sensors, only through `bind`)   | as `fader`, plus `low_battery` (default 20)                           |
+| `source-picker` | `select` (source-select)                                                           | `options` (ids or `{id, label, icon, visibility}`), `columns`, `tone` |
+| `status`        | `target` (status, sensor, power, switch, transport)                                | `text`, `severity` (ok/warning/error)                                 |
+| `clock`         | `clock`                                                                            | `format` (auto/mm:ss/h:mm:ss), `controls`                             |
+| `now-playing`   | `track` (now-playing), `transport`, `clock` (playhead), `playlist` (source-select) | `playlists`                                                           |
+
+`button` without `tap` fires a trigger, selects `option` on a source-select, or toggles a
+switch, power or mute; it is lit (`active`) while that is on, muted or selected. `min`/`max`
+on faders are positions 0–1: the admin's floor and ceiling.
+
+## Dynamic values
+
+Most visual keys (`title`, `color`, `icon`, `style` values, …) take one of three forms:
+
+```yaml
+title: VIP 1 # static
+background: # a state map
+  entity: vip1 # an entity, or one of the widget's slot names; default: the widget's entity
+  value: mute.muted # a path into the entity; default: its main value
+  map: { true: $danger, default: $surface } # keys are matched as text
+subtitle: "{{ state('vip1-pack') == 'muted' ? 'Pack switch is OFF' : 'Handheld' }}" # template
+```
+
+A template that is only `{{ … }}` gives the expression's own value; otherwise the results are
+interpolated into the text. Expressions are [Jexl](https://github.com/TomFrost/Jexl), a small
+sandboxed language: they can read values and call what is listed here, nothing else.
+
+| Name                                                                                                             | Value                                                              |
+| ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `entity(ref)`                                                                                                    | the entity: `{ name, online, reason, value, <capability>: state }` |
+| `state(ref)`                                                                                                     | `entity(ref).value`                                                |
+| `self`, `slots.<name>`                                                                                           | the widget's entity, each slot's entity                            |
+| `now()`                                                                                                          | ms since 1970 (doesn't re-evaluate on its own)                     |
+| `min(…)`, `max(…)`                                                                                               |                                                                    |
+| `\| upper`, `lower`, `round(n)`, `fixed(n)`, `percent`, `db`, `default(x)`, `clamp(a, b)`, `length`, `join(sep)` | transforms                                                         |
+
+An entity's **main value** is, by the first capability it has: power state, switch on, mute
+muted, transport state, selected source, status text, sensor / number / text / datetime value,
+level, climate mode.
+
+## Conditions
+
+`visibility`, `disabled` and a button's `active` take a boolean, a template, a state map, or a
+condition:
+
+```yaml
+visibility: { entity: vip1-battery, below: 20 } # one of: state, not, above, below, in
+active:
+  match: all # all (default) | any
+  conditions:
+    - { entity: vip1, value: mute.muted, state: true }
+    - "{{ state('scenes') == 'scene-2' }}"
+```
+
+A missing or unknown entity makes a condition false.
+
+## Actions
+
+```yaml
+tap: { action: call, entity: vip1, call: mute.set, params: { muted: true } } # capability.action
+tap: { action: navigate, page: music }
+tap: { action: none }
+tap: [...several, run in order]
+```
+
+`entity` defaults to the widget's. A widget with `confirm` asks once before running them.
+
+## Themes and tokens
+
+```yaml
+# themes/kids.yaml
+extends: main # optional: build on another theme
+color_scheme: light
+css: kids.css # or a list; loaded after the built-in styles, so its rules win
+fonts: [https://fonts.googleapis.com/…] # optional; needs the internet, falls back offline
+tokens: { surface: 'rgba(255,255,255,.55)', radius: 26px, target: 68px }
+defaults: { channel-strip: { scale: dlive } }
+```
+
+Tokens become CSS custom properties (`--surface`) and can be set by the theme, dashboard,
+page or a single widget (`tokens:`), each level overriding the one before. Anywhere a colour
+or style value is written, `$name` is shorthand for `var(--name)`.
+
+Built-in tokens: `bg`, `surface`, `surface-2`, `surface-3`, `line`, `line-2`, `text`, `muted`,
+`dim`, `on`, `warn`, `danger`, `pending`, `accent`, `c-power`, `c-audio`, `c-light`, `c-video`,
+`c-graphics`, `c-wall`, `radius`, `radius-sm`, `gap`, `target` (minimum touch height),
+`rail-width`, `font`, `wallpaper`, `wallpaper-dim`, `wallpaper-fallback`.
+
+Theme CSS restyles components through their class names: `.dash`, `.rail`, `.nav`,
+`.topbar`, `.card`, `.label`, `.btn` (`.active`, `.solid`), `.fader` (`.v`, `.bar`, `.thumb`),
+`.meter`, `.strip`, `.rf`, `.picker`, `.player`, and per widget `.w-<type>`. The root also
+carries `theme-<id>`, `page-<id>`, `bp-<size>` and `nav-<kind>` classes. Put images in the
+theme's CSS (`.dash { --wallpaper: url('wallpaper.jpg') }`) so they resolve next to it.
+
+## Defaults
+
+Defaults fill keys a widget doesn't set, keyed by widget type or `*` for all:
+
+```yaml
+defaults:
+  '*': { lock: readonly }
+  channel-strip: { scale: dlive, max: 0.92 }
+```
+
+They cascade **theme → dashboard → page → group(s) → widget**; the nearer level wins, and the
+widget's own keys win over all. `style`, `tokens` and `bind` merge key by key; every other key
+is replaced. A default only applies to types that have the key.
+
+## Templates
+
+```yaml
+# templates/mic-strip.yaml
+params:
+  input: { required: true }
+  title: { required: true }
+  icon: { default: mic }
+widget:
+  type: channel-strip
+  entity: ${input}
+  title: ${title}
+  icon: ${icon}
+  bind: { battery: '${input}-battery' }
+```
+
+```yaml
+- use: mic-strip
+  with: { input: vip1, title: VIP 1 }
+  at: [1, 1, 2, 2] # any other key overrides the template's
+```
+
+`${name}` is replaced anywhere in the template; a value that is only `${name}` takes the
+parameter as is (a number, a list). Templates may use other templates.

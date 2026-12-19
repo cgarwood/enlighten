@@ -16,7 +16,18 @@ declare module 'vue-router' {
 const router = createRouter({
   history: createWebHistory(),
   routes: [
-    { path: '/', component: () => import('./pages/PanelPage.vue') },
+    { path: '/', component: () => import('./pages/DashboardsHomePage.vue') },
+    { path: '/classic', component: () => import('./pages/PanelPage.vue') },
+    {
+      path: '/d/:dashboard/:page?',
+      component: () => import('./dashboard/DashboardPage.vue'),
+      meta: { bare: true },
+    },
+    {
+      path: '/admin/dashboards',
+      component: () => import('./pages/AdminDashboardsPage.vue'),
+      meta: { access: 'admin' },
+    },
     {
       path: '/login',
       component: () => import('./pages/LoginPage.vue'),

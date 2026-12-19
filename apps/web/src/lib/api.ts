@@ -10,6 +10,7 @@ import type {
   UserInfo,
   UserRole,
 } from '@enlighten/core';
+import type { Issue, ResolvedDashboard } from '@enlighten/core/dashboard';
 
 export interface DeviceInfo {
   id: string;
@@ -110,4 +111,16 @@ export const api = {
     },
   ) => request<DeviceInfo>('PUT', `/api/devices/${id}`, body),
   deleteDevice: (id: string) => request<void>('DELETE', `/api/devices/${id}`),
+
+  dashboards: () => request<DashboardSummary[]>('GET', '/api/dashboards'),
+  dashboard: (id: string) =>
+    request<ResolvedDashboard>('GET', `/api/dashboards/${encodeURIComponent(id)}`),
+  dashboardIssues: () =>
+    request<{ issues: Issue[]; loadedAt: number }>('GET', '/api/dashboards/issues'),
 };
+
+export interface DashboardSummary {
+  id: string;
+  title: string;
+  icon?: string;
+}
