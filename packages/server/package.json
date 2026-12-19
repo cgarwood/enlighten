@@ -18,6 +18,7 @@
     "@enlighten/driver-atem": "workspace:*",
     "@enlighten/driver-dlive": "workspace:*",
     "@enlighten/driver-homeassistant": "workspace:*",
+    "@enlighten/driver-onyx": "workspace:*",
     "@enlighten/driver-propresenter": "workspace:*",
     "@enlighten/driver-simulator": "workspace:*",
     "@enlighten/driver-videohub": "workspace:*",

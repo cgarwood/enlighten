@@ -110,6 +110,12 @@ importers:
         specifier: ^8.18.2
         version: 8.18.2
 
+  drivers/onyx:
+    dependencies:
+      '@enlighten/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+
   drivers/propresenter:
     dependencies:
       '@enlighten/core':
@@ -148,6 +154,9 @@ importers:
       '@enlighten/driver-homeassistant':
         specifier: workspace:*
         version: link:../../drivers/homeassistant
+      '@enlighten/driver-onyx':
+        specifier: workspace:*
+        version: link:../../drivers/onyx
       '@enlighten/driver-propresenter':
         specifier: workspace:*
         version: link:../../drivers/propresenter
