@@ -8,6 +8,7 @@
  * entities.yaml                entity aliases for every dashboard
  * themes/<theme>.yaml (+ css)  themes
  * templates/<name>.yaml        parameterised widgets
+ * help/**.md                   help topics (see help.ts)
  * <dashboard>/dashboard.yaml   one dashboard per folder; other files are free to !include
  * ```
  *
@@ -29,6 +30,7 @@ import {
 } from '@enlighten/core/dashboard';
 import type { AuthPrincipal } from '../auth/principal.ts';
 import type { Logger } from '../logger.ts';
+import { HELP_DIR, loadHelp } from './help.ts';
 import { loadYaml, SourceRegistry, YamlError } from './yaml.ts';
 
 export interface DashboardServiceOptions {
@@ -141,8 +143,11 @@ export class DashboardService extends EventEmitter<{ changed: [] }> {
     for (const file of ['entities.yaml', 'entities.yml']) {
       if (this.#isFile(file)) sources.entities = load(file);
     }
+    const help = loadHelp(this.root);
+    sources.help = help.topics;
+    issues.push(...help.issues);
     for (const dir of this.#list('.')) {
-      if (['themes', 'templates'].includes(dir) || !this.#isDir(dir)) continue;
+      if (['themes', 'templates', HELP_DIR].includes(dir) || !this.#isDir(dir)) continue;
       const file = ['dashboard.yaml', 'dashboard.yml']
         .map((f) => `${dir}/${f}`)
         .find((f) => this.#isFile(f));
@@ -259,12 +264,16 @@ export class DashboardService extends EventEmitter<{ changed: [] }> {
     if (JSON.stringify([...next.values()]) !== before) this.emit('changed');
   }
 
-  /** Problems in shared files (themes, templates, aliases) can affect every dashboard. */
+  /**
+   * Problems in shared files (themes, templates, aliases) can affect every dashboard. A broken
+   * help topic is only left out, so it doesn't hold dashboards at their last good version.
+   */
   #isShared(issue: Issue): boolean {
     return (
       issue.dashboard === undefined &&
       issue.file !== undefined &&
-      !issue.file.includes('/dashboard.y')
+      !issue.file.includes('/dashboard.y') &&
+      !issue.file.startsWith(`${HELP_DIR}/`)
     );
   }
 

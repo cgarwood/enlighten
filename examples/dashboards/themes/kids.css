@@ -70,6 +70,12 @@
 .topbar .clock {
   font-weight: 800;
 }
+.help-btn {
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-shadow);
+}
 
 /* ---------- Cards and glass ---------- */
 
@@ -320,4 +326,26 @@
   background: none;
   border-color: transparent;
   box-shadow: none;
+}
+
+/* ---------- Help ---------- */
+
+.help {
+  background: rgba(18, 50, 74, 0.3);
+}
+.help-panel {
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border-color: #fff;
+  box-shadow: 0 30px 80px -20px rgba(18, 50, 74, 0.6);
+}
+.help-side {
+  background: rgba(255, 255, 255, 0.45);
+}
+.help-topics button.active {
+  background: #fff;
+}
+.help-body {
+  color: #2c4a5f;
 }

@@ -8,6 +8,11 @@ access:
   panels: all
   technicians: all
 
+# Help topics: this room's own (help/main/) and the ones every room shares (help/shared/).
+# A backstage panel would list its own folder instead of main/*, plus shared/*.
+help:
+  topics: [main/*, shared/*]
+
 # Every channel strip on every page: the admin's fader ceiling (about +5 dB on a dLive).
 defaults:
   channel-strip:
@@ -26,6 +31,7 @@ standby:
     severity: "{{ (state('stage-rack') || state('amp-rack')) ? 'ok' : 'off' }}"
   links:
     - { title: Advanced controls, icon_end: right, tap: { action: navigate, page: power } }
+    - { title: Help, icon: help, tap: { action: help, topic: main/getting-started } }
   # The rail button: turn the room off, then show standby.
   button:
     title: All off

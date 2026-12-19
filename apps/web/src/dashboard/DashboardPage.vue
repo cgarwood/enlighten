@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
  * Shows one dashboard full screen: the navigation rail (or bottom bar on phones), the title
- * bar and the current page's grid, with the standby and lock screens and a preset's progress
- * over them. Loads the theme's stylesheets, applies its tokens, and refetches when the server
+ * bar and the current page's grid, with the standby and lock screens, help and a preset's
+ * progress over them. Loads the theme's stylesheets, applies its tokens, and refetches when the server
  * says the config changed.
  */
 import { computed, onBeforeUnmount, onMounted, provide, ref, watch, watchEffect } from 'vue';
@@ -23,6 +23,7 @@ import { auth } from '../lib/auth.ts';
 import { live, subscribe } from '../lib/live.ts';
 import DashIcon from './DashIcon.vue';
 import GridLayout from './GridLayout.vue';
+import HelpOverlay from './HelpOverlay.vue';
 import LockScreen from './LockScreen.vue';
 import { RUNTIME, runActions, viewOf, type DashboardRuntime } from './runtime.ts';
 import { useScreens } from './screens.ts';
@@ -101,6 +102,7 @@ const runtime: DashboardRuntime = {
   run: (actions, entity) => runActions(runtime, actions, entity),
   standby: () => screens.openStandby(),
   lock: () => screens.lock(),
+  help: (topic) => openHelp(topic),
   startSequence: (request) => void sequencer.start(request),
   confirm: (message) =>
     new Promise((done) => {
@@ -236,11 +238,37 @@ async function press(button: ShellButton, then?: () => void) {
   then?.();
 }
 
+// ---------- Help ----------
+
+/** The open help topic; undefined while help is closed. */
+const helpTopic = ref<string>();
+const help = computed(() => dashboard.value?.help);
+
+/** Open at `topic`, else the page's own topic, else one that names the page, else the first. */
+function openHelp(topic?: string) {
+  const topics = help.value?.topics;
+  if (!topics?.length) return;
+  const pageId = page.value?.id ?? '';
+  helpTopic.value =
+    [topic, page.value?.help].find((id) => id && topics.some((t) => t.id === id)) ??
+    topics.find((t) => t.pages.includes(pageId))?.id ??
+    topics[0]!.id;
+}
+// A lock covers help; don't leave it open underneath.
+watch(
+  () => screens.locked.value,
+  (locked) => locked && (helpTopic.value = undefined),
+);
+
 const sequence = computed(() => sequencer.current.value);
 const standbyShown = computed(() => !!dashboard.value?.standby && screens.standbyOpen.value);
 /** Something covers the page: its controls must not take focus or taps. */
 const covered = computed(
-  () => standbyShown.value || screens.locked.value || sequencer.visible.value,
+  () =>
+    standbyShown.value ||
+    screens.locked.value ||
+    sequencer.visible.value ||
+    helpTopic.value !== undefined,
 );
 const sequenceChip = computed(() => {
   const s = sequence.value;
@@ -340,6 +368,15 @@ watch(
         <button v-if="sequenceChip" type="button" class="conn progress" @click="sequencer.show()">
           <span class="spin" />{{ sequenceChip }}
         </button>
+        <button
+          v-if="help?.button"
+          type="button"
+          class="help-btn"
+          :aria-label="help.title"
+          @click="openHelp()"
+        >
+          <DashIcon name="help" />
+        </button>
         <span v-if="dashboard.shell.clock" class="clock">{{ time }}</span>
       </header>
       <main
@@ -388,7 +425,7 @@ watch(
 
     <StandbyScreen
       v-if="dashboard.standby && standbyShown"
-      :inert="screens.locked.value || sequencer.visible.value"
+      :inert="screens.locked.value || sequencer.visible.value || helpTopic !== undefined"
       :standby="dashboard.standby"
       :logo="logoUrl"
       :name="brandName"
@@ -404,6 +441,13 @@ watch(
       :sequence="sequence"
       @cancel="sequencer.cancel()"
       @open="sequencer.open()"
+    />
+    <HelpOverlay
+      v-if="help && helpTopic !== undefined"
+      :help="help"
+      :topic="helpTopic"
+      @select="(id) => (helpTopic = id)"
+      @close="helpTopic = undefined"
     />
     <LockScreen
       v-if="dashboard.lock && screens.locked.value"

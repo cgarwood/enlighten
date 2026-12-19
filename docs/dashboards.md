@@ -14,6 +14,8 @@ entities.yaml                 aliases for entities, shared by every dashboard
 themes/<theme>.yaml           tokens, CSS and widget defaults
 themes/<theme>.css            optional restyling; images here resolve next to it
 templates/<template>.yaml     parameterised widgets
+help/<topic>.md               help topics, Markdown (see "Help")
+help/_<section>.md            sections that topics !include
 <dashboard>/dashboard.yaml    one dashboard per folder (the folder name is its id)
 anything else                 free to !include
 ```
@@ -59,6 +61,7 @@ entities: { mic1: vip1 } # aliases for this dashboard only
 defaults: { channel-strip: { max: 0.92 } } # see "Defaults"
 standby: { ... } # see "Standby screen"
 lock: { ... } # see "Lock screen"
+help: { topics: [main/*, shared/*] } # see "Help"
 pages: [...] # required
 ```
 
@@ -78,6 +81,7 @@ On phones a `rail` becomes a bottom bar unless `nav` says otherwise for `phone`.
   tokens: {}
   defaults: {}
   visibility: ... # a condition; hides the page from navigation
+  help: main/audio # the help topic Help opens at on this page
   widgets: [...]
 ```
 
@@ -200,6 +204,7 @@ tap: { action: call, entity: vip1, call: mute.set, params: { muted: true } } # c
 tap: { action: navigate, page: music }
 tap: { action: standby } # show the standby screen
 tap: { action: lock } # lock the panel (needs a lock PIN)
+tap: { action: help, topic: main/power } # open help; without `topic`, at the page's topic
 tap: { action: none }
 tap: [...several, run in order]
 ```
@@ -375,8 +380,81 @@ Its top shows the same logo, site and room as the standby screen (standby's `log
 The lock screen keeps hands off the controls; it is not a security boundary. A locked panel's
 commands are not refused by the server.
 
+## Help
+
+Help topics are Markdown files in `help/`, written by whoever sets up the room. Panels show
+them in a sheet opened from the **?** in the title bar or a `help` action: topics down the side,
+the open one beside them.
+
+```
+help/
+  _sections/production-team.md   a section: only used through !include
+  shared/status.md               topic shared/status
+  front/getting-started.md       topic front/getting-started
+  front/audio.md
+  backstage/getting-started.md
+  backstage/monitors.md
+```
+
+A topic's id is its path under `help/` without `.md`. Files and folders whose names start with
+`_` are **sections**, not topics: pieces several topics share, such as a phone number or how to
+change mic batteries.
+
+```markdown
+---
+title: Microphones and sound # default: the first # heading, else the file name
+category: Using the room # topics with the same category are listed together under it
+order: 20 # sorts topics a pattern matched; lower first, no order last
+pages: [audio] # Help opens here on these pages (page ids)
+---
+
+# Microphones and sound
+
+Batteries are in the green drawer at the back of the booth.
+
+!include ../_sections/silent-mic.md
+```
+
+The front matter (between the `---` lines) is optional. A line that is only
+`!include path.md` is replaced by that file: relative to the file it is in, inside `help/`,
+with its own front matter dropped. Sections can include other sections. Include lines inside
+code blocks are left alone.
+
+Each dashboard picks its topics:
+
+```yaml
+help:
+  topics: [front/*, shared/*] # ids or patterns; default: every topic
+  title: Help # the sheet's heading
+  button: true # the ? in the title bar
+# help: false   no help on this dashboard
+```
+
+`*` matches within one folder and `**` across folders. The side list follows `topics` in order,
+a pattern's matches sorted by `order` then title; topics of one category are then brought
+together where the category first appears. So two panels in one room, say the main doors and
+backstage, list their own folder plus `shared/*`, and the text they have in common lives once in
+a section or a shared topic.
+
+Help opens at the topic the page names (`help:` on the page), else the first topic whose
+`pages` lists the page, else the first topic.
+
+Markdown is [CommonMark](https://commonmark.org) with tables and strikethrough. Raw HTML is
+shown as text. A link to another topic's file (`[Power](power.md)`) switches topics; other links
+open in a new tab. Images and other files next to the Markdown (`![Wall plate](plate.jpg)`) are
+served from the dashboards folder, so they need to be a type panels may load (images, CSS,
+fonts).
+
+A topic with a problem (unknown front matter key, missing include) is listed under _Dashboard
+config_ and left out of help; unlike other problems, it doesn't hold dashboards at their last
+good version.
+
+## Theme classes for screens
+
 Theme CSS can restyle all three screens: `.screen`, `.wall`, `.glass`, `.standby` (`.brand`,
 `.logo`, `.name`, `.room`, `.time`, `.date`, `.status`, `.state`, `.link`, `.side`), `.boot`
 (`.step` with `.doing`/`.done`/`.failed`, `.btn.open`), `.lockscreen` (`.lockmark`, `.live`, `.emergency`, `.pin`, `.dots`, `.key`),
-`.light-w` (`.lit`, `.bulb`, `.levels`) and `.preset`. The dashboard root gets `is-standby` and
+`.light-w` (`.lit`, `.bulb`, `.levels`) and `.preset`. Help is `.help-btn` (in the title bar),
+`.help`, `.help-panel`, `.help-side`, `.help-title`, `.help-topics`, `.help-category`,
+`.help-body` and `.help-close`. The dashboard root gets `is-standby` and
 `is-locked` while they show.

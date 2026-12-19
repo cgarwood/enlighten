@@ -8,6 +8,8 @@
  * - `themes/<theme>.yaml` (+ optional CSS): a named theme ({@link ThemeFile})
  * - `templates/<template>.yaml`: a parameterised widget ({@link TemplateFile})
  * - `entities.yaml`: entity aliases shared by every dashboard
+ * - `help/**.md`: help topics, Markdown with front matter ({@link HelpFrontMatter}); files and
+ *   folders whose names start with `_` are sections other topics `!include`
  *
  * `!include path` pulls in another YAML file anywhere, which is how pages are shared.
  */
@@ -105,6 +107,8 @@ export const Action = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('standby') }),
   /** Lock the panel until someone enters the PIN. */
   z.strictObject({ action: z.literal('lock') }),
+  /** Open help, at `topic` or the current page's topic. */
+  z.strictObject({ action: z.literal('help'), topic: z.string().min(1).optional() }),
   z.strictObject({ action: z.literal('none') }),
 ]);
 export type Action = z.infer<typeof Action>;
@@ -242,6 +246,8 @@ export const Page = z.strictObject({
   tokens: Tokens.optional(),
   defaults: Defaults.optional(),
   visibility: DynamicBoolean.optional(),
+  /** The help topic Help opens at on this page; see {@link HelpConfig}. */
+  help: z.string().min(1).optional(),
   widgets: z.array(z.record(z.string(), z.unknown())),
 });
 export type PageConfig = Omit<z.infer<typeof Page>, 'widgets'> & { widgets: WidgetConfig[] };
@@ -347,6 +353,48 @@ export const Lock = z.strictObject({
 });
 export type LockConfig = z.infer<typeof Lock>;
 
+/**
+ * Which help topics a dashboard offers. `topics` lists topic ids (`help/main/power.md` is
+ * `main/power`) or patterns: `*` matches within one folder, `**` across folders. The sidebar
+ * follows the list's order; a pattern's matches are sorted by their `order`, then title.
+ * Default: every topic. `false`: no help.
+ */
+export const HelpConfig = z.union([
+  z.literal(false),
+  z.strictObject({
+    topics: z.array(z.string().min(1)).optional(),
+    /** The sidebar heading (default "Help"). */
+    title: z.string().min(1).optional(),
+    /** The ? button in the title bar (default true). */
+    button: z.boolean().optional(),
+  }),
+]);
+export type HelpConfig = z.infer<typeof HelpConfig>;
+
+/**
+ * The front matter of a help topic (`help/<topic>.md`), between `---` lines at the top:
+ *
+ * ```markdown
+ * ---
+ * title: Microphones and sound
+ * category: Using the room
+ * order: 20
+ * pages: [audio]
+ * ---
+ * ```
+ */
+export const HelpFrontMatter = z.strictObject({
+  /** Shown in the topic list. Default: the topic's first `#` heading, else its file name. */
+  title: z.string().min(1).optional(),
+  /** Topics with the same category are listed together under it. */
+  category: z.string().min(1).optional(),
+  /** Sorts topics a pattern matched; lower first, topics without an order last. */
+  order: z.number().optional(),
+  /** Page ids where Help opens at this topic, unless the page names its own. */
+  pages: z.array(Id).optional(),
+});
+export type HelpFrontMatter = z.infer<typeof HelpFrontMatter>;
+
 export const Access = z.strictObject({
   /** Adopted panels (by name or id) that show this dashboard, or `all`. */
   panels: z.union([z.literal('all'), z.array(z.string())]).optional(),
@@ -370,6 +418,7 @@ export const DashboardFile = z.strictObject({
   home: Id.optional(),
   standby: Standby.optional(),
   lock: Lock.optional(),
+  help: HelpConfig.optional(),
   pages: z.array(z.unknown()).min(1),
 });
 export type DashboardFile = z.infer<typeof DashboardFile>;

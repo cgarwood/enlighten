@@ -29,7 +29,7 @@ import { failureFor, live, pendingFor, sendCommand, type SendOptions } from '../
 
 /** Run dashboard actions; shared by widgets, the shell and presets. */
 export function runActions(
-  runtime: Pick<DashboardRuntime, 'resolve' | 'navigate' | 'report' | 'standby' | 'lock'>,
+  runtime: Pick<DashboardRuntime, 'resolve' | 'navigate' | 'report' | 'standby' | 'lock' | 'help'>,
   actions: Action | Action[],
   entity?: string,
 ): SentCommand[] {
@@ -44,6 +44,9 @@ export function runActions(
         break;
       case 'lock':
         runtime.lock();
+        break;
+      case 'help':
+        runtime.help(action.topic);
         break;
       case 'call': {
         const ref = action.entity ?? entity;
@@ -87,6 +90,8 @@ export interface DashboardRuntime {
   standby(): void;
   /** Lock the panel. */
   lock(): void;
+  /** Open help at `topic`, or at the current page's topic. */
+  help(topic?: string): void;
   /** Start a preset's steps, showing their progress. */
   startSequence(sequence: SequenceRequest): void;
 }

@@ -13,6 +13,9 @@ entities:
   mic2: vip2
   computer: video-audio
 
+help:
+  topics: [kids/*, shared/*]
+
 defaults:
   channel-strip:
     # Kids volunteers can't push anything past unity.
@@ -31,6 +34,7 @@ standby:
     severity: "{{ (state('stage-rack') || state('amp-rack')) ? 'ok' : 'off' }}"
   links:
     - { title: More controls, icon_end: right, tap: { action: navigate, page: power } }
+    - { title: Help, icon: help, tap: { action: help, topic: kids/getting-started } }
   button:
     title: All off
     icon: power

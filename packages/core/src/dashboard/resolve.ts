@@ -16,6 +16,7 @@ import {
   TemplateFile,
   ThemeFile,
   type Action,
+  type HelpConfig,
   type Breakpoint,
   type Defaults,
   type LockConfig,
@@ -41,6 +42,22 @@ export interface DashboardSources {
   themes: Record<string, Loaded>;
   templates: Record<string, Loaded>;
   entities?: Loaded | undefined;
+  /** Help topics by id, already rendered (the server reads the Markdown). */
+  help?: Record<string, HelpTopic> | undefined;
+}
+
+/** A help topic as the server read it from `help/<id>.md`. */
+export interface HelpTopic {
+  /** The path under `help/` without `.md`, e.g. `main/power`. */
+  id: string;
+  title: string;
+  category?: string | undefined;
+  order?: number | undefined;
+  /** Page ids where Help opens at this topic. */
+  pages: string[];
+  /** The topic rendered to HTML. Links to other topics carry `data-topic="<id>"`. */
+  html: string;
+  file: string;
 }
 
 export interface SourceLocation {
@@ -99,6 +116,15 @@ export type ResolvedLock = Omit<LockConfig, 'pin'> & {
   pin_length: number | null;
 };
 
+export type ResolvedHelpTopic = Omit<HelpTopic, 'file' | 'order'>;
+
+export interface ResolvedHelp {
+  title: string;
+  button: boolean;
+  /** In sidebar order; topics of one category are next to each other. */
+  topics: ResolvedHelpTopic[];
+}
+
 export interface ResolvedDashboard {
   id: string;
   title: string;
@@ -110,6 +136,7 @@ export interface ResolvedDashboard {
   home: string;
   standby?: StandbyConfig | undefined;
   lock?: ResolvedLock | undefined;
+  help?: ResolvedHelp | undefined;
   access: { panels: 'all' | string[]; technicians: 'all' | string[] };
   pages: ResolvedPage[];
   refs: RefTable;
@@ -170,6 +197,8 @@ class Resolver {
   readonly #themes = new Map<string, { file: string; theme: z.infer<typeof ThemeFile> }>();
   #aliases: Record<string, string> = {};
   #dashboard: string | undefined;
+  /** The help topics of the dashboard being resolved, to check references to them. */
+  #helpIds = new Set<string>();
 
   readonly sources: DashboardSources;
   readonly context: ResolveContext;
@@ -302,6 +331,8 @@ class Resolver {
       aliases: { ...this.#aliases, ...config.entities },
       devices: this.context.devices,
     };
+    const help = this.help(config.help, loaded);
+    this.#helpIds = new Set(help?.topics.map((t) => t.id));
     const entities = new Set<EntityId>();
     const checkRef: CheckRef = (ref, node, key, path) => {
       const result = resolveRef(ref, refs);
@@ -327,6 +358,9 @@ class Resolver {
         return;
       }
       pageIds.add(page.data.id);
+      if (page.data.help !== undefined) {
+        this.checkHelpTopic(page.data.help, raw as object, 'help', [...path, 'help']);
+      }
       const layers = [theme.defaults, config.defaults ?? {}, page.data.defaults ?? {}];
       const { widgets: _w, ...pageOwn } = page.data;
       this.checkValues(pageOwn, path, checkRef);
@@ -402,6 +436,7 @@ class Resolver {
       home,
       standby,
       lock,
+      help,
       access: {
         panels: config.access?.panels ?? 'all',
         technicians: config.access?.technicians ?? 'all',
@@ -410,6 +445,38 @@ class Resolver {
       refs,
       entities: [...entities].sort(),
     };
+  }
+
+  /** The help topics a dashboard offers, in sidebar order. */
+  help(config: HelpConfig | undefined, loaded: Loaded): ResolvedHelp | undefined {
+    if (config === false) return undefined;
+    const catalog = Object.values(this.sources.help ?? {});
+    const patterns = config?.topics ?? ['**'];
+    const { topics, unmatched } = selectHelpTopics(patterns, catalog);
+    const list = (loaded.value as { help?: { topics?: unknown } }).help?.topics;
+    // Only patterns someone wrote: an empty help folder isn't a problem.
+    for (const index of config?.topics ? unmatched : []) {
+      this.issue(
+        'warning',
+        `help: no topic matches "${patterns[index]}" (looked in help/)`,
+        isPlainObject(list) || Array.isArray(list)
+          ? { node: list, key: index, path: ['help', 'topics', index] }
+          : undefined,
+        loaded.file,
+      );
+    }
+    if (topics.length === 0) return undefined;
+    return {
+      title: config?.title ?? 'Help',
+      button: config?.button ?? true,
+      topics: groupByCategory(topics).map(({ file: _f, order: _o, ...topic }) => topic),
+    };
+  }
+
+  checkHelpTopic(topic: string, node: object, key: string, path: (string | number)[]) {
+    if (!this.#helpIds.has(topic)) {
+      this.issue('warning', `No help topic "${topic}" on this dashboard`, { node, key, path });
+    }
   }
 
   /** Expand, default and check a list of widgets. Invalid widgets are left out. */
@@ -579,6 +646,9 @@ class Resolver {
       return;
     }
     if (!isPlainObject(node)) return;
+    if (node.action === 'help' && typeof node.topic === 'string') {
+      this.checkHelpTopic(node.topic, node, 'topic', [...path, 'topic']);
+    }
     let ownSlots = slots;
     if (typeof node.type === 'string' && isWidgetType(node.type)) {
       const spec: WidgetSpec = WIDGETS[node.type];
@@ -604,6 +674,63 @@ class Resolver {
       }
     }
   }
+}
+
+// ---------- Help ----------
+
+/** `*` matches within one folder, `**` across folders; anything else must match exactly. */
+function helpPattern(pattern: string): RegExp {
+  const source = pattern
+    .split(/(\*\*|\*)/)
+    .map((part) =>
+      part === '**' ? '.*' : part === '*' ? '[^/]*' : part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'),
+    )
+    .join('');
+  return new RegExp(`^${source}$`);
+}
+
+const byOrderThenTitle = (a: HelpTopic, b: HelpTopic) =>
+  a.order !== undefined && b.order !== undefined
+    ? a.order - b.order || a.title.localeCompare(b.title)
+    : a.order !== undefined
+      ? -1
+      : b.order !== undefined
+        ? 1
+        : a.title.localeCompare(b.title);
+
+/**
+ * Pick topics by id or pattern, in the patterns' order, each topic once. `unmatched` holds the
+ * indexes of patterns that matched nothing.
+ */
+export function selectHelpTopics(
+  patterns: string[],
+  catalog: HelpTopic[],
+): { topics: HelpTopic[]; unmatched: number[] } {
+  const topics: HelpTopic[] = [];
+  const unmatched: number[] = [];
+  const taken = new Set<string>();
+  patterns.forEach((pattern, index) => {
+    const regex = helpPattern(pattern);
+    const matches = catalog.filter((t) => regex.test(t.id)).sort(byOrderThenTitle);
+    if (matches.length === 0) unmatched.push(index);
+    for (const topic of matches) {
+      if (taken.has(topic.id)) continue;
+      taken.add(topic.id);
+      topics.push(topic);
+    }
+  });
+  return { topics, unmatched };
+}
+
+/** Keep the order, but bring each category's topics together where the category first appears. */
+function groupByCategory(topics: HelpTopic[]): HelpTopic[] {
+  const groups = new Map<string | undefined, HelpTopic[]>();
+  for (const topic of topics) {
+    const group = groups.get(topic.category);
+    if (group) group.push(topic);
+    else groups.set(topic.category, [topic]);
+  }
+  return [...groups.values()].flat();
 }
 
 /** The dashboard as panels may see it: without the lock PIN. */

@@ -154,6 +154,115 @@ describe('DashboardService', () => {
   });
 });
 
+describe('help topics', () => {
+  const dashboard = (help: string, pages = '[{ id: power, title: Power, widgets: [] }]') =>
+    `title: Main\n${help}\npages: ${pages}\n`;
+
+  it('loads Markdown topics with front matter and shared sections', () => {
+    write('help/_sections/contact.md', '---\ntitle: ignored\n---\nCall **the booth**.\n');
+    write(
+      'help/front/power.md',
+      [
+        '---',
+        'category: Using the room',
+        'order: 2',
+        'pages: [power]',
+        '---',
+        '# Power',
+        '',
+        'Projectors take a minute.',
+        '',
+        '!include ../_sections/contact.md',
+        '',
+        '```',
+        '!include not-an-include.md',
+        '```',
+        'See [status](../status.md), [the site](https://example.com) and ![rack](rack.png).',
+        '<script>alert(1)</script>',
+      ].join('\n'),
+    );
+    write('help/front/start.md', '---\ntitle: Getting started\norder: 1\n---\nHello');
+    write('help/status.md', '# System status\n\nGreen is good.');
+    write('main/dashboard.yaml', dashboard('help: { topics: [front/*, status] }'));
+    const dashboards = service();
+    dashboards.reload();
+    expect(dashboards.issues().issues).toEqual([]);
+    const help = dashboards.get('main', admin)!.help!;
+    expect(help.title).toBe('Help');
+    // Topics without a category stay together, where the first of them was listed.
+    expect(help.topics.map((t) => [t.id, t.title, t.category])).toEqual([
+      ['front/start', 'Getting started', undefined],
+      ['status', 'System status', undefined],
+      ['front/power', 'Power', 'Using the room'],
+    ]);
+    const power = help.topics[2]!;
+    expect(power.pages).toEqual(['power']);
+    expect(power.html).toContain('<h1>Power</h1>');
+    expect(power.html).toContain('<p>Call <strong>the booth</strong>.</p>');
+    expect(power.html).not.toContain('ignored');
+    expect(power.html).toContain('!include not-an-include.md');
+    expect(power.html).toContain('<a href="#" data-topic="status">status</a>');
+    expect(power.html).toContain('target="_blank" rel="noopener noreferrer"');
+    expect(power.html).toContain('src="/api/dashboard-files/help/front/rack.png"');
+    expect(power.html).not.toContain('<script>');
+  });
+
+  it('gives each dashboard its own topics, and every topic by default', () => {
+    write('help/front/start.md', '# Front of house');
+    write('help/backstage/start.md', '# Backstage');
+    write('help/status.md', '# Status');
+    write('front/dashboard.yaml', dashboard('help: { topics: [front/*, status] }'));
+    write('backstage/dashboard.yaml', dashboard('help: { topics: [backstage/start, status] }'));
+    write('everything/dashboard.yaml', dashboard(''));
+    write('none/dashboard.yaml', dashboard('help: false'));
+    const dashboards = service();
+    dashboards.reload();
+    const ids = (id: string) => dashboards.get(id, admin)!.help?.topics.map((t) => t.id);
+    expect(ids('front')).toEqual(['front/start', 'status']);
+    expect(ids('backstage')).toEqual(['backstage/start', 'status']);
+    expect(ids('everything')).toHaveLength(3);
+    expect(ids('none')).toBeUndefined();
+  });
+
+  it('reports broken topics without holding dashboards back', () => {
+    write('help/status.md', '# Status');
+    write(
+      'main/dashboard.yaml',
+      dashboard(
+        'help: { topics: [status, nope/*] }',
+        '[{ id: power, title: Power, help: missing, widgets: [{ type: button, title: Help, tap: { action: help, topic: gone } }] }]',
+      ),
+    );
+    const dashboards = service();
+    dashboards.reload();
+    expect(dashboards.issues().issues.map((i) => [i.severity, i.message])).toEqual([
+      ['warning', 'help: no topic matches "nope/*" (looked in help/)'],
+      ['warning', 'No help topic "missing" on this dashboard'],
+      ['warning', 'No help topic "gone" on this dashboard'],
+    ]);
+
+    write('help/power.md', '---\ncolour: red\n---\n# Power\n\n!include _missing.md\n');
+    write('help/loop.md', '!include loop.md\n');
+    dashboards.reload();
+    const issues = dashboards.issues().issues.filter((i) => i.file?.startsWith('help/'));
+    expect(issues).toEqual([
+      expect.objectContaining({
+        file: 'help/loop.md',
+        line: 1,
+        message: expect.stringMatching(/loop/),
+      }),
+      expect.objectContaining({
+        file: 'help/power.md',
+        line: 2,
+        message: 'Front matter: Unknown key "colour"',
+      }),
+    ]);
+    // The dashboard itself is current, not held at its last good version.
+    expect(dashboards.issues().issues.some((i) => /last version/.test(i.message))).toBe(false);
+    expect(dashboards.get('main', admin)!.help!.topics.map((t) => t.id)).toEqual(['status']);
+  });
+});
+
 describe('example dashboards', () => {
   it('load against the demo devices without problems', () => {
     const labels = [
@@ -179,6 +288,23 @@ describe('example dashboards', () => {
     const kids = dashboards.get('kids-theater', admin)!;
     expect(kids.theme.colorScheme).toBe('light');
     expect(kids.pages.map((p) => p.id)).toEqual(['sound', 'lights', 'power']);
+    expect(kids.help?.topics.map((t) => t.id)).toEqual([
+      'kids/getting-started',
+      'kids/sound',
+      'kids/lights',
+      'kids/power',
+      'shared/status',
+    ]);
+    const main = dashboards.get('main-auditorium', admin)!;
+    expect(main.help?.topics.map((t) => t.category)).toEqual([
+      undefined,
+      'Using the room',
+      'Using the room',
+      'Using the room',
+      'Using the room',
+      'Using the room',
+      'Troubleshooting',
+    ]);
   });
   it('never serves the lock PIN, and checks it', () => {
     write(

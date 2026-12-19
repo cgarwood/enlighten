@@ -11,6 +11,7 @@ import {
   publicDashboard,
   resolveDashboards,
   resolveRef,
+  selectHelpTopics,
   tokenValue,
   type DashboardSources,
   type EntityView,
@@ -383,5 +384,30 @@ describe('resolving dashboards', () => {
     );
     expect(dashboards).toEqual([]);
     expect(issues[0]).toMatchObject({ path: 'pages[0].id', file: 'main/dashboard.yaml' });
+  });
+});
+
+describe('selectHelpTopics', () => {
+  const topic = (id: string, order?: number) => ({
+    id,
+    title: id,
+    order,
+    pages: [],
+    html: '',
+    file: `help/${id}.md`,
+  });
+  const catalog = [
+    topic('status'),
+    topic('main/power', 2),
+    topic('main/start', 1),
+    topic('main/deep/x'),
+  ];
+
+  it('matches ids and patterns in order, each topic once', () => {
+    const ids = (patterns: string[]) => selectHelpTopics(patterns, catalog).topics.map((t) => t.id);
+    expect(ids(['main/*'])).toEqual(['main/start', 'main/power']);
+    expect(ids(['main/**'])).toEqual(['main/start', 'main/power', 'main/deep/x']);
+    expect(ids(['status', '**'])).toEqual(['status', 'main/start', 'main/power', 'main/deep/x']);
+    expect(selectHelpTopics(['main', 'status', 'kids/*'], catalog).unmatched).toEqual([0, 2]);
   });
 });
