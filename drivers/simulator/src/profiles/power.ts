@@ -3,6 +3,7 @@
  * keys and capabilities as drivers/homeassistant maps each domain (see its entities.ts).
  *
  * - `switch.nx_wing`, `switch.stage_rack`, `switch.amp_rack`, `switch.lobby_tv`: switch
+ * - `input_boolean.panel_lock`: switch; dashboards lock while it is on
  * - `light.house`: power, level and colour temperature; `light.balcony`: power and level
  * - `sensor.rack_temperature`: sensor in °C, drifting
  * - `media_player.side_projector`: power and source-select (a projector with on/off and inputs)
@@ -15,6 +16,8 @@ const SWITCHES: [string, string, boolean][] = [
   ['switch.stage_rack', 'Stage rack', true],
   ['switch.amp_rack', 'Amp rack', true],
   ['switch.lobby_tv', 'Lobby TV', false],
+  // An input_boolean the booth flips to lock the stage panels (Home Assistant maps it to a switch).
+  ['input_boolean.panel_lock', 'Panel lock', false],
 ];
 const MIN_KELVIN = 2000;
 const MAX_KELVIN = 6500;

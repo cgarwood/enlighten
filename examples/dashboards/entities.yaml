@@ -61,3 +61,5 @@ amp-rack: power-sim/switch.amp_rack
 lobby-tv: power-sim/switch.lobby_tv
 projector: power-sim/media_player.side_projector
 rack-temperature: power-sim/sensor.rack_temperature
+# The booth turns this on to lock the stage panels during a service.
+panel-lock: power-sim/input_boolean.panel_lock

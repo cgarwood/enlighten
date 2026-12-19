@@ -40,6 +40,8 @@
     radial-gradient(1200px 700px at 70% 120%, #1a1a1a 0%, transparent 60%),
     linear-gradient(160deg, #0a0a0a, #000);
   --wallpaper-dim: rgba(5, 5, 5, 0.82);
+  /* Accent of the widget or nav item at hand; widgets set it from their `color`. */
+  --c: var(--accent);
 
   position: fixed;
   inset: 0;
@@ -105,6 +107,12 @@
 .rail .logo img {
   height: 44px;
 }
+button.logo {
+  border: 0;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+}
 .rail .nav,
 .bottom-nav .nav {
   --c: var(--accent);
@@ -156,6 +164,9 @@
 }
 .rail .nav.small {
   min-height: 64px;
+}
+.rail .nav.tinted {
+  color: var(--c);
 }
 
 /* Phone: the pages go in a bar along the bottom. */
@@ -400,7 +411,6 @@
 }
 
 .btn {
-  --c: var(--accent);
   min-height: var(--target);
   padding: 0 20px;
   border-radius: var(--radius-sm);
@@ -1036,4 +1046,612 @@
   --c: var(--c-audio);
   justify-content: flex-start;
   min-height: 52px;
+}
+
+/* ---------- Preset progress chip (top bar) ---------- */
+
+.topbar .conn.progress {
+  color: var(--text);
+  cursor: pointer;
+}
+.topbar .conn .spin {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid var(--warn);
+  border-top-color: transparent;
+  animation: dash-spin 0.8s linear infinite;
+}
+@keyframes dash-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---------- Full-screen screens: standby, lock, preset progress ---------- */
+
+.screen {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  z-index: 5;
+}
+.screen .layout {
+  position: absolute;
+  inset: 0;
+  display: grid;
+}
+.wall {
+  position: absolute;
+  inset: 0;
+  background:
+    var(--wallpaper) center / cover no-repeat,
+    var(--wallpaper-fallback),
+    var(--bg);
+}
+.wall::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0.1) 100%);
+}
+.wall.blur {
+  filter: blur(18px) brightness(0.6);
+  transform: scale(1.1);
+}
+.glass {
+  background: rgba(22, 22, 23, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  backdrop-filter: blur(22px) saturate(1.2);
+  -webkit-backdrop-filter: blur(22px) saturate(1.2);
+  border-radius: 24px;
+}
+/* Cards on the standby screen are glass over the wallpaper. */
+:where(.standby) .card {
+  background: rgba(22, 22, 23, 0.58);
+  border-color: rgba(255, 255, 255, 0.09);
+  backdrop-filter: blur(22px) saturate(1.2);
+  -webkit-backdrop-filter: blur(22px) saturate(1.2);
+  border-radius: 24px;
+  padding: 22px;
+}
+
+/* ---------- Standby ---------- */
+
+.standby .layout {
+  grid-template-columns: minmax(0, 1fr) var(--side-width, 540px);
+  gap: 40px;
+  padding: 44px 44px 40px 56px;
+}
+.standby .left {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+/* Logo, site and room: the same on the standby and lock screens. */
+.screen .brand {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-width: 0;
+}
+.screen .brand .logo {
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.screen .brand img {
+  height: 64px;
+}
+.screen .brand .name {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+.screen .brand .room {
+  color: var(--muted);
+  font-size: 16px;
+  margin-top: 3px;
+}
+.standby .time {
+  margin-top: auto;
+  font-size: 128px;
+  font-weight: 300;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.standby .date {
+  font-size: 24px;
+  color: var(--muted);
+  margin-top: 10px;
+}
+.standby .status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 22px;
+  margin-top: 48px;
+  color: var(--muted);
+  font-size: 15px;
+}
+.standby .status .state {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.standby .status .link {
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  background: none;
+  font-size: 15px;
+  cursor: pointer;
+}
+.standby .status .link svg.i {
+  width: 18px;
+  height: 18px;
+}
+.standby .side {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+  display: flex;
+  flex-direction: column;
+}
+.standby .side > .grid {
+  gap: var(--standby-gap, 18px);
+}
+
+/* Phones: one column that scrolls, the widgets under the clock. */
+.bp-phone .standby {
+  overflow-y: auto;
+}
+.bp-phone .standby .layout {
+  position: relative;
+  min-height: 100%;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 28px;
+  padding: 24px 18px calc(24px + env(safe-area-inset-bottom));
+}
+.bp-phone .standby .time {
+  margin-top: 32px;
+  font-size: 72px;
+}
+.bp-phone .standby .date {
+  font-size: 18px;
+}
+.bp-phone .standby .status {
+  margin-top: 24px;
+  gap: 12px;
+}
+.bp-phone .standby .side {
+  overflow: visible;
+}
+
+/* ---------- Light ---------- */
+
+/* On the widget's host, so the widget's own `color` (set inline there) wins. */
+.w-light {
+  --c: var(--c-light);
+}
+.light-w {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.light-w .row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.light-w .bulb {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: var(--surface-3);
+  color: var(--muted);
+  transition: 0.2s;
+}
+.light-w.lit .bulb {
+  background: color-mix(in srgb, var(--c) 22%, transparent);
+  color: var(--c);
+  box-shadow: 0 0 36px -6px var(--c);
+}
+.light-w .t {
+  flex: 1;
+  min-width: 0;
+}
+.light-w .t b {
+  display: block;
+  font-size: 20px;
+}
+.light-w .t span {
+  color: var(--muted);
+  font-size: 14px;
+}
+.light-w .levels {
+  display: grid;
+  gap: 8px;
+}
+.light-w .levels .btn {
+  min-height: 54px;
+  padding: 0 8px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.light-w .levels .btn.active {
+  background: color-mix(in srgb, var(--c) 20%, var(--surface-2));
+}
+.switch.is-pending {
+  background: var(--warn);
+}
+
+/* ---------- Preset ---------- */
+
+.preset {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  width: 100%;
+  min-height: var(--target);
+  padding: 16px 18px;
+  border-radius: 18px;
+  border: 1px solid var(--line-2);
+  background: rgba(255, 255, 255, 0.04);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.08s;
+}
+.preset:active {
+  transform: scale(0.98);
+}
+.preset .ic {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: color-mix(in srgb, var(--c) 18%, transparent);
+  color: var(--c);
+}
+.preset .ic svg.i {
+  width: 28px;
+  height: 28px;
+}
+.preset .t {
+  flex: 1;
+  min-width: 0;
+}
+.preset b {
+  display: block;
+  font-size: 19px;
+}
+.preset .t span {
+  display: block;
+  color: var(--muted);
+  font-size: 14px;
+  margin-top: 4px;
+}
+.preset .go {
+  color: var(--muted);
+}
+
+/* ---------- Preset progress ---------- */
+
+.boot {
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  z-index: 6;
+}
+.boot > .glass {
+  width: min(560px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 30px;
+}
+.boot h2 {
+  margin: 0 0 4px;
+  font-size: 26px;
+}
+.boot .sub {
+  color: var(--muted);
+  margin-bottom: 22px;
+}
+.boot .steps {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 24px;
+}
+.boot .step {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 46px;
+  font-size: 17px;
+  color: var(--dim);
+}
+.boot .step .mark {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.boot .step .mark svg.i {
+  width: 16px;
+  height: 16px;
+  stroke-width: 3;
+  opacity: 0;
+}
+.boot .step.doing,
+.boot .step.done,
+.boot .step.failed {
+  color: var(--text);
+}
+.boot .step.doing .mark {
+  border-color: var(--warn);
+  border-top-color: transparent;
+  animation: dash-spin 0.8s linear infinite;
+}
+.boot .step.done .mark {
+  border-color: var(--on);
+  background: var(--on);
+  color: var(--mark-ink, #000);
+}
+.boot .step.failed .mark {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--mark-ink, #000);
+}
+.boot .step.done .mark svg.i,
+.boot .step.failed .mark svg.i {
+  opacity: 1;
+}
+.boot .row {
+  display: flex;
+  gap: 12px;
+}
+.boot .row .btn {
+  flex: 1;
+}
+
+/* ---------- Lock ---------- */
+
+.lockscreen {
+  z-index: 7;
+}
+.lockscreen .layout {
+  grid-template-columns: minmax(0, 1fr) 420px;
+  gap: 48px;
+  padding: 48px 56px;
+}
+.lockscreen.no-pin .layout {
+  grid-template-columns: minmax(0, 1fr);
+}
+.lockscreen .left {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.lockscreen .top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.lockscreen .clock {
+  font-size: 28px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.lockscreen .msg {
+  margin: auto 0;
+  padding: 24px 0;
+}
+.lockscreen .lockmark {
+  width: 96px;
+  height: 96px;
+  border-radius: 28px;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--line-2);
+  margin-bottom: 30px;
+}
+.lockscreen .lockmark svg.i {
+  width: 46px;
+  height: 46px;
+  stroke-width: 1.6;
+}
+.lockscreen h1 {
+  margin: 0;
+  font-size: 50px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+.lockscreen .why {
+  margin: 14px 0 0;
+  font-size: 21px;
+  color: var(--muted);
+  line-height: 1.45;
+  max-width: 560px;
+}
+.lockscreen .why b {
+  color: var(--text);
+  font-weight: 600;
+}
+.lockscreen .live {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 28px;
+  padding: 12px 18px;
+  border-radius: 999px;
+  font-size: 16px;
+}
+.lockscreen .live .rec {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--danger);
+  box-shadow: 0 0 12px var(--danger);
+  animation: dash-pulse 1.6s ease-in-out infinite;
+}
+@keyframes dash-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+.lockscreen .emergency {
+  position: relative;
+  overflow: hidden;
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 22px;
+  border-radius: 18px;
+  border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent);
+  background: color-mix(in srgb, var(--warn) 8%, transparent);
+  color: var(--warn);
+  cursor: pointer;
+  text-align: left;
+  touch-action: none;
+}
+.lockscreen .emergency b {
+  display: block;
+  font-size: 17px;
+  color: var(--text);
+}
+.lockscreen .emergency span {
+  font-size: 13px;
+}
+.lockscreen .emergency .fill {
+  position: absolute;
+  inset: 0;
+  width: 0;
+  background: color-mix(in srgb, var(--warn) 22%, transparent);
+  pointer-events: none;
+}
+.lockscreen .emergency.holding .fill {
+  width: 100%;
+  transition: width var(--hold, 2s) linear;
+}
+.lockscreen .emergency > :not(.fill) {
+  position: relative;
+}
+.lockscreen .pin {
+  align-self: center;
+  padding: 30px;
+}
+.lockscreen .pin h2 {
+  margin: 0;
+  font-size: 20px;
+  text-align: center;
+}
+.lockscreen .pin .hint {
+  color: var(--muted);
+  font-size: 14px;
+  text-align: center;
+  margin-top: 6px;
+}
+.lockscreen .dots {
+  display: flex;
+  justify-content: center;
+  gap: 16px;
+  margin: 24px 0 26px;
+}
+.lockscreen .dots span {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid var(--muted);
+  transition: 0.12s;
+}
+.lockscreen .dots span.f {
+  background: var(--text);
+  border-color: var(--text);
+}
+.lockscreen .dots.bad {
+  animation: dash-shake 0.4s;
+}
+.lockscreen .dots.bad span {
+  border-color: var(--danger);
+  background: var(--danger);
+}
+@keyframes dash-shake {
+  25% {
+    transform: translateX(-10px);
+  }
+  75% {
+    transform: translateX(10px);
+  }
+}
+.lockscreen .keys {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+.lockscreen .key {
+  height: 76px;
+  border-radius: 20px;
+  border: 1px solid var(--line-2);
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 30px;
+  font-weight: 400;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.lockscreen .key:active {
+  background: rgba(255, 255, 255, 0.18);
+}
+.lockscreen .key.plain {
+  background: none;
+  border-color: transparent;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+/* Phones and narrow tablets: the keypad under the message. */
+.bp-phone .lockscreen {
+  overflow-y: auto;
+}
+.bp-phone .lockscreen .layout {
+  position: relative;
+  min-height: 100%;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  padding: 24px 18px;
+}
+.bp-phone .lockscreen h1 {
+  font-size: 34px;
+}
+.bp-phone .lockscreen .why {
+  font-size: 17px;
+}
+.bp-phone .lockscreen .lockmark {
+  width: 72px;
+  height: 72px;
+  margin-bottom: 20px;
+}
+.bp-phone .lockscreen .key {
+  height: 64px;
 }

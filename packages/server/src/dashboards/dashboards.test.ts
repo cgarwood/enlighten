@@ -180,4 +180,25 @@ describe('example dashboards', () => {
     expect(kids.theme.colorScheme).toBe('light');
     expect(kids.pages.map((p) => p.id)).toEqual(['sound', 'lights', 'power']);
   });
+  it('never serves the lock PIN, and checks it', () => {
+    write(
+      'main/dashboard.yaml',
+      [
+        'title: Main',
+        'access: { panels: [stage] }',
+        "lock: { pin: '2468' }",
+        'pages: [{ id: audio, title: Audio, widgets: [] }]',
+      ].join('\n'),
+    );
+    const dashboards = service();
+    dashboards.reload();
+    const served = dashboards.get('main', panel('stage'));
+    expect(served?.lock).toEqual({ pin_length: 4 });
+    expect(JSON.stringify(served)).not.toContain('2468');
+    expect(dashboards.checkPin('main', panel('stage'), '2468')).toBe(true);
+    expect(dashboards.checkPin('main', panel('stage'), '1111')).toBe(false);
+    expect(dashboards.checkPin('main', panel('stage'), '24680')).toBe(false);
+    // Only for those who may see the dashboard.
+    expect(dashboards.checkPin('main', panel('booth'), '2468')).toBeUndefined();
+  });
 });

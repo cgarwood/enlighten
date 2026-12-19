@@ -9,7 +9,14 @@
  */
 import { z } from 'zod';
 import type { CapabilityType } from '../capabilities.ts';
-import { Defaults, DynamicBoolean, DynamicString, perBreakpoint, widgetBase } from './schema.ts';
+import {
+  Defaults,
+  DynamicBoolean,
+  DynamicString,
+  perBreakpoint,
+  Step,
+  widgetBase,
+} from './schema.ts';
 
 export interface SlotSpec {
   /** Capabilities the slot can use, in order of preference. */
@@ -184,6 +191,48 @@ export const WIDGETS = {
     props: {
       /** List the playlists under the controls. */
       playlists: z.boolean().optional(),
+    },
+  },
+  light: {
+    description:
+      'A light: a glowing bulb, its level in words, an on/off switch and buttons for set levels.',
+    slots: {
+      level: slot(['level'], 'Brightness'),
+      power: slot(['power', 'switch'], 'On/off; without it the switch sets the level to 0 or full'),
+    },
+    size: [4, 2],
+    props: {
+      /** A small heading above the light, as on a group. */
+      label: DynamicString.optional(),
+      /** Level buttons in %, or `false` for none. Default: Off, 25%, 50%, 75%, Full. */
+      levels: z
+        .union([
+          z.literal(false),
+          z.array(
+            z.union([
+              z.number().min(0).max(100),
+              z.strictObject({ value: z.number().min(0).max(100), label: z.string() }),
+            ]),
+          ),
+        ])
+        .optional(),
+    },
+  },
+  preset: {
+    description:
+      'A large button that starts the room: runs its steps in order, showing their progress, ' +
+      'then opens a page.',
+    slots: {},
+    size: [4, 1],
+    props: {
+      /** Run in order; each waits for its commands (or `until`) before the next. */
+      steps: z.array(Step).optional(),
+      /** The page to open when the steps are done, or straight away without steps. */
+      page: z.string().optional(),
+      /** Under the title while starting, e.g. "This takes about a minute." */
+      note: z.string().optional(),
+      /** The button that leaves the progress screen for `page` (default "Open dashboard"). */
+      open_label: z.string().optional(),
     },
   },
   clock: {

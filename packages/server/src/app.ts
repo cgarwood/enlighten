@@ -12,6 +12,7 @@ import { WEBSOCKET_PATH } from '@enlighten/core';
 import { AuthStore } from './auth/auth-store.ts';
 import { registerAuth } from './auth/http.ts';
 import { PairingManager } from './auth/pairing.ts';
+import { RateLimiter } from './auth/rate-limit.ts';
 import { actorOf, CLOSE_UNAUTHORIZED, ConnectionRegistry } from './auth/principal.ts';
 import { newCode, type ScryptCost } from './auth/secrets.ts';
 import { CommandRouter } from './commands/router.ts';
@@ -74,6 +75,8 @@ const DeviceCreateBody = z.strictObject({
   config: z.record(z.string(), z.unknown()).optional(),
   secrets: z.record(z.string(), z.unknown()).optional(),
 });
+
+const UnlockBody = z.strictObject({ pin: z.string().regex(/^\d{1,8}$/) });
 
 const DevicePatchBody = z.strictObject({
   label: z.string().max(200).optional(),
@@ -207,6 +210,35 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     async (request, reply) => {
       const dashboard = dashboards?.get(request.params.id, request.principal!);
       return dashboard ?? reply.code(404).send({ error: 'No such dashboard' });
+    },
+  );
+
+  // A panel's lock screen asks the server whether a PIN is right; panels never see the PIN.
+  // Counted per client, so a keypad can't be used to guess it.
+  const unlockLimiter = new RateLimiter({ limit: 10, windowMs: 5 * 60 * 1000 });
+  app.post<{ Params: { id: string } }>(
+    '/api/dashboards/:id/unlock',
+    { config: { access: 'signed-in' } },
+    async (request, reply) => {
+      const body = UnlockBody.safeParse(request.body);
+      if (!body.success) return reply.code(400).send({ error: 'Enter the PIN' });
+      const key = `${request.ip}#${request.params.id}`;
+      const wait = unlockLimiter.blocked(key);
+      if (wait !== undefined) {
+        return reply
+          .code(429)
+          .send({ error: `Too many tries. Wait ${Math.ceil(wait / 60)} min and try again.` });
+      }
+      const ok = dashboards?.checkPin(request.params.id, request.principal!, body.data.pin);
+      if (ok === undefined) return reply.code(404).send({ error: 'This dashboard has no PIN' });
+      if (!ok) {
+        unlockLimiter.hit(key);
+        log.info(`Wrong lock PIN for dashboard ${request.params.id} from ${request.ip}`);
+        return reply.code(403).send({ error: 'Wrong PIN' });
+      }
+      unlockLimiter.reset(key);
+      log.info(`Dashboard ${request.params.id} unlocked by ${actorOf(request.principal!).name}`);
+      return reply.code(204).send();
     },
   );
 

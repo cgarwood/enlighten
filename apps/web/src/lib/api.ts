@@ -27,10 +27,13 @@ export interface DeviceInfo {
 
 export class ApiError extends Error {
   readonly fields: Record<string, string>;
+  /** The HTTP status, when the server answered. */
+  readonly status: number | undefined;
 
-  constructor(message: string, fields: Record<string, string> = {}) {
+  constructor(message: string, fields: Record<string, string> = {}, status?: number) {
     super(message);
     this.fields = fields;
+    this.status = status;
   }
 }
 
@@ -54,7 +57,11 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   if (response.status === 401 && !path.startsWith('/api/auth/')) onUnauthorized?.();
   if (!response.ok) {
     const error = data as { error?: string; fields?: Record<string, string> } | undefined;
-    throw new ApiError(error?.error ?? `Request failed (${response.status})`, error?.fields);
+    throw new ApiError(
+      error?.error ?? `Request failed (${response.status})`,
+      error?.fields,
+      response.status,
+    );
   }
   return data as T;
 }
@@ -115,6 +122,9 @@ export const api = {
   dashboards: () => request<DashboardSummary[]>('GET', '/api/dashboards'),
   dashboard: (id: string) =>
     request<ResolvedDashboard>('GET', `/api/dashboards/${encodeURIComponent(id)}`),
+  /** Resolves if the PIN unlocks the dashboard's lock screen; throws (403) if it doesn't. */
+  unlockDashboard: (id: string, pin: string) =>
+    request<void>('POST', `/api/dashboards/${encodeURIComponent(id)}/unlock`, { pin }),
   dashboardIssues: () =>
     request<{ issues: Issue[]; loadedAt: number }>('GET', '/api/dashboards/issues'),
 };

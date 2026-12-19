@@ -1,0 +1,48 @@
+<script setup lang="ts">
+/** A preset's progress: each step with a spinner, tick or cross, and a way out. */
+import { computed } from 'vue';
+import DashIcon from './DashIcon.vue';
+import type { Sequence } from './sequence.ts';
+
+const props = defineProps<{ sequence: Sequence }>();
+const emit = defineEmits<{ cancel: []; open: [] }>();
+
+const heading = computed(() =>
+  props.sequence.state === 'done'
+    ? `Ready: ${props.sequence.title}`
+    : `Starting: ${props.sequence.title}`,
+);
+const sub = computed(() => {
+  if (props.sequence.state === 'failed')
+    return 'Some steps didn’t finish. The rest of the room is ready.';
+  return props.sequence.note ?? 'You can leave this screen; it keeps going.';
+});
+</script>
+
+<template>
+  <div
+    class="screen boot"
+    role="dialog"
+    aria-modal="true"
+    :style="sequence.color ? { '--c': sequence.color } : undefined"
+  >
+    <div class="glass">
+      <h2>{{ heading }}</h2>
+      <div class="sub">{{ sub }}</div>
+      <div class="steps">
+        <div v-for="(step, i) in sequence.steps" :key="i" class="step" :class="step.status">
+          <span class="mark"><DashIcon :name="step.status === 'failed' ? 'x' : 'check'" /></span
+          >{{ step.title }}
+        </div>
+      </div>
+      <div class="row">
+        <button type="button" class="btn ghost" @click="emit('cancel')">
+          {{ sequence.state === 'running' ? 'Cancel' : 'Close' }}
+        </button>
+        <button type="button" class="btn open" @click="emit('open')">
+          {{ sequence.openLabel }}
+        </button>
+      </div>
+    </div>
+  </div>
+</template>

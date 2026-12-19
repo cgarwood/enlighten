@@ -19,6 +19,8 @@ widgets:
       - { type: toggle, entity: nx-wing, title: Lighting (NX-Wing), icon: light }
       - { type: toggle, entity: projector, title: Side projector, icon: video }
       - { type: toggle, entity: lobby-tv, title: Lobby TV, icon: video, confirm: false }
+      # Locks every stage panel whose dashboard's lock follows this switch.
+      - { type: toggle, entity: panel-lock, title: Lock stage panels, icon: lock, color: $danger }
   - type: group
     title: Health
     at: { tablet: [9, 1, 4, 4], phone: [1, 7, 2, 4] }

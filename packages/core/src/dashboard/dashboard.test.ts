@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   breakpointFor,
   checkTemplate,
+  durationMs,
   evaluateBoolean,
   evaluateTemplate,
   evaluateValue,
   expressionRefs,
   pickBreakpoint,
+  publicDashboard,
   resolveDashboards,
   resolveRef,
   tokenValue,
@@ -299,6 +301,79 @@ describe('resolving dashboards', () => {
       context,
     );
     expect(issues).toEqual([]);
+  });
+
+  it('resolves the standby and lock screens, keeping the PIN off the public copy', () => {
+    const { dashboards, issues } = resolveDashboards(
+      sources({
+        title: 'Main',
+        theme: 'base',
+        pages: [{ id: 'audio', title: 'Audio', widgets: [] }],
+        standby: {
+          when: { entity: 'vip1', state: false },
+          idle: '10m',
+          defaults: { preset: { note: 'About a minute' } },
+          widgets: [
+            { type: 'light', entity: 'dlive-sim/house', label: 'House lights' },
+            {
+              type: 'preset',
+              title: 'Sunday',
+              steps: [
+                {
+                  title: 'Power',
+                  do: { action: 'call', entity: 'vip1', call: 'switch.set', params: { on: true } },
+                  until: { entity: 'nope', state: true },
+                  timeout: '90s',
+                },
+              ],
+            },
+          ],
+        },
+        lock: {
+          pin: 1234,
+          when: { entity: 'vip1', state: true },
+          emergency: { title: 'Lights', tap: { action: 'lock' } },
+        },
+      }),
+      context,
+    );
+    const main = dashboards[0]!;
+    expect(main.standby?.widgets.map((w) => [w.type, w.id, w.note])).toEqual([
+      ['light', 'standby-0', undefined],
+      ['preset', 'standby-1', 'About a minute'],
+    ]);
+    expect(main.lock).toMatchObject({ pin: '1234', pin_length: 4 });
+    expect(publicDashboard(main).lock).not.toHaveProperty('pin');
+    expect(publicDashboard(main).lock?.pin_length).toBe(4);
+    expect(main.entities).toContain('demo/main/k3x9/house');
+    // A bad reference inside a preset's steps is found like any other.
+    expect(issues).toEqual([
+      expect.objectContaining({
+        severity: 'warning',
+        path: 'standby.widgets[1].steps[0].until.entity',
+      }),
+    ]);
+  });
+
+  it('checks standby and lock config', () => {
+    const { issues } = resolveDashboards(
+      sources({
+        title: 'Main',
+        pages: [{ id: 'audio', title: 'Audio', widgets: [] }],
+        standby: { idle: 'ten minutes', widgets: [{ type: 'preset', steps: [{}] }] },
+        lock: { pin: '12' },
+      }),
+      context,
+    );
+    expect(issues.map((i) => i.path)).toEqual(['standby.idle', 'lock.pin']);
+  });
+
+  it('reads durations', () => {
+    expect(durationMs(90)).toBe(90_000);
+    expect(durationMs('10m')).toBe(600_000);
+    expect(durationMs('1.5h')).toBe(5_400_000);
+    expect(durationMs('500ms')).toBe(500);
+    expect(durationMs(undefined)).toBeUndefined();
   });
 
   it('rejects a dashboard with no valid pages', () => {

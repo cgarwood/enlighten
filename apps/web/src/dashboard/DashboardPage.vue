@@ -1,8 +1,9 @@
 <script setup lang="ts">
 /**
  * Shows one dashboard full screen: the navigation rail (or bottom bar on phones), the title
- * bar and the current page's grid. Loads the theme's stylesheets, applies its tokens, and
- * refetches when the server says the config changed.
+ * bar and the current page's grid, with the standby and lock screens and a preset's progress
+ * over them. Loads the theme's stylesheets, applies its tokens, and refetches when the server
+ * says the config changed.
  */
 import { computed, onBeforeUnmount, onMounted, provide, ref, watch, watchEffect } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -12,15 +13,22 @@ import {
   pickBreakpoint,
   refResolver,
   tokenValue,
+  evaluateValue,
   type Breakpoint,
   type ResolvedDashboard,
+  type ShellButton,
 } from '@enlighten/core/dashboard';
 import { api } from '../lib/api.ts';
 import { auth } from '../lib/auth.ts';
 import { live, subscribe } from '../lib/live.ts';
 import DashIcon from './DashIcon.vue';
 import GridLayout from './GridLayout.vue';
-import { RUNTIME, viewOf, type DashboardRuntime } from './runtime.ts';
+import LockScreen from './LockScreen.vue';
+import { RUNTIME, runActions, viewOf, type DashboardRuntime } from './runtime.ts';
+import { useScreens } from './screens.ts';
+import { useSequencer } from './sequence.ts';
+import SequenceOverlay from './SequenceOverlay.vue';
+import StandbyScreen from './StandbyScreen.vue';
 import './dashboard.css';
 
 const route = useRoute();
@@ -74,11 +82,26 @@ const resolve = computed(() =>
 const reported = new Set<string>();
 const confirmRequest = ref<{ message: string; done: (ok: boolean) => void }>();
 
+const pageScope = {
+  entity: (ref: string) => viewOf(resolve.value(ref)),
+  self: null,
+  slots: {},
+  onError: (message: string) => runtime.report(message),
+};
+const screens = useScreens(dashboard, pageScope);
+
 const runtime: DashboardRuntime = {
   dashboard: dashboard as never,
   breakpoint,
   resolve: (ref) => resolve.value(ref),
-  navigate: (page) => void router.push(`/d/${dashboardId.value}/${page}`),
+  navigate: (page) => {
+    screens.closeStandby();
+    void router.push(`/d/${dashboardId.value}/${page}`);
+  },
+  run: (actions, entity) => runActions(runtime, actions, entity),
+  standby: () => screens.openStandby(),
+  lock: () => screens.lock(),
+  startSequence: (request) => void sequencer.start(request),
   confirm: (message) =>
     new Promise((done) => {
       confirmRequest.value?.done(false);
@@ -91,6 +114,7 @@ const runtime: DashboardRuntime = {
   },
 };
 provide(RUNTIME, runtime);
+const sequencer = useSequencer(runtime, pageScope);
 
 function answer(ok: boolean) {
   confirmRequest.value?.done(ok);
@@ -98,13 +122,6 @@ function answer(ok: boolean) {
 }
 
 // ---------- Pages ----------
-
-const pageScope = {
-  entity: (ref: string) => viewOf(runtime.resolve(ref)),
-  self: null,
-  slots: {},
-  onError: (message: string) => runtime.report(message),
-};
 const pages = computed(() =>
   (dashboard.value?.pages ?? []).filter((p) => evaluateBoolean(p.visibility, pageScope) ?? true),
 );
@@ -163,8 +180,12 @@ onBeforeUnmount(() => {
 // ---------- Title bar ----------
 
 const time = ref('');
-const tickClock = () =>
-  (time.value = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
+const date = ref('');
+const tickClock = () => {
+  const now = new Date();
+  time.value = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  date.value = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+};
 tickClock();
 const clockTimer = window.setInterval(tickClock, 10_000);
 onBeforeUnmount(() => window.clearInterval(clockTimer));
@@ -176,6 +197,62 @@ const connectionText = computed(() =>
     : live.connection === 'connecting'
       ? 'Connecting…'
       : 'Reconnecting…',
+);
+
+// ---------- Standby, lock and presets ----------
+
+const text = (value: unknown, fallback = '') => {
+  const out = evaluateValue(value, pageScope);
+  return out === undefined || out === null ? fallback : String(out);
+};
+/** Site and room for the standby and lock screens: standby's `name`/`room`, else the server's. */
+const brandName = computed(() => text(dashboard.value?.standby?.name, live.site?.name ?? ''));
+const brandRoom = computed(() =>
+  text(dashboard.value?.standby?.room, live.room?.name ?? dashboard.value?.title ?? ''),
+);
+const logoUrl = computed(() => {
+  const logo = dashboard.value?.standby?.logo ?? dashboard.value?.shell.logo;
+  return logo ? assetUrl(logo) : undefined;
+});
+
+/** The rail button that opens standby; on by default when there is a standby screen. */
+const standbyButton = computed<ShellButton | undefined>(() => {
+  const standby = dashboard.value?.standby;
+  if (!standby || standby.button === false) return undefined;
+  const button = standby.button ?? { title: 'Standby', icon: 'power' };
+  return (evaluateBoolean(button.visibility, pageScope) ?? true) ? button : undefined;
+});
+const lockButton = computed(() => screens.canLock.value && dashboard.value?.lock?.button !== false);
+
+/** A standby link or the rail's standby button: confirm, run its actions. */
+async function press(button: ShellButton, then?: () => void) {
+  if (button.confirm) {
+    const title = text(button.title);
+    const question =
+      typeof button.confirm === 'string' ? button.confirm : title ? `${title}?` : 'Are you sure?';
+    if (!(await runtime.confirm(question))) return;
+  }
+  if (button.tap) runtime.run(button.tap);
+  then?.();
+}
+
+const sequence = computed(() => sequencer.current.value);
+const standbyShown = computed(() => !!dashboard.value?.standby && screens.standbyOpen.value);
+/** Something covers the page: its controls must not take focus or taps. */
+const covered = computed(
+  () => standbyShown.value || screens.locked.value || sequencer.visible.value,
+);
+const sequenceChip = computed(() => {
+  const s = sequence.value;
+  if (!s || s.state !== 'running' || sequencer.visible.value) return undefined;
+  const finished = s.steps.filter((step) => step.status === 'done' || step.status === 'failed');
+  return `Starting: ${s.title} · ${finished.length}/${s.steps.length}`;
+});
+
+// Going to a page closes standby, whichever way it happens.
+watch(
+  () => route.params.page,
+  () => screens.closeStandby(),
 );
 </script>
 
@@ -189,11 +266,30 @@ const connectionText = computed(() =>
   <div
     v-else-if="dashboard && page"
     class="dash"
-    :class="[`nav-${nav}`, `bp-${breakpoint}`, `theme-${dashboard.theme.id}`, `page-${page.id}`]"
+    :class="[
+      `nav-${nav}`,
+      `bp-${breakpoint}`,
+      `theme-${dashboard.theme.id}`,
+      `page-${page.id}`,
+      { 'is-standby': standbyShown, 'is-locked': screens.locked.value },
+    ]"
     :style="{ ...tokens, colorScheme: dashboard.theme.colorScheme }"
   >
-    <nav v-if="nav === 'rail'" class="rail">
-      <RouterLink v-if="dashboard.shell.logo" class="logo" :to="`/d/${dashboard.id}`">
+    <nav v-if="nav === 'rail'" class="rail" :inert="covered">
+      <button
+        v-if="dashboard.shell.logo && dashboard.standby"
+        type="button"
+        class="logo"
+        title="Standby"
+        @click="screens.openStandby()"
+      >
+        <img
+          :src="assetUrl(dashboard.shell.logo)"
+          alt=""
+          @error="($event.target as HTMLElement).style.display = 'none'"
+        />
+      </button>
+      <RouterLink v-else-if="dashboard.shell.logo" class="logo" :to="`/d/${dashboard.id}`">
         <img
           :src="assetUrl(dashboard.shell.logo)"
           alt=""
@@ -214,9 +310,26 @@ const connectionText = computed(() =>
       <RouterLink v-if="isPerson" class="nav small" to="/">
         <DashIcon name="left" /><span>Exit</span>
       </RouterLink>
+      <button v-if="lockButton" type="button" class="nav small" @click="screens.lock()">
+        <DashIcon name="lock" /><span>Lock</span>
+      </button>
+      <button
+        v-if="standbyButton"
+        type="button"
+        class="nav small"
+        :class="{ tinted: standbyButton.color }"
+        :style="
+          standbyButton.color ? { '--c': String(tokenValue(text(standbyButton.color))) } : undefined
+        "
+        @click="press(standbyButton, screens.openStandby)"
+      >
+        <DashIcon :name="text(standbyButton.icon, 'power')" /><span>{{
+          text(standbyButton.title)
+        }}</span>
+      </button>
     </nav>
 
-    <div class="main">
+    <div class="main" :inert="covered">
       <header v-if="dashboard.shell.title_bar" class="topbar">
         <h1>{{ page.title }}</h1>
         <span class="where">{{ live.room?.name ?? dashboard.title }}</span>
@@ -224,6 +337,9 @@ const connectionText = computed(() =>
         <span v-if="connectionText" class="conn"
           ><span class="dot warn" />{{ connectionText }}</span
         >
+        <button v-if="sequenceChip" type="button" class="conn progress" @click="sequencer.show()">
+          <span class="spin" />{{ sequenceChip }}
+        </button>
         <span v-if="dashboard.shell.clock" class="clock">{{ time }}</span>
       </header>
       <main
@@ -244,7 +360,7 @@ const connectionText = computed(() =>
       </main>
     </div>
 
-    <nav v-if="nav === 'bottom'" class="bottom-nav">
+    <nav v-if="nav === 'bottom'" class="bottom-nav" :inert="covered">
       <RouterLink
         v-for="p in navPages"
         :key="p.id"
@@ -255,7 +371,53 @@ const connectionText = computed(() =>
       >
         <DashIcon :name="p.icon" /><span>{{ p.title }}</span>
       </RouterLink>
+      <button v-if="lockButton" type="button" class="nav" @click="screens.lock()">
+        <DashIcon name="lock" /><span>Lock</span>
+      </button>
+      <button
+        v-if="standbyButton"
+        type="button"
+        class="nav"
+        @click="press(standbyButton, screens.openStandby)"
+      >
+        <DashIcon :name="text(standbyButton.icon, 'power')" /><span>{{
+          text(standbyButton.title)
+        }}</span>
+      </button>
     </nav>
+
+    <StandbyScreen
+      v-if="dashboard.standby && standbyShown"
+      :inert="screens.locked.value || sequencer.visible.value"
+      :standby="dashboard.standby"
+      :logo="logoUrl"
+      :name="brandName"
+      :room="brandRoom"
+      :time="time"
+      :date="date"
+      :home="dashboard.home"
+      :scope="pageScope"
+      @press="(link) => press(link)"
+    />
+    <SequenceOverlay
+      v-if="sequence && sequencer.visible.value"
+      :sequence="sequence"
+      @cancel="sequencer.cancel()"
+      @open="sequencer.open()"
+    />
+    <LockScreen
+      v-if="dashboard.lock && screens.locked.value"
+      :dashboard-id="dashboard.id"
+      :lock="dashboard.lock"
+      :locked-at="screens.lockedAt.value"
+      :logo="logoUrl"
+      :name="brandName"
+      :room="brandRoom"
+      :time="time"
+      :scope="pageScope"
+      :runtime="runtime"
+      @unlocked="screens.unlocked()"
+    />
 
     <div v-if="confirmRequest" class="confirm" role="dialog" aria-modal="true">
       <div class="card">

@@ -18,9 +18,11 @@ import {
   type Action,
   type Breakpoint,
   type Defaults,
+  type LockConfig,
   type PageConfig,
   type PerBreakpoint,
   type ShellConfig,
+  type StandbyConfig,
   type Tokens,
   type WidgetConfig,
 } from './schema.ts';
@@ -87,6 +89,16 @@ export interface ResolvedPage extends PageConfig {
   nav: boolean;
 }
 
+/**
+ * The lock screen as panels get it. `pin` is only on the server's copy: the server strips it
+ * (see {@link publicDashboard}) and checks PINs itself.
+ */
+export type ResolvedLock = Omit<LockConfig, 'pin'> & {
+  pin?: string | undefined;
+  /** Digits in the PIN, so the keypad knows when to check; null without a PIN. */
+  pin_length: number | null;
+};
+
 export interface ResolvedDashboard {
   id: string;
   title: string;
@@ -96,6 +108,8 @@ export interface ResolvedDashboard {
   breakpoints: { phone: number; desktop: number };
   shell: Required<Pick<ShellConfig, 'title_bar' | 'clock'>> & ShellConfig;
   home: string;
+  standby?: StandbyConfig | undefined;
+  lock?: ResolvedLock | undefined;
   access: { panels: 'all' | string[]; technicians: 'all' | string[] };
   pages: ResolvedPage[];
   refs: RefTable;
@@ -343,6 +357,39 @@ class Resolver {
     }
     if (pages.length === 0) return undefined;
 
+    let standby: StandbyConfig | undefined;
+    if (config.standby) {
+      const raw = (loaded.value as { standby: Record<string, unknown> }).standby;
+      const { widgets: _w, ...own } = config.standby;
+      // Check the loaded values, not Zod's copies, so problems keep their line numbers.
+      const { widgets: _rw, ...rawOwn } = raw;
+      this.checkValues(rawOwn, ['standby'], checkRef);
+      const widgets = this.widgets(
+        (raw.widgets as Record<string, unknown>[] | undefined) ?? [],
+        [theme.defaults, config.defaults ?? {}, config.standby.defaults ?? {}],
+        ['standby', 'widgets'],
+        'standby',
+        checkRef,
+      );
+      standby = { ...own, widgets };
+    }
+
+    let lock: ResolvedLock | undefined;
+    if (config.lock) {
+      const { pin, ...own } = config.lock;
+      const { pin: _rp, ...rawOwn } = (loaded.value as { lock: Record<string, unknown> }).lock;
+      this.checkValues(rawOwn, ['lock'], checkRef);
+      if (pin === undefined && own.when === undefined) {
+        this.issue('warning', 'lock: without a pin or `when`, nothing can unlock the panel', {
+          node: loaded.value as object,
+          key: 'lock',
+          path: ['lock'],
+        });
+      }
+      const digits = pin === undefined ? undefined : String(pin);
+      lock = { ...own, pin: digits, pin_length: digits?.length ?? null };
+    }
+
     const { defaults: _defaults, ...themeOut } = theme;
     return {
       id,
@@ -353,6 +400,8 @@ class Resolver {
       breakpoints: config.breakpoints ?? DEFAULT_BREAKPOINTS,
       shell: { title_bar: true, clock: true, nav: 'rail', ...config.shell },
       home,
+      standby,
+      lock,
       access: {
         panels: config.access?.panels ?? 'all',
         technicians: config.access?.technicians ?? 'all',
@@ -555,6 +604,13 @@ class Resolver {
       }
     }
   }
+}
+
+/** The dashboard as panels may see it: without the lock PIN. */
+export function publicDashboard(dashboard: ResolvedDashboard): ResolvedDashboard {
+  if (!dashboard.lock?.pin) return dashboard;
+  const { pin: _pin, ...lock } = dashboard.lock;
+  return { ...dashboard, lock };
 }
 
 export function resolveDashboards(

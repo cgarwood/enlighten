@@ -14,7 +14,9 @@ import ClockWidget from './widgets/ClockWidget.vue';
 import FaderWidget from './widgets/FaderWidget.vue';
 import GroupWidget from './widgets/GroupWidget.vue';
 import LabelWidget from './widgets/LabelWidget.vue';
+import LightWidget from './widgets/LightWidget.vue';
 import NowPlayingWidget from './widgets/NowPlayingWidget.vue';
+import PresetWidget from './widgets/PresetWidget.vue';
 import SourcePickerWidget from './widgets/SourcePickerWidget.vue';
 import StatusWidget from './widgets/StatusWidget.vue';
 import ToggleWidget from './widgets/ToggleWidget.vue';
@@ -30,6 +32,8 @@ const COMPONENTS: Record<string, Component> = {
   status: StatusWidget,
   clock: ClockWidget,
   'now-playing': NowPlayingWidget,
+  light: LightWidget,
+  preset: PresetWidget,
 };
 
 const props = defineProps<{ widget: WidgetConfig; placement: Record<string, string> }>();

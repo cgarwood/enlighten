@@ -449,6 +449,7 @@ describe('power profile', () => {
       'switch.stage_rack',
       'switch.amp_rack',
       'switch.lobby_tv',
+      'input_boolean.panel_lock',
       'light.house',
       'light.balcony',
       'sensor.rack_temperature',

@@ -16,9 +16,11 @@
  */
 import { existsSync, mkdirSync, readdirSync, statSync, watch, type FSWatcher } from 'node:fs';
 import path from 'node:path';
+import { timingSafeEqual } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { slugify } from '@enlighten/core';
 import {
+  publicDashboard,
   resolveDashboards,
   type DashboardSources,
   type Issue,
@@ -301,7 +303,24 @@ export class DashboardService extends EventEmitter<{ changed: [] }> {
   get(id: string, principal: AuthPrincipal): ResolvedDashboard | undefined {
     this.#resolve();
     const dashboard = this.#dashboards.get(id);
-    return dashboard && this.#allowed(dashboard, principal) ? dashboard : undefined;
+    return dashboard && this.#allowed(dashboard, principal)
+      ? publicDashboard(dashboard)
+      : undefined;
+  }
+
+  /**
+   * Whether `pin` unlocks the dashboard's lock screen. Undefined when the dashboard isn't
+   * there for this principal or has no PIN.
+   */
+  checkPin(id: string, principal: AuthPrincipal, pin: string): boolean | undefined {
+    this.#resolve();
+    const dashboard = this.#dashboards.get(id);
+    if (!dashboard || !this.#allowed(dashboard, principal) || !dashboard.lock?.pin) {
+      return undefined;
+    }
+    const expected = Buffer.from(dashboard.lock.pin);
+    const given = Buffer.from(pin);
+    return expected.length === given.length && timingSafeEqual(expected, given);
   }
 
   /** The absolute path and content type of an asset panels may load, or undefined. */

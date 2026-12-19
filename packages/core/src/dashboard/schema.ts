@@ -101,9 +101,45 @@ export const Action = z.discriminatedUnion('action', [
     params: z.record(z.string(), z.unknown()).optional(),
   }),
   z.strictObject({ action: z.literal('navigate'), page: Id }),
+  /** Show the standby screen. */
+  z.strictObject({ action: z.literal('standby') }),
+  /** Lock the panel until someone enters the PIN. */
+  z.strictObject({ action: z.literal('lock') }),
   z.strictObject({ action: z.literal('none') }),
 ]);
 export type Action = z.infer<typeof Action>;
+
+export const Actions = z.union([Action, z.array(Action)]);
+
+// ---------- Durations ----------
+
+/** A length of time: seconds as a number, or text such as `90s`, `10m`, `1h` or `500ms`. */
+export const Duration = z.union([
+  z.number().positive(),
+  z.string().regex(/^\d+(\.\d+)?\s*(ms|s|m|h)$/, 'write a duration such as 30s, 10m or 1h'),
+]);
+export type Duration = z.infer<typeof Duration>;
+
+const UNIT_MS = { ms: 1, s: 1000, m: 60_000, h: 3_600_000 } as const;
+
+/** A duration in milliseconds; undefined stays undefined. */
+export function durationMs(value: Duration | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value === 'number') return value * 1000;
+  const match = /^(\d+(?:\.\d+)?)\s*(ms|s|m|h)$/.exec(value);
+  return match ? Number(match[1]) * UNIT_MS[match[2] as keyof typeof UNIT_MS] : undefined;
+}
+
+/** One step of a preset: actions to run, then what to wait for before the next step. */
+export const Step = z.strictObject({
+  title: z.string().min(1),
+  do: Actions.optional(),
+  /** Wait until this is true. Without it the step waits for its commands to be confirmed. */
+  until: Condition.optional(),
+  /** Give up waiting after this long (default 30s), mark the step failed and go on. */
+  timeout: Duration.optional(),
+});
+export type Step = z.infer<typeof Step>;
 
 // ---------- Layout ----------
 
@@ -220,6 +256,97 @@ export const Shell = z.strictObject({
 });
 export type ShellConfig = z.infer<typeof Shell>;
 
+/** A button on the standby screen or in the rail. */
+const ShellButton = z.strictObject({
+  title: DynamicString,
+  icon: DynamicString.optional(),
+  /** An icon after the title, e.g. `right`. */
+  icon_end: DynamicString.optional(),
+  color: DynamicString.optional(),
+  confirm: z.union([z.boolean(), z.string()]).optional(),
+  visibility: DynamicBoolean.optional(),
+  tap: Actions.optional(),
+});
+export type ShellButton = z.infer<typeof ShellButton>;
+
+/**
+ * The standby screen: clock, room name and status on the left, widgets (house lights,
+ * presets) on the right. It opens when `when` turns true, after `idle`, from the rail's
+ * standby button or a `standby` action, and closes when someone goes to a page.
+ */
+export const Standby = z.strictObject({
+  /** Open standby when this turns true (and on load while it is), e.g. "everything is off". */
+  when: DynamicBoolean.optional(),
+  /** Open standby after this long untouched; only while `when` is true, if it is given. */
+  idle: Duration.optional(),
+  /** Defaults to the shell's logo. */
+  logo: z.string().optional(),
+  /** First line beside the logo; defaults to the site's name. */
+  name: DynamicString.optional(),
+  /** Second line; defaults to the room's name. */
+  room: DynamicString.optional(),
+  /** The line under the date: `text` with a dot coloured by `severity` (off/ok/warning/error). */
+  status: z
+    .strictObject({ text: DynamicString.optional(), severity: DynamicString.optional() })
+    .optional(),
+  /** Buttons beside the status. Default: "Advanced controls", which opens the home page. */
+  links: z.array(ShellButton).optional(),
+  /** The rail button that opens standby (after running its `tap`), or `false`. */
+  button: z.union([z.literal(false), ShellButton]).optional(),
+  /** Width of the widget column in px (default 540). */
+  width: z.number().int().min(200).max(1600).optional(),
+  columns: perBreakpoint(z.number().int().min(1).max(48)).optional(),
+  rows: perBreakpoint(z.union([z.number().int().min(1).max(48), z.literal('auto')])).optional(),
+  gap: z.number().min(0).optional(),
+  tokens: Tokens.optional(),
+  defaults: Defaults.optional(),
+  widgets: z.array(z.record(z.string(), z.unknown())).optional(),
+});
+export type StandbyConfig = Omit<z.infer<typeof Standby>, 'widgets'> & {
+  widgets: WidgetConfig[];
+};
+
+/**
+ * The lock screen. The panel locks while `when` is true (the booth flips an entity), from the
+ * rail's Lock button or a `lock` action, or after `idle`. The PIN unlocks it; a lock from
+ * `when` stays open until the entity turns false and back.
+ */
+export const Lock = z.strictObject({
+  /** 4–8 digits, in quotes. Checked by the server; panels never receive it. No PIN: only `when` turning false unlocks. */
+  pin: z
+    .union([
+      z.string().regex(/^\d{4,8}$/, 'a PIN is 4 to 8 digits, in quotes'),
+      z.number().int().min(1000).max(99_999_999),
+    ])
+    .optional(),
+  when: DynamicBoolean.optional(),
+  idle: Duration.optional(),
+  /** Show Lock in the rail (default true). */
+  button: z.boolean().optional(),
+  title: DynamicString.optional(),
+  /** `{time}` is replaced by when the panel locked. */
+  message: DynamicString.optional(),
+  /** Under "Unlock" on the keypad. */
+  hint: DynamicString.optional(),
+  /** A pill under the message, e.g. "Sunday service is live"; hidden when its text is empty. */
+  status: z.strictObject({ text: DynamicString, visibility: DynamicBoolean.optional() }).optional(),
+  /** A press-and-hold button that works while locked, e.g. house lights to full. */
+  emergency: z
+    .strictObject({
+      title: z.string().min(1),
+      subtitle: z.string().optional(),
+      icon: z.string().optional(),
+      /** How long to hold (default 2s). */
+      hold: Duration.optional(),
+      /** Shown for a few seconds after it ran. */
+      done: z.string().optional(),
+      tap: Actions,
+    })
+    .optional(),
+  tokens: Tokens.optional(),
+});
+export type LockConfig = z.infer<typeof Lock>;
+
 export const Access = z.strictObject({
   /** Adopted panels (by name or id) that show this dashboard, or `all`. */
   panels: z.union([z.literal('all'), z.array(z.string())]).optional(),
@@ -241,6 +368,8 @@ export const DashboardFile = z.strictObject({
   access: Access.optional(),
   /** The page to open first; defaults to the first page. */
   home: Id.optional(),
+  standby: Standby.optional(),
+  lock: Lock.optional(),
   pages: z.array(z.unknown()).min(1),
 });
 export type DashboardFile = z.infer<typeof DashboardFile>;

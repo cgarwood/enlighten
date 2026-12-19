@@ -20,11 +20,54 @@ import {
   type Breakpoint,
   type EntityView,
   type ResolvedDashboard,
+  type Step,
   type WidgetConfig,
   type WidgetScope,
   type WidgetSpec,
 } from '@enlighten/core/dashboard';
 import { failureFor, live, pendingFor, sendCommand, type SendOptions } from '../lib/live.ts';
+
+/** Run dashboard actions; shared by widgets, the shell and presets. */
+export function runActions(
+  runtime: Pick<DashboardRuntime, 'resolve' | 'navigate' | 'report' | 'standby' | 'lock'>,
+  actions: Action | Action[],
+  entity?: string,
+): SentCommand[] {
+  const sent: SentCommand[] = [];
+  for (const action of Array.isArray(actions) ? actions : [actions]) {
+    switch (action.action) {
+      case 'navigate':
+        runtime.navigate(action.page);
+        break;
+      case 'standby':
+        runtime.standby();
+        break;
+      case 'lock':
+        runtime.lock();
+        break;
+      case 'call': {
+        const ref = action.entity ?? entity;
+        const id = ref === undefined ? undefined : runtime.resolve(ref);
+        if (!id) {
+          runtime.report(`Tap: no entity for ${action.call}`);
+          break;
+        }
+        const [capability, name] = action.call.split('.') as [CapabilityType, string];
+        sendCommand({
+          entityId: id,
+          capability,
+          action: name,
+          params: action.params ?? {},
+        } as never);
+        sent.push({ entityId: id, capability });
+        break;
+      }
+      case 'none':
+        break;
+    }
+  }
+  return sent;
+}
 
 export interface DashboardRuntime {
   dashboard: Ref<ResolvedDashboard>;
@@ -35,6 +78,31 @@ export interface DashboardRuntime {
   confirm(message: string): Promise<boolean>;
   /** A template failed at run time: shown once in the console, not to the operator. */
   report(message: string): void;
+  /**
+   * Run actions in order. `entity` is the default for `call` actions that name none. Returns
+   * the commands sent, so a caller can wait for them to be confirmed.
+   */
+  run(actions: Action | Action[], entity?: string): SentCommand[];
+  /** Show the standby screen. */
+  standby(): void;
+  /** Lock the panel. */
+  lock(): void;
+  /** Start a preset's steps, showing their progress. */
+  startSequence(sequence: SequenceRequest): void;
+}
+
+export interface SentCommand {
+  entityId: EntityId;
+  capability: CapabilityType;
+}
+
+export interface SequenceRequest {
+  title: string;
+  note?: string | undefined;
+  openLabel?: string | undefined;
+  page?: string | undefined;
+  color?: string | undefined;
+  steps: Step[];
 }
 
 export const RUNTIME: InjectionKey<DashboardRuntime> = Symbol('dashboard');
@@ -158,24 +226,7 @@ export function useWidget(widget: () => WidgetConfig) {
   /** Run tap actions; returns false when the widget has none, so it can do its default. */
   async function run(actions: Action | Action[] | undefined): Promise<boolean> {
     if (actions === undefined) return false;
-    for (const action of Array.isArray(actions) ? actions : [actions]) {
-      if (action.action === 'navigate') runtime.navigate(action.page);
-      else if (action.action === 'call') {
-        const ref = action.entity ?? widget().entity;
-        const id = ref === undefined ? undefined : runtime.resolve(ref);
-        if (!id) {
-          runtime.report(`Tap: no entity for ${action.call}`);
-          continue;
-        }
-        const [capability, name] = action.call.split('.') as [CapabilityType, string];
-        sendCommand({
-          entityId: id,
-          capability,
-          action: name,
-          params: action.params ?? {},
-        } as never);
-      }
-    }
+    runtime.run(actions, widget().entity);
     return true;
   }
 

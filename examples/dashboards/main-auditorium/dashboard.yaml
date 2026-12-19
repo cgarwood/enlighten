@@ -13,6 +13,127 @@ defaults:
   channel-strip:
     max: 0.92
 
+# The start screen. It opens by itself when both racks go off (and after 10 minutes untouched
+# while they are), from the rail's "All off" button, or by tapping the logo.
+standby:
+  when:
+    conditions:
+      - { entity: stage-rack, state: false }
+      - { entity: amp-rack, state: false }
+  idle: 10m
+  status:
+    text: "{{ (state('stage-rack') || state('amp-rack')) ? 'Some systems are on' : 'All systems off' }}"
+    severity: "{{ (state('stage-rack') || state('amp-rack')) ? 'ok' : 'off' }}"
+  links:
+    - { title: Advanced controls, icon_end: right, tap: { action: navigate, page: power } }
+  # The rail button: turn the room off, then show standby.
+  button:
+    title: All off
+    icon: power
+    color: $danger
+    confirm: Turn the room off?
+    tap:
+      - { action: call, entity: release-all, call: trigger.fire }
+      - { action: call, entity: projector, call: power.set, params: { state: 'off' } }
+      - { action: call, entity: stage-rack, call: switch.set, params: { on: false } }
+      - { action: call, entity: amp-rack, call: switch.set, params: { on: false } }
+  widgets:
+    - type: light
+      entity: house-lights
+      label: House lights
+      title: House lights
+    - type: group
+      title: Start the room
+      defaults:
+        preset: { note: This takes about a minute. You can leave this screen. }
+      widgets:
+        - type: preset
+          title: Sunday service
+          subtitle: Full audio, stage lights, cameras, ProPresenter
+          icon: music
+          color: $c-video
+          page: audio
+          steps:
+            - title: Powering audio rack
+              do: { action: call, entity: amp-rack, call: switch.set, params: { on: true } }
+            - title: Powering lighting rig
+              do:
+                - { action: call, entity: stage-rack, call: switch.set, params: { on: true } }
+                - { action: call, entity: nx-wing, call: switch.set, params: { on: true } }
+            - title: Starting the projector
+              do: { action: call, entity: projector, call: power.set, params: { state: 'on' } }
+              # Wait for the projector itself, not just the command.
+              until: { entity: projector, state: 'on' }
+              timeout: 90s
+            - title: Waking ProPresenter
+              do:
+                - { action: call, entity: pp-audience, call: power.set, params: { state: 'on' } }
+            - title: Recalling scene
+              do:
+                - {
+                    action: call,
+                    entity: scenes,
+                    call: source-select.select,
+                    params: { option: scene-2 },
+                  }
+                - { action: call, entity: walk-in, call: switch.set, params: { on: true } }
+        - type: preset
+          title: Presentation
+          subtitle: Screens, stage laptop, one mic, house at 75%
+          icon: present
+          color: $c-audio
+          page: video
+          steps:
+            - title: Powering audio rack
+              do: { action: call, entity: amp-rack, call: switch.set, params: { on: true } }
+            - title: Starting the projector
+              do: { action: call, entity: projector, call: power.set, params: { state: 'on' } }
+              until: { entity: projector, state: 'on' }
+              timeout: 90s
+            - title: Speaking-only scene
+              do:
+                {
+                  action: call,
+                  entity: scenes,
+                  call: source-select.select,
+                  params: { option: scene-3 },
+                }
+            - title: House lights to 75%
+              do: { action: call, entity: house-lights, call: level.set, params: { value: 0.75 } }
+        - type: preset
+          title: Meeting
+          subtitle: Two handheld mics and house lights only
+          icon: mic
+          color: $c-power
+          steps:
+            - title: Powering audio rack
+              do: { action: call, entity: amp-rack, call: switch.set, params: { on: true } }
+            - title: Speaking-only scene
+              do:
+                {
+                  action: call,
+                  entity: scenes,
+                  call: source-select.select,
+                  params: { option: scene-3 },
+                }
+            - title: House lights to full
+              do: { action: call, entity: house-lights, call: level.set, params: { value: 1 } }
+
+# The lock screen. The booth locks the stage panels with the Panel lock switch (Power page);
+# the PIN opens a panel until the switch goes off. Lock in the rail locks just this panel.
+lock:
+  pin: '1234'
+  when: { entity: panel-lock, state: true }
+  message: The production team locked this panel at {time}. Ask someone in the booth if you need a change.
+  hint: Enter the production PIN
+  status:
+    text: Sunday service is live
+    visibility: { entity: stage-rack, state: true }
+  emergency:
+    title: House lights to full
+    done: House lights are at full
+    tap: { action: call, entity: house-lights, call: level.set, params: { value: 1 } }
+
 pages:
   - id: audio
     title: Audio

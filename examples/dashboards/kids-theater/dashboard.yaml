@@ -20,6 +20,91 @@ defaults:
   button:
     variant: soft
 
+standby:
+  when:
+    conditions:
+      - { entity: stage-rack, state: false }
+      - { entity: amp-rack, state: false }
+  idle: 10m
+  status:
+    text: "{{ (state('stage-rack') || state('amp-rack')) ? 'Some things are on' : 'Everything is off' }}"
+    severity: "{{ (state('stage-rack') || state('amp-rack')) ? 'ok' : 'off' }}"
+  links:
+    - { title: More controls, icon_end: right, tap: { action: navigate, page: power } }
+  button:
+    title: All off
+    icon: power
+    color: $danger
+    confirm: Turn everything off?
+    tap:
+      - { action: call, entity: projector, call: power.set, params: { state: 'off' } }
+      - { action: call, entity: stage-rack, call: switch.set, params: { on: false } }
+      - { action: call, entity: amp-rack, call: switch.set, params: { on: false } }
+  width: 520
+  widgets:
+    - type: light
+      entity: house-lights
+      label: Room lights
+      title: House lights
+    - type: group
+      title: Start the room
+      defaults:
+        preset: { note: This takes about 30 seconds., open_label: "Let's go!" }
+      widgets:
+        - type: preset
+          title: Kids church
+          subtitle: Mics, music, projectors and the fun lights
+          icon: sun
+          color: '#f97316'
+          page: sound
+          steps:
+            - title: Powering the sound system
+              do: { action: call, entity: amp-rack, call: switch.set, params: { on: true } }
+            - title: Warming up the projectors
+              do: { action: call, entity: projector, call: power.set, params: { state: 'on' } }
+              until: { entity: projector, state: 'on' }
+              timeout: 90s
+            - title: Waking ProPresenter
+              do: { action: call, entity: pp-audience, call: power.set, params: { state: 'on' } }
+            - title: 'Lights: Welcome scene'
+              do: { action: call, entity: walk-in, call: switch.set, params: { on: true } }
+        - type: preset
+          title: Movie time
+          subtitle: Projectors and sound, house lights low
+          icon: film
+          color: $c-video
+          page: sound
+          steps:
+            - title: Powering the sound system
+              do: { action: call, entity: amp-rack, call: switch.set, params: { on: true } }
+            - title: Warming up the projectors
+              do: { action: call, entity: projector, call: power.set, params: { state: 'on' } }
+              until: { entity: projector, state: 'on' }
+              timeout: 90s
+            - title: House lights to 25%
+              do: { action: call, entity: house-lights, call: level.set, params: { value: 0.25 } }
+        - type: preset
+          title: Rehearsal
+          subtitle: Mics and music, house lights up
+          icon: mic
+          color: $c-audio
+          page: sound
+          steps:
+            - title: Powering the sound system
+              do: { action: call, entity: amp-rack, call: switch.set, params: { on: true } }
+            - title: Waking ProPresenter
+              do: { action: call, entity: pp-audience, call: power.set, params: { state: 'on' } }
+            - title: House lights to full
+              do: { action: call, entity: house-lights, call: level.set, params: { value: 1 } }
+
+lock:
+  pin: '1234'
+  when: { entity: panel-lock, state: true }
+  message: >-
+    A leader locked this panel at {time} so the show can run without surprises. Ask a Kids team
+    leader if you need a change.
+  hint: Enter the Kids team PIN
+
 pages:
   - id: sound
     title: Sound

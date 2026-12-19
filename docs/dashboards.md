@@ -57,6 +57,8 @@ access:
   technicians: all # or a list of usernames; admins always see every dashboard
 entities: { mic1: vip1 } # aliases for this dashboard only
 defaults: { channel-strip: { max: 0.92 } } # see "Defaults"
+standby: { ... } # see "Standby screen"
+lock: { ... } # see "Lock screen"
 pages: [...] # required
 ```
 
@@ -97,23 +99,23 @@ widget gives a `phone:` value, a phone shows widgets in order, 4 columns wide, s
 
 Keys every widget takes:
 
-| Key                         | Notes                                                                  |
-| --------------------------- | ---------------------------------------------------------------------- |
-| `type`                      | required                                                               |
-| `id`                        | optional, stable; generated from the position if absent                |
-| `entity`                    | the entity its slots use (see each type)                               |
-| `bind`                      | `{ slot: entity }` for slots that use another entity                   |
-| `title`, `subtitle`, `icon` | dynamic; title defaults to the entity's name where it makes sense      |
-| `color`                     | dynamic; the widget's accent (`--c`), e.g. `$c-audio`                  |
-| `background`, `class`       | dynamic; on the widget's card                                          |
-| `style`                     | `{ css-property: dynamic value }` on the widget's card                 |
-| `tokens`                    | token overrides for this widget and its children                       |
-| `visibility`                | condition; hidden widgets leave their cell empty                       |
-| `disabled`                  | condition; greyed and untouchable                                      |
-| `confirm`                   | `true` or the question to ask before acting                            |
-| `tap`                       | an action or list of actions, replacing the widget's own               |
-| `lock`                      | `readonly` / `normal`: behaviour under service lock (not enforced yet) |
-| `at`, `size`                | see Layout                                                             |
+| Key                         | Notes                                                              |
+| --------------------------- | ------------------------------------------------------------------ |
+| `type`                      | required                                                           |
+| `id`                        | optional, stable; generated from the position if absent            |
+| `entity`                    | the entity its slots use (see each type)                           |
+| `bind`                      | `{ slot: entity }` for slots that use another entity               |
+| `title`, `subtitle`, `icon` | dynamic; title defaults to the entity's name where it makes sense  |
+| `color`                     | dynamic; the widget's accent (`--c`), e.g. `$c-audio`              |
+| `background`, `class`       | dynamic; on the widget's card                                      |
+| `style`                     | `{ css-property: dynamic value }` on the widget's card             |
+| `tokens`                    | token overrides for this widget and its children                   |
+| `visibility`                | condition; hidden widgets leave their cell empty                   |
+| `disabled`                  | condition; greyed and untouchable                                  |
+| `confirm`                   | `true` or the question to ask before acting                        |
+| `tap`                       | an action or list of actions, replacing the widget's own           |
+| `lock`                      | `readonly` / `normal`: behaviour under service lock (not used yet) |
+| `at`, `size`                | see Layout                                                         |
 
 Widgets whose entity is offline turn grey with the reason; a command the device refuses
 shows its error on the widget for a few seconds.
@@ -129,7 +131,17 @@ shows its error on the widget for a few seconds.
 | `source-picker` | `select` (source-select)                                                           | `options` (ids or `{id, label, icon, visibility}`), `columns`, `tone` |
 | `status`        | `target` (status, sensor, power, switch, transport)                                | `text`, `severity` (ok/warning/error)                                 |
 | `clock`         | `clock`                                                                            | `format` (auto/mm:ss/h:mm:ss), `controls`                             |
+| `light`         | `level`, `power` (power or switch)                                                 | `label`, `levels` (% list, `{value, label}` items, or `false`)        |
+| `preset`        | —                                                                                  | `steps`, `page`, `note`, `open_label`                                 |
 | `now-playing`   | `track` (now-playing), `transport`, `clock` (playhead), `playlist` (source-select) | `playlists`                                                           |
+
+`light` is the standby screen's house-lights card: a bulb that glows while on, the level in
+words, an on/off switch and level buttons (default Off, 25%, 50%, 75%, Full). Without a power
+or switch capability the switch sets the level to 0 or full.
+
+`preset` is a large "start the room" button. Its `steps` run one after another while a progress
+screen shows each one; then `page` opens (default: the home page). Without `steps` it runs `tap`
+and opens `page`. See [Presets](#presets).
 
 `button` without `tap` fires a trigger, selects `option` on a source-select, or toggles a
 switch, power or mute; it is lit (`active`) while that is on, muted or selected. `min`/`max`
@@ -186,6 +198,8 @@ A missing or unknown entity makes a condition false.
 ```yaml
 tap: { action: call, entity: vip1, call: mute.set, params: { muted: true } } # capability.action
 tap: { action: navigate, page: music }
+tap: { action: standby } # show the standby screen
+tap: { action: lock } # lock the panel (needs a lock PIN)
 tap: { action: none }
 tap: [...several, run in order]
 ```
@@ -257,3 +271,112 @@ widget:
 
 `${name}` is replaced anywhere in the template; a value that is only `${name}` takes the
 parameter as is (a number, a list). Templates may use other templates.
+
+## Standby screen
+
+What a panel shows while the room is off: logo, site and room, a large clock and date, a
+status line with buttons on the left, and a column of widgets on the right (usually a `light`
+and some presets). It covers the whole screen, rail included.
+
+```yaml
+standby:
+  # Opens when this turns true (and on load while it is). Any condition.
+  when:
+    conditions:
+      - { entity: stage-rack, state: false }
+      - { entity: amp-rack, state: false }
+  idle: 10m # also open after this long untouched (only while `when` is true, if given)
+  logo: themes/logo.png # default: shell.logo
+  name: Example Church # default: the site's name
+  room: Main Auditorium # default: the room's name
+  status: # the line under the date; both dynamic
+    text: "{{ state('stage-rack') ? 'Some systems are on' : 'All systems off' }}"
+    severity: "{{ state('stage-rack') ? 'ok' : 'off' }}" # off / ok / warning / error
+  links: # buttons beside the status; default: Advanced controls → home page
+    - { title: Advanced controls, icon_end: right, tap: { action: navigate, page: power } }
+  button: # the rail button that opens standby, after running `tap`; `false` hides it
+    title: All off
+    icon: power
+    color: $danger
+    confirm: Turn the room off?
+    tap: [...]
+  width: 540 # px of the widget column
+  columns: 1 # the widget column is a grid like a page: columns, rows, gap
+  tokens: {}
+  defaults: {}
+  widgets: [...]
+```
+
+Standby closes when someone goes to a page: a link, a preset, a `navigate` action. Tapping the
+logo in the rail opens it again. `links` and `button` take `title`, `icon`, `icon_end`,
+`color`, `confirm`, `visibility` and `tap`.
+
+### Presets
+
+```yaml
+- type: preset
+  title: Sunday service
+  subtitle: Full audio, stage lights, cameras, ProPresenter
+  icon: music
+  color: $c-video
+  page: audio # opened when the steps are done
+  note: This takes about a minute. You can leave this screen.
+  open_label: Open dashboard # the button that leaves the progress screen early
+  steps:
+    - title: Powering audio rack
+      do: { action: call, entity: amp-rack, call: switch.set, params: { on: true } }
+    - title: Starting the projector
+      do: { action: call, entity: projector, call: power.set, params: { state: 'on' } }
+      until: { entity: projector, state: 'on' } # wait for the device, not just the command
+      timeout: 90s # default 30s
+```
+
+A step runs its `do` actions, then waits for `until` or, without one, for the devices to
+confirm its commands. A step that times out or is refused is marked with a cross and the next
+one starts anyway; the progress screen then stays open instead of opening `page`. Cancel stops
+the remaining steps (what was sent stays sent).
+
+The steps run in the panel, so leaving the progress screen doesn't stop them (the title bar
+shows a chip to reopen it), but closing the dashboard does.
+
+## Lock screen
+
+```yaml
+lock:
+  pin: '1234' # 4–8 digits, in quotes
+  when: { entity: panel-lock, state: true } # locked while true: the booth flips an entity
+  idle: 30m # also lock after this long untouched
+  button: true # Lock in the rail (default: true when there is a PIN)
+  title: Controls are locked
+  message: The production team locked this panel at {time}. Ask someone in the booth.
+  hint: Enter the production PIN
+  status: # a pulsing pill under the message; hidden when the text is empty
+    text: Sunday service is live
+    visibility: { entity: stage-rack, state: true }
+  emergency: # press and hold; works while locked
+    title: House lights to full
+    done: House lights are at full
+    hold: 2s
+    tap: { action: call, entity: house-lights, call: level.set, params: { value: 1 } }
+```
+
+A panel locks while `when` is true, from the rail's Lock button or a `lock` action, or after
+`idle`. The PIN unlocks it; a lock that came from `when` stays open until `when` turns false
+and true again. A lock from the button or `idle` is remembered by the browser, so reloading the
+tablet doesn't open it. `{time}` in `message` is when this panel locked; `title`, `message`,
+`hint` and `status.text` are dynamic.
+
+The server checks the PIN (panels never receive it) and allows 10 wrong tries per address every 5
+minutes. Without a PIN only `when` turning false unlocks, and there is no Lock button.
+
+Its top shows the same logo, site and room as the standby screen (standby's `logo`, `name` and
+`room`, or the shell's logo and the server's names).
+
+The lock screen keeps hands off the controls; it is not a security boundary. A locked panel's
+commands are not refused by the server.
+
+Theme CSS can restyle all three screens: `.screen`, `.wall`, `.glass`, `.standby` (`.brand`,
+`.logo`, `.name`, `.room`, `.time`, `.date`, `.status`, `.state`, `.link`, `.side`), `.boot`
+(`.step` with `.doing`/`.done`/`.failed`, `.btn.open`), `.lockscreen` (`.lockmark`, `.live`, `.emergency`, `.pin`, `.dots`, `.key`),
+`.light-w` (`.lit`, `.bulb`, `.levels`) and `.preset`. The dashboard root gets `is-standby` and
+`is-locked` while they show.

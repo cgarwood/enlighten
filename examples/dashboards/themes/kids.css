@@ -153,3 +153,171 @@
 .rf {
   background: rgba(255, 255, 255, 0.6);
 }
+
+/* ---------- Full-screen pages: standby, lock, preset progress ---------- */
+
+.glass {
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--line);
+  box-shadow: var(--glass-shadow);
+  border-radius: var(--radius);
+}
+.wall::after {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.35) 0%, rgba(255, 255, 255, 0) 60%);
+}
+.wall.blur {
+  filter: blur(16px) brightness(1.05) saturate(1.1);
+}
+
+/* The logo sits on a blue tile, with the room's name large beside it. */
+.standby .layout {
+  padding: 40px 40px 40px 52px;
+}
+.screen .brand {
+  gap: 16px;
+}
+.screen .brand .logo {
+  width: 68px;
+  height: 68px;
+  border-radius: 20px;
+  background: linear-gradient(160deg, #38bdf8, #2563eb);
+  box-shadow: 0 10px 24px -10px #2563eb;
+}
+.screen .brand img {
+  height: 44px;
+}
+.screen .brand .name {
+  font-size: 20px;
+}
+.screen .brand .room {
+  color: var(--text);
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.standby .time {
+  font-size: 120px;
+  font-weight: 800;
+  text-shadow: 0 2px 18px rgba(255, 255, 255, 0.55);
+}
+.standby .date {
+  font-weight: 700;
+  color: var(--text);
+  text-shadow: 0 1px 10px rgba(255, 255, 255, 0.6);
+  margin-top: 8px;
+}
+.standby .status {
+  gap: 14px;
+  margin-top: 36px;
+  font-weight: 700;
+  color: var(--text);
+}
+.standby .status > * {
+  padding: 12px 18px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-shadow);
+  gap: 8px;
+}
+.standby .card {
+  padding: 20px 22px;
+}
+
+.light-w .bulb {
+  background: rgba(18, 50, 74, 0.08);
+}
+.light-w.lit .bulb {
+  background: linear-gradient(160deg, color-mix(in srgb, var(--c) 45%, white), var(--c));
+  color: #fff;
+  box-shadow: 0 8px 24px -6px var(--c);
+}
+.light-w .levels .btn {
+  min-height: 52px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.55));
+}
+.light-w .levels .btn.active {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--c) 65%, white), var(--c));
+}
+
+.preset {
+  gap: 16px;
+  padding: 14px 16px;
+  border-radius: 22px;
+  border: 1px solid #fff;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.6));
+  box-shadow: 0 6px 16px -8px rgba(18, 50, 74, 0.35);
+}
+.preset .ic {
+  width: 60px;
+  height: 60px;
+  border-radius: 18px;
+  color: #fff;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--c) 55%, white), var(--c));
+  box-shadow: 0 8px 18px -8px var(--c);
+}
+.preset .ic svg.i {
+  width: 30px;
+  height: 30px;
+}
+.preset b {
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.boot {
+  background: rgba(18, 50, 74, 0.25);
+  --mark-ink: #fff;
+}
+.boot > .glass {
+  width: min(540px, 100%);
+  background: rgba(255, 255, 255, 0.82);
+}
+.boot h2 {
+  font-weight: 800;
+}
+.boot .step {
+  font-weight: 600;
+}
+.boot .btn.open {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--c) 65%, white), var(--c));
+  border-color: color-mix(in srgb, var(--c) 60%, white);
+  color: #fff;
+  box-shadow:
+    0 8px 20px -8px var(--c),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+
+.lockscreen .clock {
+  font-size: 30px;
+  font-weight: 800;
+}
+.lockscreen .lockmark {
+  background: linear-gradient(160deg, #c4b5fd, #8b5cf6);
+  border: 0;
+  color: #fff;
+  box-shadow: 0 14px 30px -12px #8b5cf6;
+}
+.lockscreen h1 {
+  font-size: 52px;
+  font-weight: 800;
+}
+.lockscreen .key {
+  border-radius: 22px;
+  border: 1px solid #fff;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.6));
+  box-shadow: 0 4px 10px -4px rgba(18, 50, 74, 0.3);
+  font-weight: 700;
+}
+.lockscreen .key:active {
+  background: #e0f2fe;
+}
+.lockscreen .key.plain {
+  background: none;
+  border-color: transparent;
+  box-shadow: none;
+}
