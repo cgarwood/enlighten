@@ -9,6 +9,7 @@
  * concepts match (init, destroy, configUpdated, updateStatus, log), so a Companion module host
  * can later sit behind this same interface.
  */
+import type { DriverAsset, BrowseResult, LocalBrowseRequest } from './browse.ts';
 import type { Availability, LocalEntityDefinition } from './entity.ts';
 import type {
   CapabilityState,
@@ -112,6 +113,19 @@ export interface DriverInstance {
    * panels only show a change as confirmed when the state arrives.
    */
   handleCommand(command: LocalCommand): Promise<void>;
+
+  /**
+   * Answer a browse request for an entity with the `browse` capability: one level of its
+   * tree. Throw a `DriverError` (`not_found` for a path that no longer exists). Required if
+   * any entity has `browse`.
+   */
+  handleBrowse?(request: LocalBrowseRequest): Promise<BrowseResult>;
+
+  /**
+   * Fetch an asset named by an `AssetPath` the driver put in state or a browse answer, such as
+   * a slide thumbnail. Throw `DriverError('not_found', ...)` when there is none.
+   */
+  fetchAsset?(path: string): Promise<DriverAsset>;
 }
 
 export interface Driver {

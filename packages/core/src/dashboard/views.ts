@@ -22,7 +22,8 @@ export interface EntityView {
 /**
  * The value a state map matches on when it doesn't name one, by the first capability the entity
  * has: power state, switch on, mute muted, transport state, selected source, status text,
- * sensor / number / text / datetime value, then level.
+ * sensor / number / text / datetime value, level, climate mode, message shown, then the
+ * sequence's index.
  */
 export function primaryValue(state: EntityState): unknown {
   if (state.power) return state.power.state;
@@ -37,6 +38,8 @@ export function primaryValue(state: EntityState): unknown {
   if (state.datetime) return state.datetime.value;
   if (state.level) return state.level.value;
   if (state.climate) return state.climate.mode;
+  if (state.message) return state.message.visible;
+  if (state.sequence) return state.sequence.index;
   return null;
 }
 

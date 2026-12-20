@@ -8,6 +8,8 @@
  */
 import {
   DriverError,
+  MAX_ASSET_BYTES,
+  type CommandError,
   type CommandResult,
   type DeviceConfig,
   type DeviceSecrets,
@@ -15,10 +17,17 @@ import {
   type Driver,
   type DriverContext,
   type DriverInstance,
+  type LocalBrowseRequest,
   type LocalCommand,
 } from '@enlighten/core';
 import { Backoff, type BackoffOptions } from './backoff.ts';
-import type { ChildMessage, ParentMessage, TelemetryItem } from './ipc.ts';
+import type {
+  AssetOutcome,
+  BrowseOutcome,
+  ChildMessage,
+  ParentMessage,
+  TelemetryItem,
+} from './ipc.ts';
 
 type DriverStatus = Exclude<DeviceStatus, 'disabled'>;
 
@@ -85,6 +94,16 @@ export class DriverHost {
           id: message.id,
           result: await this.#command(message.command),
         });
+        return;
+      case 'browse':
+        this.#send({
+          t: 'browse-result',
+          id: message.id,
+          result: await this.#browse(message.request),
+        });
+        return;
+      case 'asset':
+        this.#send({ t: 'asset-result', id: message.id, result: await this.#asset(message.path) });
         return;
       case 'ping':
         this.#send({ t: 'pong' });
@@ -236,6 +255,53 @@ export class DriverHost {
       this.#log('error', `Command failed: ${describeError(error)}`);
       return { ok: false, error: { code: 'device_error', message: describeError(error) } };
     }
+  }
+
+  async #browse(request: LocalBrowseRequest): Promise<BrowseOutcome> {
+    const instance = this.#instance;
+    if (!instance || this.#phase !== 'connected') {
+      return { ok: false, error: { code: 'unavailable', message: 'The device is not connected' } };
+    }
+    if (!instance.handleBrowse) {
+      return { ok: false, error: { code: 'unsupported', message: 'This driver can’t browse' } };
+    }
+    try {
+      return { ok: true, result: await instance.handleBrowse(request) };
+    } catch (error) {
+      return { ok: false, error: this.#failure('Browse', error) };
+    }
+  }
+
+  async #asset(path: string): Promise<AssetOutcome> {
+    const instance = this.#instance;
+    if (!instance || this.#phase !== 'connected') {
+      return { ok: false, error: { code: 'unavailable', message: 'The device is not connected' } };
+    }
+    if (!instance.fetchAsset) {
+      return { ok: false, error: { code: 'not_found', message: 'This driver has no assets' } };
+    }
+    try {
+      const asset = await instance.fetchAsset(path);
+      if (asset.data.byteLength > MAX_ASSET_BYTES) {
+        return { ok: false, error: { code: 'device_error', message: 'The asset is too large' } };
+      }
+      return {
+        ok: true,
+        contentType: asset.contentType,
+        data: Buffer.from(asset.data.buffer, asset.data.byteOffset, asset.data.byteLength).toString(
+          'base64',
+        ),
+      };
+    } catch (error) {
+      return { ok: false, error: this.#failure('Asset', error) };
+    }
+  }
+
+  /** A `DriverError` passes through; anything else is logged and reported as a device error. */
+  #failure(what: string, error: unknown): CommandError {
+    if (error instanceof DriverError) return { code: error.code, message: error.message };
+    this.#log('error', `${what} failed: ${describeError(error)}`);
+    return { code: 'device_error', message: describeError(error) };
   }
 
   async #stop(): Promise<void> {

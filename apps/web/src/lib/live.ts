@@ -8,8 +8,10 @@
  */
 import { reactive, readonly, shallowReactive } from 'vue';
 import {
+  CAPABILITIES,
   PROTOCOL_VERSION,
   WEBSOCKET_PATH,
+  type BrowseResult,
   type CapabilityType,
   type ClientMessage,
   type Command,
@@ -88,6 +90,12 @@ let subscribedAll = false;
 let telemetrySubscriptions = new Set<string>();
 const confirmTimers = new Map<string, number>();
 const pingsSent = new Map<string, number>();
+/** Browse requests waiting for their answer, by request id. */
+const browses = new Map<
+  string,
+  { resolve: (result: BrowseResult) => void; reject: (error: Error) => void; timer: number }
+>();
+const BROWSE_TIMEOUT_MS = 15_000;
 
 /** Server time minus browser time, in ms. Used to display clocks. */
 let serverOffset = 0;
@@ -132,6 +140,7 @@ export function connect(): void {
     socket = undefined;
     // Nothing in flight can be confirmed any more.
     for (const [k, p] of state.pending) fail(k, p.commandId, 'Connection lost');
+    for (const id of [...browses.keys()]) finishBrowse(id, new Error('Connection lost'));
     if (event.code === CLOSE_UNAUTHORIZED) {
       wanted = false;
       signedOutByServer();
@@ -242,9 +251,13 @@ function receive(message: ServerMessage): void {
         state.entities.get(entityId)?.state as Record<string, unknown> | undefined
       )?.[capability];
       if (current !== undefined && pending.confirmedBy(current)) settle(k);
-      else if (capability === 'trigger') settle(k);
+      // A momentary action (trigger, browse) has no state to wait for.
+      else if (CAPABILITIES[capability as CapabilityType]?.kind === 'momentary') settle(k);
       return;
     }
+    case 'browse-result':
+      finishBrowse(message.id, message.ok ? message.result : new Error(message.error.message));
+      return;
     case 'dashboards-changed':
       state.dashboardsVersion++;
       return;
@@ -316,6 +329,29 @@ export function sendCommand(command: Command, options: SendOptions = {}): void {
     ),
   );
   send({ type: 'command', id, command });
+}
+
+function finishBrowse(id: string, outcome: BrowseResult | Error): void {
+  const waiting = browses.get(id);
+  if (!waiting) return;
+  browses.delete(id);
+  window.clearTimeout(waiting.timer);
+  if (outcome instanceof Error) waiting.reject(outcome);
+  else waiting.resolve(outcome);
+}
+
+/** Read one level of a `browse` entity's tree; `path` null for the top level. */
+export function browse(entityId: string, path: string | null): Promise<BrowseResult> {
+  if (socket?.readyState !== WebSocket.OPEN) return Promise.reject(new Error('Not connected'));
+  const id = `b${nextId++}`;
+  return new Promise((resolve, reject) => {
+    const timer = window.setTimeout(
+      () => finishBrowse(id, new Error('The device did not answer')),
+      BROWSE_TIMEOUT_MS,
+    );
+    browses.set(id, { resolve, reject, timer });
+    send({ type: 'browse', id, entityId, path });
+  });
 }
 
 export function pendingFor(entityId: string, capability: CapabilityType): Pending | undefined {

@@ -49,6 +49,16 @@ export default defineDriver({
         if (!current) throw new DriverError('unavailable', 'The simulator is not running');
         current.profile.handleCommand(command);
       },
+
+      async handleBrowse(request) {
+        if (!current?.profile.browse) throw new DriverError('unsupported', 'Nothing to browse');
+        return current.profile.browse(request);
+      },
+
+      async fetchAsset(path) {
+        if (!current?.profile.asset) throw new DriverError('not_found', 'No such asset');
+        return current.profile.asset(path);
+      },
     };
   },
 });

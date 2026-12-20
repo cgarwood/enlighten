@@ -10,6 +10,10 @@ import {
   isCapabilityType,
   parseEntityId,
   validateActionParams,
+  validateBrowseResult,
+  type BrowseResult,
+  type CommandError,
+  type LocalBrowseRequest,
   type CommandOrigin,
   type CommandResult,
   type CommandErrorCode,
@@ -21,7 +25,24 @@ import type { StateStore } from '../state/store.ts';
 /** Anything that can carry a command to a device; in practice, a driver process. */
 export interface CommandTarget {
   sendCommand(command: LocalCommand): Promise<CommandResult>;
+  browse?: ((request: LocalBrowseRequest) => Promise<BrowseReply>) | undefined;
+  fetchAsset?: ((path: string) => Promise<AssetReply>) | undefined;
 }
+
+/** A driver's browse answer, or why there is none. `result` is checked before use. */
+export type BrowseReply = { ok: true; result: unknown } | { ok: false; error: CommandError };
+export type AssetReply =
+  { ok: true; contentType: string; data: Buffer } | { ok: false; error: CommandError };
+
+export interface RawBrowse {
+  entityId: string;
+  path?: string | null | undefined;
+}
+
+export type BrowseOutcome = { ok: true; result: BrowseResult } | CommandFailure;
+
+/** Reading a large library can take longer than a command. */
+const MIN_BROWSE_TIMEOUT_MS = 10_000;
 
 export interface RawCommand {
   entityId: string;
@@ -91,6 +112,55 @@ export class CommandRouter {
     return this.#sendCoalesced(target, `${raw.entityId}#${command.capability}`, command);
   }
 
+  /** Read one level of a `browse` entity's tree, checking the driver's answer. */
+  async browse(raw: RawBrowse, origin: CommandOrigin): Promise<BrowseOutcome> {
+    const parts = parseEntityId(raw.entityId);
+    const snapshot = parts && this.#store.get(raw.entityId);
+    if (!parts || !snapshot) return fail('unknown_entity', `No entity "${raw.entityId}"`);
+    if (!Object.hasOwn(snapshot.definition.capabilities, 'browse')) {
+      return fail('unsupported', `"${snapshot.definition.name}" can't be browsed`);
+    }
+    if (!snapshot.availability.online) {
+      return fail('unavailable', snapshot.availability.reason ?? 'The device is offline');
+    }
+    const target = this.#targetFor(parts.device);
+    if (!target?.browse) return fail('unavailable', 'The device is not running');
+    this.#log.debug(`browse ${raw.entityId} ${raw.path ?? '(top)'} from ${originLabel(origin)}`);
+
+    const reply = await this.#withTimeout(
+      target.browse({ entity: parts.entity, path: raw.path ?? null }),
+      Math.max(this.#timeoutMs, MIN_BROWSE_TIMEOUT_MS),
+    );
+    if (!reply.ok) return reply;
+    const checked = validateBrowseResult(reply.result);
+    if (!checked.ok) {
+      this.#log.warn(`${raw.entityId} answered a browse with something invalid: ${checked.error}`);
+      return fail('device_error', 'The driver gave an answer that could not be used');
+    }
+    return { ok: true, result: checked.value };
+  }
+
+  async #withTimeout<T extends { ok: boolean }>(
+    work: Promise<T>,
+    timeoutMs: number,
+  ): Promise<T | CommandFailure> {
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<CommandFailure>((resolve) => {
+      timer = setTimeout(
+        () => resolve(fail('timeout', `The device did not answer within ${timeoutMs} ms`)),
+        timeoutMs,
+      );
+    });
+    try {
+      return await Promise.race([
+        work.catch((error: unknown) => fail('device_error', String(error))),
+        timeout,
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   #prepare(
     raw: RawCommand,
   ): { deviceId: string; command: LocalCommand } | { error: CommandFailure } {
@@ -129,22 +199,8 @@ export class CommandRouter {
     return { deviceId: parts.device, command };
   }
 
-  async #send(target: CommandTarget, command: LocalCommand): Promise<CommandResult> {
-    let timer: NodeJS.Timeout | undefined;
-    const timeout = new Promise<CommandResult>((resolve) => {
-      timer = setTimeout(
-        () => resolve(fail('timeout', `The device did not answer within ${this.#timeoutMs} ms`)),
-        this.#timeoutMs,
-      );
-    });
-    try {
-      return await Promise.race([
-        target.sendCommand(command).catch((error: unknown) => fail('device_error', String(error))),
-        timeout,
-      ]);
-    } finally {
-      clearTimeout(timer);
-    }
+  #send(target: CommandTarget, command: LocalCommand): Promise<CommandResult> {
+    return this.#withTimeout(target.sendCommand(command), this.#timeoutMs);
   }
 
   #sendCoalesced(

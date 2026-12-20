@@ -18,6 +18,7 @@ import { newCode, type ScryptCost } from './auth/secrets.ts';
 import { CommandRouter } from './commands/router.ts';
 import { ConfigExportSchema, ConfigStore } from './db/config-store.ts';
 import { DashboardService } from './dashboards/service.ts';
+import { AssetCache } from './drivers/assets.ts';
 import { DeviceError, DeviceManager } from './drivers/device-manager.ts';
 import type { DeviceProcessOptions } from './drivers/device-process.ts';
 import { builtInDrivers, type DriverRegistry } from './drivers/registry.ts';
@@ -134,6 +135,8 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     log: log.child({ component: 'commands' }),
     ...(options.commandTimeoutMs ? { timeoutMs: options.commandTimeoutMs } : {}),
   });
+
+  const assets = new AssetCache({ targetFor: devices.targetFor });
 
   const dashboards = options.dashboardsDir
     ? new DashboardService({
@@ -272,6 +275,36 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     return device ?? reply.code(404).send({ error: 'No such device' });
   });
 
+  // Pictures a device serves for panels (slide thumbnails...), fetched through its driver.
+  app.get<{ Params: { id: string; '*': string } }>(
+    '/api/devices/:id/assets/*',
+    { config: { access: 'signed-in' } },
+    async (request, reply) => {
+      const result = await assets.get(request.params.id, request.params['*']);
+      if (!result.ok) {
+        const status =
+          result.error.code === 'not_found' || result.error.code === 'unknown_entity'
+            ? 404
+            : result.error.code === 'timeout'
+              ? 504
+              : 503;
+        return reply.code(status).send({ error: result.error.message });
+      }
+      // Only pictures, and never anything a browser would run: the response is on our origin.
+      const type = result.contentType.split(';')[0]!.trim().toLowerCase();
+      if (!/^image\/(jpeg|png|gif|webp|svg\+xml)$/.test(type)) {
+        log.warn(`Device ${request.params.id} sent an asset of type ${type}; refused`);
+        return reply.code(502).send({ error: 'The device sent something that is not a picture' });
+      }
+      return reply
+        .type(type)
+        .header('cache-control', 'private, max-age=86400')
+        .header('x-content-type-options', 'nosniff')
+        .header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+        .send(result.data);
+    },
+  );
+
   app.post('/api/devices', async (request, reply) => {
     const body = DeviceCreateBody.safeParse(request.body);
     if (!body.success) return badRequest(reply, body.error);
@@ -305,6 +338,7 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
   app.delete<{ Params: { id: string } }>('/api/devices/:id', async (request, reply) => {
     try {
       await devices.remove(request.params.id);
+      assets.forgetDevice(request.params.id);
       return reply.code(204).send();
     } catch (error) {
       return deviceError(reply, error);

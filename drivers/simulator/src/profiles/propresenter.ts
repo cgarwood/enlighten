@@ -11,6 +11,8 @@
  * - `video-countdown`: the time left in the playing media item
  * - `timer-<uuid>`: "Service countdown" (5 min countdown) and "Sermon" (count up)
  * - `clear-<layer>`, `clear-group-<uuid>` (two), `macro-<uuid>` (three): triggers
+ * - `slides`, `playlist`, `announcement`, a message, props, the stage, capture and the browse
+ *   entities: see propresenter-remote.ts
  */
 import {
   DriverError,
@@ -19,6 +21,7 @@ import {
   type LocalCommand,
   type LocalEntityDefinition,
 } from '@enlighten/core';
+import { createRemote, type SimSlide } from './propresenter-remote.ts';
 import { playhead, unsupported, type ProfileFactory } from './shared.ts';
 
 const TIMER_TOLERANCE_MS = 1_000;
@@ -42,6 +45,27 @@ const SLIDES = [
   'Next week: Family Sunday\nKids join us in the main room',
   'Thank you for worshipping with us',
 ];
+
+/** The section and colour of each slide, as ProPresenter's groups. */
+const GROUPS: [string, string][] = [
+  ['Welcome', '#5c6b7a'],
+  ['Verse 1', '#0077cc'],
+  ['Verse 1', '#0077cc'],
+  ['Chorus', '#cc004e'],
+  ['Verse 2', '#005999'],
+  ['Chorus', '#cc004e'],
+  ['Verse 3', '#003c66'],
+  ['Bridge', '#8a3ffc'],
+  ['Chorus', '#cc004e'],
+  ['Announcements', '#2e9e5b'],
+  ['Announcements', '#2e9e5b'],
+  ['Closing', '#5c6b7a'],
+];
+const DECK: SimSlide[] = SLIDES.map((text, i) => ({
+  text,
+  group: GROUPS[i]![0],
+  color: GROUPS[i]![1],
+}));
 
 const LOOKS = [
   { uuid: '5f0c1a7e-2b4d-4c8e-9a31-6d7e8f901a01', name: 'Default' },
@@ -85,11 +109,19 @@ const CLEAR_GROUPS: { uuid: string; name: string; layers: ClearLayer[] }[] = [
   },
 ];
 
+/** Macros have a colour and an icon in ProPresenter; the driver passes both on. */
 const MACROS = [
-  { uuid: 'c4d5e6f7-0a1b-4c2d-9e3f-5a6b7c8d9e61', name: 'Service start' },
-  { uuid: 'c4d5e6f7-0a1b-4c2d-9e3f-5a6b7c8d9e62', name: 'Sermon' },
-  { uuid: 'c4d5e6f7-0a1b-4c2d-9e3f-5a6b7c8d9e63', name: 'Closing' },
+  { uuid: 'c4d5e6f7-0a1b-4c2d-9e3f-5a6b7c8d9e61', name: 'Service start', color: '#0ea5e9' },
+  { uuid: 'c4d5e6f7-0a1b-4c2d-9e3f-5a6b7c8d9e62', name: 'Sermon', color: '#22c55e' },
+  { uuid: 'c4d5e6f7-0a1b-4c2d-9e3f-5a6b7c8d9e63', name: 'Closing', color: '#a855f7' },
 ];
+
+/** A macro icon, as ProPresenter serves one: a small SVG (a lightning bolt here). */
+const MACRO_ICON = new TextEncoder().encode(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">' +
+    '<path d="M13 2 4 14h7l-1 8 9-12h-7z" fill="none" stroke="#fff" stroke-width="2" ' +
+    'stroke-linejoin="round"/></svg>',
+);
 
 interface Item {
   name: string;
@@ -176,6 +208,18 @@ export const propresenterProfile: ProfileFactory = (env) => {
   const positionOf = (state: LayerState) =>
     state.playing ? state.ms + (Date.now() - state.at) : state.ms;
 
+  const remote = createRemote(env, {
+    title: PRESENTATION,
+    slides: DECK,
+    index: () => slideIndex,
+    go: (index) =>
+      env.later(() => {
+        slideIndex = index;
+        slideShowing = true;
+        publishSlide();
+      }),
+  });
+
   const entities = (): LocalEntityDefinition[] => [
     { key: 'next', name: 'Next slide', capabilities: { trigger: {} } },
     { key: 'previous', name: 'Previous slide', capabilities: { trigger: {} } },
@@ -219,7 +263,10 @@ export const propresenterProfile: ProfileFactory = (env) => {
       key: `macro-${keySegment(macro.uuid)}`,
       name: macro.name,
       capabilities: { trigger: {} },
+      color: macro.color,
+      image: `macro/${macro.uuid}/1`,
     })),
+    ...remote.entities(),
   ];
 
   // --- state -------------------------------------------------------------------------------
@@ -233,6 +280,7 @@ export const propresenterProfile: ProfileFactory = (env) => {
       value: slideShowing ? (SLIDES[slideIndex] ?? '') : '',
       severity: 'ok',
     });
+    remote.publishSlides();
   };
 
   const publishLook = () =>
@@ -376,11 +424,19 @@ export const propresenterProfile: ProfileFactory = (env) => {
       for (const key of screens.keys()) publishScreen(key);
       for (const { key } of LAYERS) setLayer(key, {});
       for (const timer of timers.values()) publishTimer(timer);
+      remote.publish();
       ctx.log('info', `Simulating ProPresenter with "${PRESENTATION}" loaded`);
     },
 
+    browse: (request) => remote.browse(request),
+    asset: (path) =>
+      MACROS.some((m) => path === `macro/${m.uuid}/1`)
+        ? Promise.resolve({ contentType: 'image/svg+xml', data: MACRO_ICON })
+        : remote.asset(path),
+
     handleCommand(command) {
       const { entity, capability } = command;
+      if (remote.handleCommand(command)) return;
 
       if ((entity === 'next' || entity === 'previous') && capability === 'trigger') {
         env.later(() => {

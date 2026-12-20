@@ -10,6 +10,11 @@
  * - `media`, `audio`: transport, now-playing and a playhead clock. ProPresenter calls the media
  *   transport layer "presentation".
  * - `clear-<layer>` per layer, `clear-group-<uuid>` per clear group, `macro-<uuid>` per macro.
+ * - `slides`, `playlist`, `announcement`: sequences (decks.ts).
+ * - `message-<uuid>`, `prop-<uuid>`, `stage-message`, `stage-screen-<uuid>`, `capture`
+ *   (extras.ts).
+ * - `library`, `playlists`, `media-library`, `audio-library`: browse, plus thumbnails
+ *   (library.ts).
  *
  * State arrives on one `POST /v1/status/updates` stream; the lists that have no stream (looks,
  * macros, clear groups) are re-read every minute. Protocol details and their uncertainties are
@@ -24,7 +29,12 @@ import {
   type LocalCommand,
   type LocalEntityDefinition,
 } from '@enlighten/core';
+import { createApi, HttpError, type Part, type PartContext } from './api.ts';
+import { parseStyledList, type StyledItem } from './content.ts';
 import { shouldResendClock } from './clock.ts';
+import { Decks } from './decks.ts';
+import { Extras } from './extras.ts';
+import { Library } from './library.ts';
 import { manifest } from './manifest.ts';
 import {
   CLEAR_LAYERS,
@@ -36,7 +46,6 @@ import {
   parseIdList,
   parseRejectedUrls,
   parseSeconds,
-  parseSlideIndex,
   parseTimeText,
   parseTimerConfigs,
   parseTimerStatuses,
@@ -58,6 +67,8 @@ export interface ProPresenterTimings {
   listRefreshMs: number;
   /** A video countdown whose value hasn't changed for this long is shown as stopped. */
   countdownStallMs: number;
+  /** How often to read the announcement's slide while one is showing (it has no stream). */
+  announcementPollMs: number;
 }
 
 const DEFAULT_TIMINGS: ProPresenterTimings = {
@@ -65,6 +76,7 @@ const DEFAULT_TIMINGS: ProPresenterTimings = {
   idleCheckMs: 10_000,
   listRefreshMs: 60_000,
   countdownStallMs: 1_500,
+  announcementPollMs: 1_000,
 };
 
 /** ProPresenter reports timers in whole seconds, so a prediction can be a second out. */
@@ -89,16 +101,11 @@ const clearLayerKey = (layer: string) => `clear-${layer.replace(/_/g, '-')}`;
 const named = (item: ItemId, fallback: string) =>
   item.name.trim() || `${fallback} ${item.index + 1}`;
 
-class HttpError extends Error {
-  readonly status: number;
-  readonly body: unknown;
-
-  constructor(status: number, body: unknown) {
-    super(`ProPresenter answered HTTP ${status}`);
-    this.status = status;
-    this.body = body;
-  }
-}
+/** A macro's or clear group's colour and icon, for its entity. */
+const styled = (item: StyledItem) => ({
+  ...(item.color ? { color: item.color } : {}),
+  ...(item.image ? { image: item.image } : {}),
+});
 
 /** Create the driver; tests pass shorter timings. */
 export function createProPresenterDriver(timings: Partial<ProPresenterTimings> = {}) {
@@ -117,8 +124,8 @@ export function createProPresenterDriver(timings: Partial<ProPresenterTimings> =
       let timers = new Map<string, TimerConfig>();
       let looks: ItemId[] = [];
       let lookIndex: number | undefined;
-      let macros: ItemId[] = [];
-      let clearGroups: ItemId[] = [];
+      let macros: StyledItem[] = [];
+      let clearGroups: StyledItem[] = [];
       let entitySignature = '';
       let timersRefresh: Promise<void> | undefined;
       let ready = false;
@@ -132,36 +139,28 @@ export function createProPresenterDriver(timings: Partial<ProPresenterTimings> =
       const clocks = new Map<string, ClockState>();
       let countdownMs: number | undefined;
 
-      // --- HTTP -------------------------------------------------------------------------------
+      // --- HTTP and parts ---------------------------------------------------------------------
 
-      async function request(method: 'GET' | 'PUT', path: string, body?: unknown) {
-        const response = await fetch(base + path, {
-          method,
-          signal: AbortSignal.timeout(t.requestTimeoutMs),
-          ...(body === undefined
-            ? {}
-            : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }),
-        });
-        const text = await response.text();
-        let parsed: unknown = text;
-        try {
-          parsed = text === '' ? undefined : JSON.parse(text);
-        } catch {
-          // not JSON: keep the text
-        }
-        if (!response.ok) throw new HttpError(response.status, parsed);
-        return parsed;
-      }
+      const api = createApi({ base: () => base, timeoutMs: t.requestTimeoutMs, log: ctx.log });
+      const { request, tryGet } = api;
 
-      /** A GET whose failure only costs us that piece of state. */
-      async function tryGet(path: string): Promise<unknown> {
-        try {
-          return await request('GET', path);
-        } catch (error) {
-          ctx.log('debug', `GET ${path} failed: ${(error as Error).message}`);
-          return undefined;
-        }
-      }
+      const partContext: PartContext = {
+        api,
+        // Nothing is reported before the entities are declared.
+        updateState: (key, capability, state) => {
+          if (ready) ctx.updateState(key, capability, state);
+        },
+        log: ctx.log,
+        entitiesChanged: () => {
+          if (ready) publishEntities();
+        },
+      };
+      const decks = new Decks(partContext, { announcementPollMs: t.announcementPollMs });
+      const extras = new Extras(partContext);
+      const library = new Library(partContext);
+      library.liveUuid = () => decks.slides.presentation?.id.uuid;
+      const parts: Part[] = [decks, extras, library];
+      const streams = [...new Set([...STREAMS, ...parts.flatMap((p) => p.streams)])];
 
       // --- entities ---------------------------------------------------------------------------
 
@@ -198,15 +197,18 @@ export function createProPresenterDriver(timings: Partial<ProPresenterTimings> =
             capabilities: { trigger: {} },
           })),
           ...clearGroups.map((group) => ({
-            key: clearGroupKey(group.uuid),
-            name: named(group, 'Clear group'),
+            key: clearGroupKey(group.id.uuid),
+            name: named(group.id, 'Clear group'),
             capabilities: { trigger: {} },
+            ...styled(group),
           })),
           ...macros.map((macro) => ({
-            key: macroKey(macro.uuid),
-            name: named(macro, 'Macro'),
+            key: macroKey(macro.id.uuid),
+            name: named(macro.id, 'Macro'),
             capabilities: { trigger: {} },
+            ...styled(macro),
           })),
+          ...parts.flatMap((part) => part.entities()),
         ];
         // Two items with the same UUID would make duplicate keys; keep the first.
         const seen = new Set<string>();
@@ -370,6 +372,10 @@ export function createProPresenterDriver(timings: Partial<ProPresenterTimings> =
       }
 
       function applyUpdate(url: string, data: unknown) {
+        // A part that handles a stream alone returns true; shared streams fall through.
+        let handled = false;
+        for (const part of parts) handled = part.apply(url, data) || handled;
+        if (handled) return;
         switch (url) {
           case 'status/slide':
             slideText = currentSlideText(data) ?? '';
@@ -379,16 +385,8 @@ export function createProPresenterDriver(timings: Partial<ProPresenterTimings> =
             slideShowing = slideLayerShowing(data);
             publishSlide();
             return;
-          case 'presentation/slide_index': {
-            const index = parseSlideIndex(data);
-            ctx.updateState('presentation', 'status', {
-              value: index
-                ? `${index.presentation} · slide ${index.index + 1}${index.total ? ` of ${index.total}` : ''}`
-                : '',
-              severity: 'ok',
-            });
-            return;
-          }
+          case 'presentation/slide_index':
+            return; // the slides deck reports it, with a slide count it trusts (decks.ts)
           case 'timer/system_time':
             return; // heartbeat only
           case 'timers':
@@ -439,13 +437,13 @@ export function createProPresenterDriver(timings: Partial<ProPresenterTimings> =
           tryGet('/v1/clear/groups'),
         ]);
         if (lookList !== undefined) looks = parseIdList(lookList);
-        if (macroList !== undefined) macros = parseIdList(macroList);
-        if (groupList !== undefined) clearGroups = parseIdList(groupList);
+        if (macroList !== undefined) macros = parseStyledList(macroList, 'macro');
+        if (groupList !== undefined) clearGroups = parseStyledList(groupList, 'clear-group');
       }
 
       async function refreshLists() {
         const gen = generation;
-        await loadLists();
+        await Promise.all([loadLists(), ...parts.map((part) => part.refresh())]);
         if (gen !== generation || !ready) return;
         publishEntities();
         publishLook();
@@ -454,7 +452,7 @@ export function createProPresenterDriver(timings: Partial<ProPresenterTimings> =
       // --- the update stream ------------------------------------------------------------------
 
       async function openStream(gen: number) {
-        let urls: string[] = [...STREAMS];
+        let urls: string[] = [...streams];
         for (let attempt = 0; attempt < 2; attempt++) {
           const controller = new AbortController();
           stream = controller;
@@ -524,33 +522,7 @@ export function createProPresenterDriver(timings: Partial<ProPresenterTimings> =
 
       // --- commands ---------------------------------------------------------------------------
 
-      async function send(method: 'GET' | 'PUT', path: string, body?: unknown) {
-        try {
-          await request(method, path, body);
-        } catch (error) {
-          if (error instanceof HttpError) {
-            if (error.status === 404) {
-              // Also what ProPresenter answers when there is nothing to act on, such as
-              // "next" with no audio playlist loaded (seen on ProPresenter 22).
-              throw new DriverError(
-                'invalid_params',
-                'ProPresenter found nothing to do that with (is anything loaded?)',
-              );
-            }
-            if (error.status === 400) {
-              throw new DriverError('invalid_params', 'ProPresenter refused the request');
-            }
-            throw new DriverError('device_error', error.message);
-          }
-          if ((error as Error).name === 'TimeoutError') {
-            throw new DriverError('timeout', "ProPresenter didn't answer");
-          }
-          throw new DriverError(
-            'unavailable',
-            `Can't reach ProPresenter: ${(error as Error).message}`,
-          );
-        }
-      }
+      const send = api.send;
 
       const unsupported = (command: LocalCommand): never => {
         throw new DriverError(
@@ -560,6 +532,10 @@ export function createProPresenterDriver(timings: Partial<ProPresenterTimings> =
       };
 
       async function handleCommand(command: LocalCommand): Promise<void> {
+        for (const part of parts) {
+          const handled = part.command(command);
+          if (handled) return handled;
+        }
         const { entity, capability, action } = command;
         const id = (uuid: string) => encodeURIComponent(uuid);
 
@@ -570,13 +546,13 @@ export function createProPresenterDriver(timings: Partial<ProPresenterTimings> =
         const layer = CLEAR_LAYERS.find(([name]) => clearLayerKey(name) === entity);
         if (layer && capability === 'trigger') return send('GET', `/v1/clear/layer/${layer[0]}`);
 
-        const group = clearGroups.find((g) => clearGroupKey(g.uuid) === entity);
+        const group = clearGroups.find((g) => clearGroupKey(g.id.uuid) === entity);
         if (group && capability === 'trigger') {
-          return send('GET', `/v1/clear/group/${id(group.uuid)}/trigger`);
+          return send('GET', `/v1/clear/group/${id(group.id.uuid)}/trigger`);
         }
-        const macro = macros.find((m) => macroKey(m.uuid) === entity);
+        const macro = macros.find((m) => macroKey(m.id.uuid) === entity);
         if (macro && capability === 'trigger') {
-          return send('GET', `/v1/macro/${id(macro.uuid)}/trigger`);
+          return send('GET', `/v1/macro/${id(macro.id.uuid)}/trigger`);
         }
 
         if (entity === 'look' && command.capability === 'source-select') {
@@ -661,10 +637,16 @@ export function createProPresenterDriver(timings: Partial<ProPresenterTimings> =
           `Connected to ${version.hostDescription || 'ProPresenter'} (${version.name})`,
         );
 
-        const [timerList] = await Promise.all([tryGet('/v1/timers'), loadLists()]);
+        const [timerList] = await Promise.all([
+          tryGet('/v1/timers'),
+          loadLists(),
+          ...parts.map((part) => part.load()),
+        ]);
+        if (gen !== generation) return;
         if (timerList !== undefined) applyTimerList(timerList);
         ready = true;
         publishEntities();
+        for (const part of parts) part.publish();
         publishLook();
         for (const screen of SCREENS) publishScreen(screen.key);
         for (const layer of LAYERS) publishTransport(layer.key);
@@ -709,8 +691,11 @@ export function createProPresenterDriver(timings: Partial<ProPresenterTimings> =
           clocks.clear();
           timerStatus.clear();
           countdownMs = undefined;
+          for (const part of parts) part.reset();
         },
         handleCommand,
+        handleBrowse: (request) => library.browse(request),
+        fetchAsset: (path) => library.fetchAsset(path),
       };
     },
   });

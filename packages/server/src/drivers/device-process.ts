@@ -10,13 +10,15 @@ import { fork, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 import type {
+  CommandError,
   CommandResult,
   DeviceConfig,
   DeviceSecrets,
+  LocalBrowseRequest,
   LocalCommand,
   LogLevel,
 } from '@enlighten/core';
-import type { CommandTarget } from '../commands/router.ts';
+import type { AssetReply, BrowseReply, CommandTarget } from '../commands/router.ts';
 import type { Logger } from '../logger.ts';
 import type { StateStore } from '../state/store.ts';
 import { Backoff, type BackoffOptions } from './backoff.ts';
@@ -42,13 +44,17 @@ export interface DeviceProcessOptions {
   stopTimeoutMs?: number;
 }
 
-interface PendingCommand {
-  resolve: (result: CommandResult) => void;
+interface PendingRequest {
+  resolve: (result: unknown) => void;
+  /** The answer to give if the child never answers or goes away. */
+  fail: (error: CommandError) => unknown;
   timer: NodeJS.Timeout;
 }
 
-/** Abandon a command the child never answered after this long, so the map can't grow. */
-const PENDING_COMMAND_LIMIT_MS = 30_000;
+const failed = (error: CommandError) => ({ ok: false as const, error });
+
+/** Abandon a request the child never answered after this long, so the map can't grow. */
+const PENDING_REQUEST_LIMIT_MS = 30_000;
 
 export class DeviceProcess implements CommandTarget {
   readonly deviceId: string;
@@ -66,8 +72,8 @@ export class DeviceProcess implements CommandTarget {
   #heartbeatTimer: NodeJS.Timeout | undefined;
   #lastPong = 0;
   #spawnedAt = 0;
-  #nextCommandId = 1;
-  #pending = new Map<number, PendingCommand>();
+  #nextRequestId = 1;
+  #pending = new Map<number, PendingRequest>();
   #exited: Promise<void> = Promise.resolve();
 
   constructor(options: DeviceProcessOptions) {
@@ -113,21 +119,41 @@ export class DeviceProcess implements CommandTarget {
   }
 
   sendCommand(command: LocalCommand): Promise<CommandResult> {
+    return this.#request((id) => ({ t: 'command', id, command }), failed);
+  }
+
+  /** Ask the driver for one level of a browse entity's tree. */
+  browse(request: LocalBrowseRequest): Promise<BrowseReply> {
+    return this.#request((id) => ({ t: 'browse', id, request }), failed);
+  }
+
+  /** Ask the driver for an asset, such as a thumbnail. */
+  fetchAsset(path: string): Promise<AssetReply> {
+    return this.#request((id) => ({ t: 'asset', id, path }), failed);
+  }
+
+  /** Send a request to the child and wait for the answer with the same id. */
+  #request<T>(build: (id: number) => ParentMessage, fail: (error: CommandError) => T): Promise<T> {
     if (!this.#child) {
-      return Promise.resolve({
-        ok: false,
-        error: { code: 'unavailable', message: 'The driver is not running' },
-      });
+      return Promise.resolve(fail({ code: 'unavailable', message: 'The driver is not running' }));
     }
-    const id = this.#nextCommandId++;
-    return new Promise((resolve) => {
+    const id = this.#nextRequestId++;
+    return new Promise<T>((resolve) => {
       const timer = setTimeout(() => {
         this.#pending.delete(id);
-        resolve({ ok: false, error: { code: 'timeout', message: 'The driver did not answer' } });
-      }, PENDING_COMMAND_LIMIT_MS);
-      this.#pending.set(id, { resolve, timer });
-      this.#post({ t: 'command', id, command });
+        resolve(fail({ code: 'timeout', message: 'The driver did not answer' }));
+      }, PENDING_REQUEST_LIMIT_MS);
+      this.#pending.set(id, { resolve: resolve as (result: unknown) => void, fail, timer });
+      this.#post(build(id));
     });
+  }
+
+  #settle(id: number, result: unknown): void {
+    const pending = this.#pending.get(id);
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    this.#pending.delete(id);
+    pending.resolve(result);
   }
 
   #spawn(): void {
@@ -193,12 +219,22 @@ export class DeviceProcess implements CommandTarget {
           store.publishTelemetry(this.deviceId, frame.key, frame.capability, frame.values);
         }
         break;
-      case 'command-result': {
-        const pending = this.#pending.get(message.id);
-        if (!pending) break;
-        clearTimeout(pending.timer);
-        this.#pending.delete(message.id);
-        pending.resolve(message.result);
+      case 'command-result':
+      case 'browse-result':
+        this.#settle(message.id, message.result);
+        break;
+      case 'asset-result': {
+        const { result } = message;
+        this.#settle(
+          message.id,
+          result.ok
+            ? {
+                ok: true,
+                contentType: result.contentType,
+                data: Buffer.from(result.data, 'base64'),
+              }
+            : result,
+        );
         break;
       }
       case 'pong':
@@ -217,10 +253,7 @@ export class DeviceProcess implements CommandTarget {
     clearInterval(this.#heartbeatTimer);
     for (const [id, pending] of this.#pending) {
       clearTimeout(pending.timer);
-      pending.resolve({
-        ok: false,
-        error: { code: 'unavailable', message: 'The driver process stopped' },
-      });
+      pending.resolve(pending.fail({ code: 'unavailable', message: 'The driver process stopped' }));
       this.#pending.delete(id);
     }
     if (this.#stopping) return;

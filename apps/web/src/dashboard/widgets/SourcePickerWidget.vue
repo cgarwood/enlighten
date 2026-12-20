@@ -55,7 +55,7 @@ async function choose(id: string) {
 </script>
 
 <template>
-  <section class="card picker">
+  <section class="card picker" :class="{ compact: widget.compact }">
     <div v-if="widget.title" class="label">{{ ctx.text('title') }}</div>
     <div
       class="options"

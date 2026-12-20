@@ -128,25 +128,33 @@ An entity has **at most one capability of each type**. A mixer channel is one en
 `level` and `mute`; an ATEM M/E is four entities (program, preview, cut, auto). If a device
 has two of the same thing, make two entities.
 
-| Capability      | State                                                                      | Actions                                        | Notes                                                                      |
-| --------------- | -------------------------------------------------------------------------- | ---------------------------------------------- | -------------------------------------------------------------------------- |
-| `level`         | `{ value: 0–1, db? }`                                                      | `set { value }`                                | Normalized fader position. Report `db` if the device gives one.            |
-| `mute`          | `{ muted }`                                                                | `set { muted }`, `toggle`                      |                                                                            |
-| `power`         | `{ state }`                                                                | `set { state: on/off/standby }`, `toggle`      | States: `on`, `off`, `standby`, `turning-on`, `turning-off`, `unknown`.    |
-| `source-select` | `{ selected, options[] }`                                                  | `select { option }`                            | Options are in state because devices rename them live.                     |
-| `transport`     | `{ state: playing/paused/stopped }`                                        | `play`, `pause`, `stop`, `next`, `previous`    | List supported actions in metadata.                                        |
-| `trigger`       | none                                                                       | `fire`                                         | Cut, auto, a macro, a cue.                                                 |
-| `now-playing`   | `{ title?, artist?, album?, artworkUrl? }`                                 | none                                           | Position goes on a `clock`.                                                |
-| `status`        | `{ value, severity }`                                                      | none                                           | Read-only text.                                                            |
-| `clock`         | see below                                                                  | `start`, `stop`, `reset`, `setDuration { ms }` | Set `controllable: true` in metadata if it takes actions.                  |
-| `meter`         | telemetry                                                                  | none                                           | See below.                                                                 |
-| `switch`        | `{ on }`                                                                   | `set { on }`, `toggle`                         | An on/off flag that isn't a device's power (a relay, a helper).            |
-| `sensor`        | `{ value: number/string/boolean/null }`                                    | none                                           | Read-only reading; `unit` and `deviceClass` in metadata.                   |
-| `number`        | `{ value }`                                                                | `set { value }`                                | `min`, `max`, `step`, `unit` in metadata; reject values outside the range. |
-| `text`          | `{ value }`                                                                | `set { value }`                                | Length limits, `pattern` and `password` in metadata.                       |
-| `datetime`      | `{ value: ISO 8601 or null }`                                              | `set { value }`                                | `YYYY-MM-DD`, `HH:MM[:SS]` or both; `hasDate`, `hasTime` in metadata.      |
-| `climate`       | `{ mode, action?, current?, target?, targetLow?, targetHigh?, humidity? }` | `setMode { mode }`, `setTarget`                | Unit, range and `modes` in metadata.                                       |
-| `color`         | `{ mode: temperature/hs/null, kelvin?, hue?, saturation? }`                | `setTemperature { kelvin }`, `setHs`           | A light's colour; supported `modes` and kelvin range in metadata.          |
+If the device gives a thing its own colour or picture, as ProPresenter does for macros, pass
+them on: `color` (`#rrggbb`) and `image` (an asset path, see
+[Browsing and pictures](#browsing-and-pictures)) on the entity definition. Panels use them as
+the widget's accent and icon unless the dashboard sets its own.
+
+| Capability      | State                                                                      | Actions                                        | Notes                                                                       |
+| --------------- | -------------------------------------------------------------------------- | ---------------------------------------------- | --------------------------------------------------------------------------- |
+| `level`         | `{ value: 0–1, db? }`                                                      | `set { value }`                                | Normalized fader position. Report `db` if the device gives one.             |
+| `mute`          | `{ muted }`                                                                | `set { muted }`, `toggle`                      |                                                                             |
+| `power`         | `{ state }`                                                                | `set { state: on/off/standby }`, `toggle`      | States: `on`, `off`, `standby`, `turning-on`, `turning-off`, `unknown`.     |
+| `source-select` | `{ selected, options[] }`                                                  | `select { option }`                            | Options are in state because devices rename them live.                      |
+| `transport`     | `{ state: playing/paused/stopped }`                                        | `play`, `pause`, `stop`, `next`, `previous`    | List supported actions in metadata.                                         |
+| `trigger`       | none                                                                       | `fire`                                         | Cut, auto, a macro, a cue.                                                  |
+| `now-playing`   | `{ title?, artist?, album?, artworkUrl? }`                                 | none                                           | Position goes on a `clock`.                                                 |
+| `status`        | `{ value, severity }`                                                      | none                                           | Read-only text.                                                             |
+| `clock`         | see below                                                                  | `start`, `stop`, `reset`, `setDuration { ms }` | Set `controllable: true` in metadata if it takes actions.                   |
+| `meter`         | telemetry                                                                  | none                                           | See below.                                                                  |
+| `switch`        | `{ on }`                                                                   | `set { on }`, `toggle`                         | An on/off flag that isn't a device's power (a relay, a helper).             |
+| `sensor`        | `{ value: number/string/boolean/null }`                                    | none                                           | Read-only reading; `unit` and `deviceClass` in metadata.                    |
+| `number`        | `{ value }`                                                                | `set { value }`                                | `min`, `max`, `step`, `unit` in metadata; reject values outside the range.  |
+| `text`          | `{ value }`                                                                | `set { value }`                                | Length limits, `pattern` and `password` in metadata.                        |
+| `datetime`      | `{ value: ISO 8601 or null }`                                              | `set { value }`                                | `YYYY-MM-DD`, `HH:MM[:SS]` or both; `hasDate`, `hasTime` in metadata.       |
+| `climate`       | `{ mode, action?, current?, target?, targetLow?, targetHigh?, humidity? }` | `setMode { mode }`, `setTarget`                | Unit, range and `modes` in metadata.                                        |
+| `color`         | `{ mode: temperature/hs/null, kelvin?, hue?, saturation? }`                | `setTemperature { kelvin }`, `setHs`           | A light's colour; supported `modes` and kelvin range in metadata.           |
+| `sequence`      | `{ index, count, title?, items?[] }`                                       | `next`, `previous`, `go { index, id? }`        | Slides, a playlist, a cue list. `goTo: false` in metadata if it only steps. |
+| `message`       | `{ visible, text, fields[] }`                                              | `show { fields? }`, `hide`                     | An audience message with fields to fill in (`{name}` in `text`).            |
+| `browse`        | none                                                                       | `fire { path }`                                | A tree read on demand; see [Browsing](#browsing-and-pictures).              |
 
 The catalog, with full schemas, is in
 [`packages/core/src/capabilities.ts`](../packages/core/src/capabilities.ts).
@@ -161,16 +169,33 @@ That way the panel shows what the device actually did, not what was asked for.
 
 Throw `DriverError(code, message)` with one of these codes; the message is shown to the user:
 
-| Code             | Meaning                                             |
-| ---------------- | --------------------------------------------------- |
-| `invalid_params` | The device doesn't have that input, preset, etc.    |
-| `unsupported`    | This entity can't do that.                          |
-| `unavailable`    | The device or entity can't take commands right now. |
-| `device_error`   | The device refused (e.g. `NAK`).                    |
-| `timeout`        | The device didn't answer.                           |
+| Code             | Meaning                                              |
+| ---------------- | ---------------------------------------------------- |
+| `invalid_params` | The device doesn't have that input, preset, etc.     |
+| `unsupported`    | This entity can't do that.                           |
+| `not_found`      | The item asked for no longer exists (browse, asset). |
+| `unavailable`    | The device or entity can't take commands right now.  |
+| `device_error`   | The device refused (e.g. `NAK`).                     |
+| `timeout`        | The device didn't answer.                            |
 
 Any other thrown error is reported as `device_error`. The server also times commands out
 after 5 s whatever the driver does.
+
+### Browsing and pictures
+
+Some things are too big to push as state: a presentation library, a media bin. An entity with
+`browse` is read a level at a time. Implement `handleBrowse({ entity, path })` and return
+`{ path, title, parent?, items[] }`; `path` is `null` for the top level, and each item's `path`
+is a string you make up and get back, either to open it (`folder: true`) or in
+`browse.fire { path }` (`fire: true`). Validate every path you are given: it comes from a
+panel. Throw `DriverError('not_found', …)` for one that no longer exists.
+
+Pictures (slide thumbnails, artwork) go in `image` on a browse item or a sequence item, as a
+path into the device: `presentation/<uuid>/3/<version>`. Implement `fetchAsset(path)` to return
+`{ contentType, data }`; the server serves it at `/api/devices/<device>/assets/<path>`, caches
+it for an hour (64 MB in all) and allows only images, up to 8 MB each. Put a version in the
+path, such as a hash of the content, whenever the picture can change, because panels cache it
+for a day.
 
 ### Clocks
 

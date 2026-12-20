@@ -4,10 +4,13 @@
  */
 import {
   DriverError,
+  type BrowseResult,
   type CapabilityMeta,
   type ClockState,
   type DeviceConfig,
+  type DriverAsset,
   type DriverContext,
+  type LocalBrowseRequest,
   type LocalCommand,
 } from '@enlighten/core';
 
@@ -17,6 +20,10 @@ export interface SimProfile {
   start(config: DeviceConfig): void;
   /** Accept a command; the new state must be reported later, through `env.later`. */
   handleCommand(command: LocalCommand): void;
+  /** Answer a browse request, for profiles with `browse` entities. */
+  browse?(request: LocalBrowseRequest): Promise<BrowseResult>;
+  /** Serve an asset (a thumbnail) named in state or a browse answer. */
+  asset?(path: string): Promise<DriverAsset>;
 }
 
 export type ProfileFactory = (env: SimEnv) => SimProfile;

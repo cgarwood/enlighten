@@ -4,6 +4,9 @@ import {
   defineDriver,
   type DriverContext,
   type DriverInstance,
+  type BrowseResult,
+  type DriverAsset,
+  type LocalBrowseRequest,
   type LocalCommand,
 } from '@enlighten/core';
 import { DriverHost } from './host.ts';
@@ -17,6 +20,8 @@ class ScriptedDriver implements DriverInstance {
   failInit: Error | undefined;
   onInit: (() => void) | undefined;
   onCommand: ((command: LocalCommand) => Promise<void>) | undefined;
+  onBrowse: ((request: LocalBrowseRequest) => Promise<BrowseResult>) | undefined;
+  onAsset: ((path: string) => Promise<DriverAsset>) | undefined;
 
   constructor(ctx: DriverContext) {
     this.ctx = ctx;
@@ -34,6 +39,16 @@ class ScriptedDriver implements DriverInstance {
 
   async handleCommand(command: LocalCommand): Promise<void> {
     await this.onCommand?.(command);
+  }
+
+  async handleBrowse(request: LocalBrowseRequest): Promise<BrowseResult> {
+    if (!this.onBrowse) throw new DriverError('unsupported', 'no browse scripted');
+    return this.onBrowse(request);
+  }
+
+  async fetchAsset(path: string): Promise<DriverAsset> {
+    if (!this.onAsset) throw new DriverError('not_found', 'no asset scripted');
+    return this.onAsset(path);
   }
 }
 
@@ -215,6 +230,60 @@ describe('DriverHost', () => {
     expect(sent.at(-1)).toMatchObject({
       result: { ok: false, error: { code: 'device_error', message: 'oops' } },
     });
+  });
+
+  it('answers browse requests and maps their errors', async () => {
+    const request = { entity: 'library', path: null };
+    await host.handle({ t: 'browse', id: 1, request });
+    expect(sent.at(-1)).toMatchObject({
+      t: 'browse-result',
+      result: { ok: false, error: { code: 'unavailable' } },
+    });
+
+    await start();
+    const answer: BrowseResult = { path: null, title: 'Library', items: [] };
+    driver.onBrowse = async (r) => ({ ...answer, title: `${r.entity} top` });
+    await host.handle({ t: 'browse', id: 2, request });
+    expect(sent.at(-1)).toEqual({
+      t: 'browse-result',
+      id: 2,
+      result: { ok: true, result: { ...answer, title: 'library top' } },
+    });
+
+    driver.onBrowse = async () => {
+      throw new DriverError('not_found', 'Gone');
+    };
+    await host.handle({ t: 'browse', id: 3, request });
+    expect(sent.at(-1)).toEqual({
+      t: 'browse-result',
+      id: 3,
+      result: { ok: false, error: { code: 'not_found', message: 'Gone' } },
+    });
+  });
+
+  it('sends assets as base64 and refuses oversized ones', async () => {
+    await start();
+    driver.onAsset = async (path) => ({
+      contentType: 'image/png',
+      data: new TextEncoder().encode(`png:${path}`),
+    });
+    await host.handle({ t: 'asset', id: 1, path: 'thumb/1' });
+    expect(sent.at(-1)).toEqual({
+      t: 'asset-result',
+      id: 1,
+      result: {
+        ok: true,
+        contentType: 'image/png',
+        data: Buffer.from('png:thumb/1').toString('base64'),
+      },
+    });
+
+    driver.onAsset = async () => ({
+      contentType: 'image/png',
+      data: new Uint8Array(9 * 1024 * 1024),
+    });
+    await host.handle({ t: 'asset', id: 2, path: 'big' });
+    expect(sent.at(-1)).toMatchObject({ result: { ok: false, error: { code: 'device_error' } } });
   });
 
   it('reconnects with the new config when the driver has no configUpdated', async () => {

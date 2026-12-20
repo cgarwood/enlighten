@@ -43,6 +43,26 @@ pp-presentation: propresenter-screens-sim/presentation
 pp-clear: propresenter-screens-sim/clear-slide
 pp-audience: propresenter-screens-sim/audience-screens
 service-countdown: propresenter-screens-sim/timer-a3c9e2f0-1d4b-4e6a-8c7f-2b9d0e1f3a41
+pp-slides: propresenter-screens-sim/slides
+pp-playlist: propresenter-screens-sim/playlist
+pp-announcement: propresenter-screens-sim/announcement
+pp-library: propresenter-screens-sim/library
+pp-playlists: propresenter-screens-sim/playlists
+pp-media: propresenter-screens-sim/media-library
+nursery-message: propresenter-screens-sim/message-3b1f0d6e-5a2c-4d8e-9f10-2a3b4c5d6e71
+stage-message: propresenter-screens-sim/stage-message
+stage-layout: propresenter-screens-sim/stage-screen-2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e91
+pp-look: propresenter-screens-sim/look
+sermon-timer: propresenter-screens-sim/timer-a3c9e2f0-1d4b-4e6a-8c7f-2b9d0e1f3a42
+pp-clear-all: propresenter-screens-sim/clear-group-7b2e4d6f-8a1c-4f3e-b5d7-9c0a1e2f4b52
+pp-clear-media: propresenter-screens-sim/clear-media
+pp-clear-props: propresenter-screens-sim/clear-props
+pp-clear-messages: propresenter-screens-sim/clear-messages
+pp-clear-audio: propresenter-screens-sim/clear-audio
+macro-service-start: propresenter-screens-sim/macro-c4d5e6f7-0a1b-4c2d-9e3f-5a6b7c8d9e61
+macro-sermon: propresenter-screens-sim/macro-c4d5e6f7-0a1b-4c2d-9e3f-5a6b7c8d9e62
+macro-closing: propresenter-screens-sim/macro-c4d5e6f7-0a1b-4c2d-9e3f-5a6b7c8d9e63
+pp-clear-to-logo: propresenter-screens-sim/clear-group-7b2e4d6f-8a1c-4f3e-b5d7-9c0a1e2f4b51
 
 # ONYX cuelists
 house-look: onyx-sim/cuelist-1

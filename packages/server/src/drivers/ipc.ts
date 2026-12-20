@@ -4,10 +4,13 @@
  */
 import type {
   Availability,
+  BrowseResult,
+  CommandError,
   CommandResult,
   DeviceConfig,
   DeviceSecrets,
   DeviceStatus,
+  LocalBrowseRequest,
   LocalCommand,
   LogLevel,
 } from '@enlighten/core';
@@ -24,6 +27,8 @@ export type ParentMessage =
     }
   | { t: 'config'; config: DeviceConfig; secrets: DeviceSecrets }
   | { t: 'command'; id: number; command: LocalCommand }
+  | { t: 'browse'; id: number; request: LocalBrowseRequest }
+  | { t: 'asset'; id: number; path: string }
   | { t: 'ping' }
   | { t: 'stop' };
 
@@ -42,5 +47,14 @@ export type ChildMessage =
   | { t: 'availability'; key: string; availability: Availability }
   | { t: 'telemetry'; frames: TelemetryItem[] }
   | { t: 'command-result'; id: number; result: CommandResult }
+  | { t: 'browse-result'; id: number; result: BrowseOutcome }
+  | { t: 'asset-result'; id: number; result: AssetOutcome }
   | { t: 'pong' }
   | { t: 'stopped' };
+
+/** A browse answer as it crosses IPC; the server validates `result` before using it. */
+export type BrowseOutcome = { ok: true; result: BrowseResult } | { ok: false; error: CommandError };
+
+/** An asset as it crosses IPC: the bytes as base64, since the channel carries JSON. */
+export type AssetOutcome =
+  { ok: true; contentType: string; data: string } | { ok: false; error: CommandError };

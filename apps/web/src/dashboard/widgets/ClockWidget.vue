@@ -6,6 +6,7 @@
 import { computed } from 'vue';
 import { clockValueAt, type ClockState } from '@enlighten/core';
 import type { WidgetConfig } from '@enlighten/core/dashboard';
+import DashIcon from '../DashIcon.vue';
 import type { WidgetContext } from '../runtime.ts';
 import { formatClock, useNow } from './shared.ts';
 
@@ -44,7 +45,27 @@ function act(action: 'start' | 'stop' | 'reset') {
 </script>
 
 <template>
-  <section class="card clock-w">
+  <section v-if="widget.compact" class="clock-w compact" :class="{ over, run: running }">
+    <div class="who">
+      <b>{{ ctx.text('title') || clock.snapshot.value?.definition.name }}</b>
+      <span v-if="widget.subtitle" class="sub">{{ ctx.text('subtitle') }}</span>
+    </div>
+    <span class="t">{{ display }}</span>
+    <template v-if="controllable">
+      <button
+        type="button"
+        class="btn go"
+        :aria-label="running ? 'Stop' : 'Start'"
+        @click="act(running ? 'stop' : 'start')"
+      >
+        <DashIcon :name="running ? 'pause' : 'play'" />
+      </button>
+      <button type="button" class="btn" aria-label="Reset" @click="act('reset')">
+        <DashIcon name="reset" />
+      </button>
+    </template>
+  </section>
+  <section v-else class="card clock-w">
     <div v-if="widget.title" class="label">{{ ctx.text('title') }}</div>
     <div class="time" :class="{ over }">{{ display }}</div>
     <div v-if="controllable" class="controls">

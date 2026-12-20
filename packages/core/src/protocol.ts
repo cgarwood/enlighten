@@ -6,6 +6,7 @@
  * arrival; server messages are typed but trusted.
  */
 import { z } from 'zod';
+import type { BrowseResult } from './browse.ts';
 import type { CapabilityType, TelemetryCapabilityType } from './capabilities.ts';
 import type { CommandError } from './commands.ts';
 import type { DeviceStatus } from './driver.ts';
@@ -45,6 +46,16 @@ export const ClientMessage = z.discriminatedUnion('type', [
       action: z.string(),
       params: z.unknown().optional(),
     }),
+  }),
+  /**
+   * Read one level of a `browse` entity's tree; `path` null (or absent) for the top level.
+   * Answered with `browse-result` carrying the same `id`.
+   */
+  z.strictObject({
+    type: z.literal('browse'),
+    id: z.string().min(1).max(64),
+    entityId: z.string(),
+    path: z.string().max(1_000).nullable().optional(),
   }),
   /** Measure round-trip time and the server's clock, for clock display. */
   z.strictObject({ type: z.literal('ping'), id: z.string().min(1).max(64) }),
@@ -86,6 +97,8 @@ export type ServerMessage =
   | { type: 'device-status'; deviceId: string; status: DeviceStatus; message?: string }
   | { type: 'command-result'; id: string; ok: true }
   | { type: 'command-result'; id: string; ok: false; error: CommandError }
+  | { type: 'browse-result'; id: string; ok: true; result: BrowseResult }
+  | { type: 'browse-result'; id: string; ok: false; error: CommandError }
   | { type: 'pong'; id: string; serverTime: number }
   /** Dashboard config changed: refetch the dashboard being shown. */
   | { type: 'dashboards-changed' }

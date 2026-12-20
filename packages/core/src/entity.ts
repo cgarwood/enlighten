@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import {
+  AssetPath,
+  HexColor,
   isCapabilityType,
   validateCapabilityMeta,
   type CapabilityMeta,
@@ -24,6 +26,10 @@ export interface LocalEntityDefinition {
   key: string;
   name: string;
   capabilities: EntityCapabilities;
+  /** The colour the device gives it (a macro's colour), `#rrggbb`; panels use it as its accent. */
+  color?: string;
+  /** Its picture on the device (a macro's icon), an asset path; panels show it as its icon. */
+  image?: string;
 }
 
 /** An entity as the server and clients see it. */
@@ -45,6 +51,8 @@ const LocalEntityDefinitionShape = z.strictObject({
   key: z.string().regex(SEGMENT_PATTERN, 'must be a lowercase id segment'),
   name: z.string().min(1),
   capabilities: z.record(z.string(), z.unknown()),
+  color: HexColor.optional(),
+  image: AssetPath.optional(),
 });
 
 /** Validate an entity definition coming from a driver, including each capability's metadata. */
@@ -70,6 +78,12 @@ export function validateLocalEntityDefinition(
   }
   return {
     ok: true,
-    value: { key: shape.data.key, name: shape.data.name, capabilities },
+    value: {
+      key: shape.data.key,
+      name: shape.data.name,
+      capabilities,
+      ...(shape.data.color ? { color: shape.data.color.toLowerCase() } : {}),
+      ...(shape.data.image ? { image: shape.data.image } : {}),
+    },
   };
 }

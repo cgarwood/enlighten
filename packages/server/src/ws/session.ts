@@ -140,6 +140,19 @@ export class ClientSession {
         return;
       }
 
+      case 'browse': {
+        const result = await this.#router.browse(
+          { entityId: message.entityId, path: message.path },
+          { kind: 'client', connectionId: this.id, ...(this.#actor ? { actor: this.#actor } : {}) },
+        );
+        this.#send(
+          result.ok
+            ? { type: 'browse-result', id: message.id, ok: true, result: result.result }
+            : { type: 'browse-result', id: message.id, ok: false, error: result.error },
+        );
+        return;
+      }
+
       case 'ping':
         this.#send({ type: 'pong', id: message.id, serverTime: Date.now() });
         return;

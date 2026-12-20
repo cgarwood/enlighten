@@ -124,20 +124,43 @@ Keys every widget takes:
 Widgets whose entity is offline turn grey with the reason; a command the device refuses
 shows its error on the widget for a few seconds.
 
-| Type            | Slots (capabilities)                                                               | Own keys                                                              |
-| --------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `group`         | —                                                                                  | `widgets`, `columns` (default 1), `rows`, `gap`, `card`, `defaults`   |
-| `label`         | `target` (any)                                                                     | `text`, `size` (sm/md/lg/xl), `align`                                 |
-| `button`        | `target` (trigger, switch, power, mute, source-select)                             | `option`, `active`, `variant` (solid/soft/outline)                    |
-| `toggle`        | `target` (mute, power, switch)                                                     | `on_label`, `off_label`, `on_icon`, `off_icon`                        |
-| `fader`         | `level`, `meter`                                                                   | `orientation`, `min`, `max`, `scale` (dlive/none), `meter`, `readout` |
-| `channel-strip` | `level`, `mute`, `meter`; `battery`, `rf`, `pack` (sensors, only through `bind`)   | as `fader`, plus `low_battery` (default 20)                           |
-| `source-picker` | `select` (source-select)                                                           | `options` (ids or `{id, label, icon, visibility}`), `columns`, `tone` |
-| `status`        | `target` (status, sensor, power, switch, transport)                                | `text`, `severity` (ok/warning/error)                                 |
-| `clock`         | `clock`                                                                            | `format` (auto/mm:ss/h:mm:ss), `controls`                             |
-| `light`         | `level`, `power` (power or switch)                                                 | `label`, `levels` (% list, `{value, label}` items, or `false`)        |
-| `preset`        | —                                                                                  | `steps`, `page`, `note`, `open_label`                                 |
-| `now-playing`   | `track` (now-playing), `transport`, `clock` (playhead), `playlist` (source-select) | `playlists`                                                           |
+| Type            | Slots (capabilities)                                                               | Own keys                                                                         |
+| --------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `group`         | —                                                                                  | `widgets`, `columns` (default 1), `rows`, `gap`, `card`, `tabs`, `defaults`      |
+| `label`         | `target` (any)                                                                     | `text`, `size` (sm/md/lg/xl), `align`                                            |
+| `button`        | `target` (trigger, switch, power, mute, source-select)                             | `option`, `active`, `variant` (solid/soft/outline/stripe), `compact`             |
+| `toggle`        | `target` (mute, power, switch)                                                     | `on_label`, `off_label`, `on_icon`, `off_icon`                                   |
+| `fader`         | `level`, `meter`                                                                   | `orientation`, `min`, `max`, `scale` (dlive/none), `meter`, `readout`            |
+| `channel-strip` | `level`, `mute`, `meter`; `battery`, `rf`, `pack` (sensors, only through `bind`)   | as `fader`, plus `low_battery` (default 20)                                      |
+| `source-picker` | `select` (source-select)                                                           | `options` (ids or `{id, label, icon, visibility}`), `columns`, `tone`, `compact` |
+| `status`        | `target` (status, sensor, power, switch, transport)                                | `text`, `severity` (ok/warning/error)                                            |
+| `clock`         | `clock`                                                                            | `format` (auto/mm:ss/h:mm:ss), `controls`, `compact`                             |
+| `light`         | `level`, `power` (power or switch)                                                 | `label`, `levels` (% list, `{value, label}` items, or `false`)                   |
+| `preset`        | —                                                                                  | `steps`, `page`, `note`, `open_label`                                            |
+| `now-playing`   | `track` (now-playing), `transport`, `clock` (playhead), `playlist` (source-select) | `playlists`                                                                      |
+| `slide-grid`    | `sequence` (sequence)                                                              | `columns`, `show` (image/text/both), `controls`, `sections`, `follow`            |
+| `cue-list`      | `sequence` (sequence)                                                              | `controls`, `numbers`, `search`, `follow`                                        |
+| `browser`       | `browse` (browse)                                                                  | `root`, `columns`, `search`                                                      |
+| `message`       | `message` (message)                                                                | `suggestions` (values by field name)                                             |
+| `text-entry`    | `text` (text)                                                                      | `placeholder`, `presets`, `clear` (default true)                                 |
+
+`slide-grid`, `cue-list` and `browser` are the presentation remote, styled after the
+ProPresenter mockup. `slide-grid` shows a sequence's items as pictures (ProPresenter `slides`),
+each with a bar in its group's colour, the live one lit and kept in view, under the
+presentation's name and "Slide 3 of 12"; tapping one goes to it, and `controls` adds Previous
+and Next below. `sections: true` puts group headings between runs of slides instead.
+`cue-list` shows a sequence as rows under its headings (a ProPresenter `playlist` or
+`announcement`). `browser` walks a `browse` entity a level at a time: a folder opens, an item
+fires, and one that is both (a presentation) opens on tap and fires from its ▶ button; it shows
+pictures as tiles when the items have them. `root` starts it at a path the device gave and
+stops "back" there. `search` adds a box that filters either list. `message` fills in an
+audience message's fields and shows or hides it; `text-entry` shows a text such as a stage
+message, and a tap on one of its `presets` puts it in the box to show.
+
+`group` with `tabs: true` shows one of its widgets at a time, with a tab for each named by its
+title, e.g. Playlist and Library, or Macros, Looks and Stage. A `clock` with `compact: true` is
+one row (name, `subtitle`, time, small start/stop and reset buttons), for a list of timers in
+a group.
 
 `light` is the standby screen's house-lights card: a bulb that glows while on, the level in
 words, an on/off switch and level buttons (default Off, 25%, 50%, 75%, Full). Without a power
@@ -148,7 +171,11 @@ screen shows each one; then `page` opens (default: the home page). Without `step
 and opens `page`. See [Presets](#presets).
 
 `button` without `tap` fires a trigger, selects `option` on a source-select, or toggles a
-switch, power or mute; it is lit (`active`) while that is on, muted or selected. `min`/`max`
+switch, power or mute; it is lit (`active`) while that is on, muted or selected. Without
+`icon` it shows the entity's own picture, and without `color` it takes the entity's own colour,
+when the device gives them (ProPresenter macros do). `variant: stripe` is left-aligned with a
+bar in its colour down the left edge, as macros look in ProPresenter; `compact` makes a smaller
+button for a row of minor actions, and a smaller `source-picker` for a side pane. `min`/`max`
 on faders are positions 0–1: the admin's floor and ceiling.
 
 ## Dynamic values

@@ -35,6 +35,8 @@ export const CommandErrorCodes = [
   'device_error',
   /** The driver did not answer in time. */
   'timeout',
+  /** A browse path or asset that does not exist (any more). */
+  'not_found',
 ] as const;
 export type CommandErrorCode = (typeof CommandErrorCodes)[number];
 

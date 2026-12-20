@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CommandResult, LocalCommand } from '@enlighten/core';
 import { StateStore } from '../state/store.ts';
-import { CommandRouter, type CommandTarget } from './router.ts';
+import { CommandRouter, type BrowseReply, type CommandTarget } from './router.ts';
 
 const ORIGIN = { kind: 'client', connectionId: 'test' } as const;
 const CH1 = 'demo/main/mixer/ch1';
@@ -9,6 +9,7 @@ const CH1 = 'demo/main/mixer/ch1';
 /** A target that records commands and resolves each one when told to. */
 class ManualTarget implements CommandTarget {
   sent: LocalCommand[] = [];
+  browse?: CommandTarget['browse'];
   #pending: ((result: CommandResult) => void)[] = [];
 
   sendCommand(command: LocalCommand): Promise<CommandResult> {
@@ -161,5 +162,50 @@ describe('CommandRouter', () => {
     expect(target.sent).toHaveLength(2);
     await target.answer();
     await target.answer();
+  });
+
+  describe('browse', () => {
+    const LIBRARY = 'demo/main/mixer/library';
+    let reply: BrowseReply;
+
+    beforeEach(() => {
+      store.setDeviceEntities('mixer', [
+        { key: 'ch1', name: 'Pastor mic', capabilities: { level: {}, mute: {} } },
+        { key: 'library', name: 'Library', capabilities: { browse: {} } },
+      ]);
+      reply = { ok: true, result: { path: null, title: 'Library', items: [] } };
+      target.browse = vi.fn(async () => reply);
+    });
+
+    it('asks the device by entity key, top level when no path is given', async () => {
+      await expect(router.browse({ entityId: LIBRARY }, ORIGIN)).resolves.toEqual({
+        ok: true,
+        result: { path: null, title: 'Library', items: [] },
+      });
+      expect(target.browse).toHaveBeenCalledWith({ entity: 'library', path: null });
+    });
+
+    it('refuses entities without the browse capability, and unknown ones', async () => {
+      await expect(router.browse({ entityId: CH1 }, ORIGIN)).resolves.toMatchObject({
+        ok: false,
+        error: { code: 'unsupported' },
+      });
+      await expect(
+        router.browse({ entityId: 'demo/main/mixer/nope' }, ORIGIN),
+      ).resolves.toMatchObject({ ok: false, error: { code: 'unknown_entity' } });
+    });
+
+    it('turns an invalid driver answer into a device error', async () => {
+      reply = { ok: true, result: { path: null, title: 'Library', items: [{ label: 'x' }] } };
+      await expect(router.browse({ entityId: LIBRARY }, ORIGIN)).resolves.toMatchObject({
+        ok: false,
+        error: { code: 'device_error' },
+      });
+    });
+
+    it('passes driver errors on', async () => {
+      reply = { ok: false, error: { code: 'not_found', message: 'Gone' } };
+      await expect(router.browse({ entityId: LIBRARY, path: 'x' }, ORIGIN)).resolves.toEqual(reply);
+    });
   });
 });

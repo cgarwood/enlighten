@@ -5,6 +5,7 @@
  * which defaults to the entity being on, muted or showing `option`.
  */
 import { computed } from 'vue';
+import { assetUrl } from '@enlighten/core';
 import type { WidgetConfig } from '@enlighten/core/dashboard';
 import DashIcon from '../DashIcon.vue';
 import type { WidgetContext } from '../runtime.ts';
@@ -15,6 +16,11 @@ const target = props.ctx.slot('target');
 const toggle = useToggle(target, ['switch', 'power', 'mute']);
 
 const option = computed(() => props.widget.option as string | undefined);
+/** Without an `icon`, the entity's own picture on the device, e.g. a macro's icon. */
+const image = computed(() => {
+  const definition = target.snapshot.value?.definition;
+  return definition?.image ? assetUrl(definition.deviceId, definition.image) : undefined;
+});
 const selected = computed(() => {
   const pending = target.pending('source-select');
   if (typeof pending === 'string') return pending;
@@ -76,11 +82,12 @@ async function tap() {
   <button
     type="button"
     class="btn"
-    :class="[widget.variant ?? 'soft', { active, 'is-pending': pending }]"
+    :class="[widget.variant ?? 'soft', { active, compact: widget.compact, 'is-pending': pending }]"
     :aria-pressed="kind === 'toggle' || kind === 'select' ? active : undefined"
     @click="tap"
   >
     <DashIcon v-if="widget.icon" :name="ctx.text('icon')" />
+    <img v-else-if="image" class="i entity-icon" :src="image" alt="" draggable="false" />
     <span>
       {{ ctx.text('title') || target.snapshot.value?.definition.name }}
       <span v-if="widget.subtitle" class="hint"><br />{{ ctx.text('subtitle') }}</span>

@@ -128,12 +128,35 @@ result arrives as a `state` message. A panel should:
 3. on a failed `command-result`, or if nothing matching arrives within a few seconds, go back
    to the device's real state and show the error.
 
-Error codes: `unknown_entity`, `unsupported`, `invalid_params`, `unavailable`, `device_error`,
-`timeout` (the server waits up to 5 s for a device).
+Error codes: `unknown_entity`, `unsupported`, `invalid_params`, `not_found`, `unavailable`,
+`device_error`, `timeout` (the server waits up to 5 s for a device).
 
 While a fader is dragged, send at most about 20 commands a second. The server also coalesces
 `level.set` commands per entity: while one is on its way to the device, newer ones replace each
 other, so only the latest is sent next.
+
+### Browsing
+
+An entity with the `browse` capability (a presentation library, a media bin) is read on
+demand, a level at a time:
+
+```json
+{ "type": "browse", "id": "b7", "entityId": "…/library", "path": null }
+{ "type": "browse-result", "id": "b7", "ok": true,
+  "result": { "path": null, "title": "Libraries", "items": [
+    { "path": "lib:…", "label": "Songs", "folder": true } ] } }
+```
+
+`path` is `null` (or left out) for the top level, otherwise an item's `path` from an earlier
+result. An item with `folder: true` opens with another `browse`; one with `fire: true` is
+fired with the command `browse.fire { path }`. `parent` says where "back" goes, and `active`
+marks what is live on the device. A failure answers `ok: false` with an `error` as for
+commands (`not_found` when the item is gone). The server waits at least 10 s for the device.
+
+Items and sequence items can carry an `image`: a path to fetch from
+`GET /api/devices/<device>/assets/<path>` (signed in). It answers an image with
+`cache-control: private, max-age=86400`; the path changes when the picture does. `404` if the
+device has no such picture, `503` if it is offline, `504` if it didn't answer.
 
 ### Telemetry
 

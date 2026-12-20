@@ -95,6 +95,21 @@ describe('capabilities', () => {
     expect(empty.ok).toBe(false);
   });
 
+  it("keeps an entity's colour and picture, refusing malformed ones", () => {
+    const base = { key: 'macro-1', name: 'Walk-in', capabilities: { trigger: {} } };
+    const styled = validateLocalEntityDefinition({
+      ...base,
+      color: '#0EA5E9',
+      image: 'macro/ABC-1/3f2a',
+    });
+    expect(styled).toEqual({
+      ok: true,
+      value: { ...base, color: '#0ea5e9', image: 'macro/ABC-1/3f2a' },
+    });
+    expect(validateLocalEntityDefinition({ ...base, color: 'blue' }).ok).toBe(false);
+    expect(validateLocalEntityDefinition({ ...base, image: '../secret' }).ok).toBe(false);
+  });
+
   it('types commands as a precise union', () => {
     expectTypeOf<Extract<Command, { capability: 'level' }>['params']>().toEqualTypeOf<{
       value: number;

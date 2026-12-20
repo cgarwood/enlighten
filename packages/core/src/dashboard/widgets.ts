@@ -68,6 +68,8 @@ export const WIDGETS = {
       gap: z.number().min(0).optional(),
       /** Draw the card. `false` makes the group a pure layout box. */
       card: z.boolean().optional(),
+      /** Show one widget at a time, with a tab for each named by its title. */
+      tabs: z.boolean().optional(),
       /** Defaults for the widgets inside, on top of the page's. */
       defaults: Defaults.optional(),
       widgets: z.array(z.record(z.string(), z.unknown())),
@@ -96,7 +98,10 @@ export const WIDGETS = {
       option: z.string().optional(),
       /** Lit state. Defaults to the target being on / muted / selected. */
       active: DynamicBoolean.optional(),
-      variant: z.enum(['solid', 'soft', 'outline']).optional(),
+      /** `stripe`: left-aligned with a bar in its colour down the left edge, e.g. a macro. */
+      variant: z.enum(['solid', 'soft', 'outline', 'stripe']).optional(),
+      /** Smaller: 40 px high with smaller text, for a row of minor actions. */
+      compact: z.boolean().optional(),
     },
   },
   toggle: {
@@ -163,6 +168,8 @@ export const WIDGETS = {
       columns: z.number().int().min(1).max(12).optional(),
       /** How the selected option is lit: `live` (red, program), `cue` (green) or the accent. */
       tone: z.enum(['live', 'cue', 'accent']).optional(),
+      /** Smaller buttons (44 px), for a picker in a side pane. */
+      compact: z.boolean().optional(),
     },
   },
   status: {
@@ -235,6 +242,84 @@ export const WIDGETS = {
       open_label: z.string().optional(),
     },
   },
+  'slide-grid': {
+    description:
+      'The slides on screen as a grid of pictures, in sections with their colours, the live ' +
+      'one lit. Tapping a slide shows it. Works with any sequence that has items.',
+    slots: { sequence: slot(['sequence'], 'The slides, e.g. a ProPresenter `slides`') },
+    size: [8, 6],
+    props: {
+      columns: perBreakpoint(z.number().int().min(1).max(12)).optional(),
+      /**
+       * `image` (default): the picture, its group named in the bar. `text`: the slide's text
+       * instead of the picture. `both`: the picture, the slide's label in the bar.
+       */
+      show: z.enum(['image', 'text', 'both']).optional(),
+      /** Previous and next buttons above the grid. */
+      controls: z.boolean().optional(),
+      /** Section headings between groups; otherwise each slide's bar names its group. */
+      sections: z.boolean().optional(),
+      /** Keep the live slide in view (default true). */
+      follow: z.boolean().optional(),
+    },
+  },
+  'cue-list': {
+    description:
+      'A sequence as a list, with its headings: playlist items, announcements, cues. The live ' +
+      'one is lit; tapping one goes to it.',
+    slots: { sequence: slot(['sequence'], 'The list, e.g. a ProPresenter `playlist`') },
+    size: [4, 6],
+    props: {
+      /** Previous and next buttons above the list. */
+      controls: z.boolean().optional(),
+      /** Number the items. */
+      numbers: z.boolean().optional(),
+      /** A search box that filters the list. */
+      search: z.boolean().optional(),
+      /** Keep the live item in view (default true). */
+      follow: z.boolean().optional(),
+    },
+  },
+  browser: {
+    description:
+      'A library, playlists or media bin, a level at a time: tap a folder to open it, tap an ' +
+      'item to fire it. Items that are both (a presentation) open on tap and fire from ▶.',
+    slots: { browse: slot(['browse'], 'What to browse, e.g. a ProPresenter `library`') },
+    size: [6, 6],
+    props: {
+      /** Open here and never go above it: a path the device gave, e.g. one playlist. */
+      root: z.string().max(1_000).optional(),
+      /** Columns when items have pictures; lists otherwise. */
+      columns: perBreakpoint(z.number().int().min(1).max(12)).optional(),
+      /** A search box that filters the level shown. */
+      search: z.boolean().optional(),
+    },
+  },
+  message: {
+    description:
+      'An audience message: its fields to fill in, then Show; Hide takes it down. Lit while ' +
+      'it is showing.',
+    slots: { message: slot(['message'], 'The message') },
+    size: [4, 3],
+    props: {
+      /** Ready-made values to pick from, by field name, e.g. `{ Child: [A12, B4] }`. */
+      suggestions: z.record(z.string(), z.array(z.string())).optional(),
+    },
+  },
+  'text-entry': {
+    description:
+      'Type text and show it, e.g. a stage message; ready-made texts fill the box in one tap, ' +
+      'and Clear takes it down.',
+    slots: { text: slot(['text'], 'The text to set') },
+    size: [4, 2],
+    props: {
+      placeholder: z.string().optional(),
+      /** Ready-made texts: a tap puts one in the box. */
+      presets: z.array(z.string()).optional(),
+      /** Show Clear, which sends an empty text (default true). */
+      clear: z.boolean().optional(),
+    },
+  },
   clock: {
     description: 'A countdown, count-up, playhead or time of day, with optional controls.',
     slots: { clock: slot(['clock'], 'The clock to show') },
@@ -243,6 +328,8 @@ export const WIDGETS = {
       format: z.enum(['auto', 'mm:ss', 'h:mm:ss']).optional(),
       /** Start / stop / reset buttons, when the clock is controllable. */
       controls: z.boolean().optional(),
+      /** One row (name, time, small buttons) for a list of timers inside a group. */
+      compact: z.boolean().optional(),
     },
   },
 } satisfies Record<string, WidgetSpec>;

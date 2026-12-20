@@ -8,17 +8,22 @@ import { computed, type Component } from 'vue';
 import type { CapabilityType } from '@enlighten/core';
 import type { WidgetConfig } from '@enlighten/core/dashboard';
 import { css, useWidget } from './runtime.ts';
+import BrowserWidget from './widgets/BrowserWidget.vue';
 import ButtonWidget from './widgets/ButtonWidget.vue';
 import ChannelStripWidget from './widgets/ChannelStripWidget.vue';
 import ClockWidget from './widgets/ClockWidget.vue';
+import CueListWidget from './widgets/CueListWidget.vue';
 import FaderWidget from './widgets/FaderWidget.vue';
 import GroupWidget from './widgets/GroupWidget.vue';
 import LabelWidget from './widgets/LabelWidget.vue';
 import LightWidget from './widgets/LightWidget.vue';
+import MessageWidget from './widgets/MessageWidget.vue';
 import NowPlayingWidget from './widgets/NowPlayingWidget.vue';
 import PresetWidget from './widgets/PresetWidget.vue';
+import SlideGridWidget from './widgets/SlideGridWidget.vue';
 import SourcePickerWidget from './widgets/SourcePickerWidget.vue';
 import StatusWidget from './widgets/StatusWidget.vue';
+import TextEntryWidget from './widgets/TextEntryWidget.vue';
 import ToggleWidget from './widgets/ToggleWidget.vue';
 
 const COMPONENTS: Record<string, Component> = {
@@ -34,6 +39,11 @@ const COMPONENTS: Record<string, Component> = {
   'now-playing': NowPlayingWidget,
   light: LightWidget,
   preset: PresetWidget,
+  'slide-grid': SlideGridWidget,
+  'cue-list': CueListWidget,
+  browser: BrowserWidget,
+  message: MessageWidget,
+  'text-entry': TextEntryWidget,
 };
 
 const props = defineProps<{ widget: WidgetConfig; placement: Record<string, string> }>();
@@ -67,7 +77,8 @@ const hostStyle = computed(() => {
   for (const [name, value] of Object.entries(props.widget.tokens ?? {})) {
     style[`--${name}`] = String(css(value) ?? value);
   }
-  const color = css(ctx.value('color'));
+  // The widget's own colour, else the one its entity has on the device (a macro's colour).
+  const color = css(ctx.value('color')) ?? primary.value?.snapshot.value?.definition.color;
   if (color) style['--c'] = color;
   return style;
 });

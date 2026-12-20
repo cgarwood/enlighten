@@ -1882,3 +1882,569 @@ button.logo {
 .bp-phone .help-body h1 {
   margin-right: 0;
 }
+
+/* ---------- Presentation: slide grid, cue list, browser, message, text entry ---------- */
+/* After the ProPresenter remote mockup (apps/mockups/propresenter.html). */
+
+.slides-w,
+.cues-w,
+.browser-w,
+.message-w,
+.text-w {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+}
+.seq-head,
+.phead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+}
+.seq-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.seq-title b,
+.phead h2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.seq-title b {
+  font-size: 16px;
+}
+.phead h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+}
+.phead .sub {
+  color: var(--muted);
+  font-size: 14px;
+}
+.slides-w .empty,
+.cues-w .empty,
+.browser-w .empty {
+  padding: 20px 10px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.browser-w .empty.error {
+  color: var(--danger);
+}
+
+/* Search box */
+.search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0 14px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  flex: none;
+}
+.search:focus-within {
+  border-color: var(--line-2);
+}
+.search svg.i {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+}
+.search .field-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
+  flex: none;
+}
+
+/* Transport */
+.transport {
+  display: grid;
+  grid-template-columns: 1fr 1.8fr;
+  gap: 10px;
+}
+.transport .btn {
+  min-height: 60px;
+  font-size: 17px;
+}
+.transport .next {
+  background: color-mix(in srgb, var(--c) 28%, var(--surface-2));
+  border-color: color-mix(in srgb, var(--c) 60%, transparent);
+}
+.transport.small {
+  grid-template-columns: auto auto;
+  gap: 6px;
+}
+.transport.small .btn {
+  min-height: 44px;
+  padding: 0 12px;
+}
+
+/* Lists: playlist, library */
+.cues-w .list,
+.browser-w .list {
+  flex: 1;
+  min-height: 0;
+  margin: 0 -6px;
+}
+.cues-w .hdr,
+.browser-w .hdr {
+  grid-column: 1 / -1;
+  padding: 12px 10px 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.row-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.cues-w .row,
+.browser-w .row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 11px;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  font-size: 15px;
+  cursor: pointer;
+}
+.cues-w .row:active,
+.browser-w .row:active {
+  background: var(--surface-2);
+}
+.cues-w .row:disabled,
+.browser-w .row:disabled {
+  cursor: default;
+}
+.cues-w .row.off {
+  opacity: 0.4;
+}
+.cues-w .row svg.i,
+.browser-w .row svg.i {
+  width: 17px;
+  height: 17px;
+  color: var(--muted);
+  flex: none;
+}
+.cues-w .row svg.i.tinted,
+.browser-w .row svg.i.tinted {
+  color: var(--g);
+}
+.row .num {
+  min-width: 17px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--dim);
+  text-align: right;
+  flex: none;
+}
+.row .n {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row .k {
+  max-width: 40%;
+  font-size: 12px;
+  color: var(--dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cues-w .row.live .n,
+.browser-w .row.live .n {
+  color: var(--c);
+  font-weight: 600;
+}
+.cues-w .row.live svg.i,
+.browser-w .row.live svg.i {
+  color: var(--c);
+}
+.livedot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--c);
+  box-shadow: 0 0 8px var(--c);
+  flex: none;
+}
+.browser-w .btn.back {
+  min-height: 44px;
+  padding: 0 12px;
+}
+.browser-w .row-wrap .btn.fire {
+  min-height: 40px;
+  width: 44px;
+  padding: 0;
+  flex: none;
+}
+.browser-w .btn.fire svg.i {
+  width: 16px;
+  height: 16px;
+}
+.browser-w .btn.refresh {
+  min-height: 44px;
+  padding: 0 12px;
+  border-color: transparent;
+  color: var(--muted);
+}
+.browser-w .btn.refresh.spinning svg.i {
+  animation: dash-spin 0.9s linear infinite;
+}
+@keyframes dash-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Slide tiles */
+.slides-scroll {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.slides-w .hdr {
+  padding: 8px 2px 2px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.slide-tiles,
+.browser-w .list.tiles {
+  display: grid;
+  grid-auto-rows: min-content;
+  gap: 10px;
+  align-content: start;
+}
+.browser-w .list.tiles {
+  margin: 0;
+}
+.sl {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--surface-2);
+  color: var(--text);
+  cursor: pointer;
+  text-align: center;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+.sl:disabled {
+  cursor: default;
+}
+.sl.off {
+  opacity: 0.4;
+}
+.sl .pic {
+  aspect-ratio: 16 / 9;
+  display: grid;
+  place-items: center;
+  padding: 0 10px;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.35;
+  background:
+    radial-gradient(circle at 30% 20%, #3a2a6a, transparent 60%),
+    linear-gradient(135deg, #111827, #1e1b4b);
+}
+.sl .pic.photo {
+  padding: 0;
+  background: #000;
+}
+.sl .pic img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.sl .pic-text {
+  white-space: pre-line;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+}
+.sl .num {
+  position: absolute;
+  top: 5px;
+  left: 7px;
+  font-size: 11px;
+  font-weight: 700;
+  opacity: 0.6;
+  text-shadow: 0 1px 3px #000;
+}
+.sl .grp {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--g, var(--dim)) 30%, var(--surface-2));
+  border-top: 3px solid var(--g, var(--dim));
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sl.live {
+  border-color: var(--c);
+  box-shadow: 0 0 22px -6px var(--c);
+}
+.sl.live .num {
+  opacity: 1;
+  color: var(--c);
+}
+.browser-w .sl .tile-hit {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.browser-w .sl .fire {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.6);
+  color: var(--text);
+  cursor: pointer;
+}
+
+/* Chips, Show / Clear, what is showing */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chips .btn {
+  min-height: 38px;
+  padding: 0 12px;
+  font-size: 13px;
+  border-radius: 19px;
+}
+.msgbtns {
+  display: grid;
+  grid-template-columns: 1.6fr 1fr;
+  gap: 8px;
+}
+.msgbtns.single {
+  grid-template-columns: 1fr;
+}
+.msgbtns .btn {
+  min-height: 48px;
+  font-size: 15px;
+}
+.message-w .btn:disabled,
+.text-w .btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.onstage {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.onstage b {
+  color: var(--warn);
+}
+.text-form,
+.msg-field {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.message-w.showing {
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+}
+
+/* Compact timers, one per row inside a group */
+.clock-w.compact {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+}
+.w + .w > .clock-w.compact {
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+.clock-w.compact .who {
+  min-width: 0;
+  line-height: 1.2;
+}
+.clock-w.compact .who b {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.clock-w.compact .sub {
+  font-size: 12px;
+  color: var(--muted);
+}
+.clock-w.compact .t {
+  margin-right: 4px;
+  font-size: 21px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.clock-w.compact.run .t {
+  color: var(--text);
+}
+.clock-w.compact.over .t {
+  color: var(--danger);
+}
+.clock-w.compact .btn {
+  min-height: 40px;
+  width: 40px;
+  padding: 0;
+}
+.clock-w.compact .btn svg.i {
+  width: 18px;
+  height: 18px;
+}
+.clock-w.compact.run .go {
+  color: var(--c);
+}
+
+/* A group with tabs: the chosen widget fills the card, and nothing inside draws a card */
+.group.tabs {
+  padding: 14px;
+}
+.group.tabs .tab-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* Rows sized to their content stay at the top rather than stretching to fill the pane. */
+.group.tabs .tab-body .grid:not(.fill) {
+  align-content: start;
+}
+.group.tabs .tab-body > .w {
+  flex: 1;
+}
+/* A group in a tab keeps its natural height, and the pane scrolls; a list fills the pane and
+   scrolls itself. */
+.group.tabs .tab-body > .w-group {
+  flex: 1 0 auto;
+}
+.group.tabs .tab-body > .w-group > .group > .grid:not(.fill) {
+  flex: none;
+}
+.group.tabs .tab-body .card {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.group.tabs .seg {
+  flex: none;
+}
+/* Tabs size to their names, so four fit a side column; a name too long is cut short. */
+.group.tabs .seg .btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Small buttons: a row of minor actions, a picker in a side pane */
+.btn.compact {
+  min-height: 40px;
+  padding: 0 8px;
+  gap: 6px;
+  font-size: 13px;
+}
+.btn.compact svg.i {
+  width: 16px;
+  height: 16px;
+}
+.picker.compact .options {
+  gap: 6px;
+}
+.picker.compact .btn {
+  min-height: 44px;
+  padding: 0 6px;
+  font-size: 14px;
+}
+
+/* A button with a bar in its colour down the left edge, e.g. a macro */
+.btn.stripe {
+  min-height: 58px;
+  padding: 0 10px 0 14px;
+  justify-content: flex-start;
+  text-align: left;
+  line-height: 1.2;
+  font-size: 14px;
+  border-left: 4px solid var(--c);
+}
+
+/* A picture the device gives an entity, e.g. a ProPresenter macro's icon, shown as its icon */
+.btn img.entity-icon {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  object-fit: contain;
+}

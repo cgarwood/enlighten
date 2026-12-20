@@ -267,6 +267,81 @@ describe('propresenter profile', () => {
     expect(clockValueAt(clock, clock.at + 1000)).toBe(clock.ms - 1000);
   });
 
+  it('has the remote-control entities of the ProPresenter driver', async () => {
+    await start('propresenter');
+    const list = keys();
+    for (const key of [
+      'slides',
+      'playlist',
+      'announcement',
+      'stage-message',
+      'capture',
+      'library',
+      'playlists',
+      'media-library',
+      'audio-library',
+    ]) {
+      expect(list).toContain(key);
+    }
+    expect(list.filter((k) => k.startsWith('message-'))).toHaveLength(1);
+    expect(list.filter((k) => k.startsWith('prop-'))).toHaveLength(2);
+    expect(list.filter((k) => k.startsWith('stage-screen-'))).toHaveLength(1);
+    expect(fake.state.get('slides.sequence')).toMatchObject({
+      index: 2,
+      count: 12,
+      title: 'Sunday Service',
+    });
+  });
+
+  it('goes to a slide from the slide grid or the playlists, keeping both in step', async () => {
+    await start('propresenter');
+    await send({ entity: 'slides', capability: 'sequence', action: 'go', params: { index: 7 } });
+    await confirm();
+    expect(fake.state.get('presentation.status')).toMatchObject({
+      value: 'Sunday Service · slide 8 of 12',
+    });
+    expect(fake.state.get('slides.sequence')).toMatchObject({ index: 7 });
+
+    await send({ entity: 'next', capability: 'trigger', action: 'fire', params: {} });
+    await confirm();
+    expect(fake.state.get('slides.sequence')).toMatchObject({ index: 8 });
+
+    const items = await driver.handleBrowse!({ entity: 'playlists', path: 'item:4' });
+    expect(items.items).toHaveLength(12);
+    await send({
+      entity: 'playlists',
+      capability: 'browse',
+      action: 'fire',
+      params: { path: items.items[3]!.path },
+    });
+    await confirm();
+    expect(fake.state.get('slides.sequence')).toMatchObject({ index: 3 });
+  });
+
+  it('draws slide thumbnails', async () => {
+    await start('propresenter');
+    const asset = await driver.fetchAsset!('slide/1');
+    expect(asset.contentType).toBe('image/svg+xml');
+    expect(new TextDecoder().decode(asset.data)).toContain('Morning breaks across the hills');
+    await expect(driver.fetchAsset!('slide/99')).rejects.toMatchObject({ code: 'not_found' });
+  });
+
+  it('shows a message with its field filled in', async () => {
+    await start('propresenter');
+    const key = keys().find((k) => k.startsWith('message-'))!;
+    await send({
+      entity: key,
+      capability: 'message',
+      action: 'show',
+      params: { fields: { Child: 'A12' } },
+    });
+    await confirm();
+    expect(fake.state.get(`${key}.message`)).toMatchObject({
+      visible: true,
+      fields: [{ name: 'Child', value: 'A12' }],
+    });
+  });
+
   it('plays audio and moves the playhead', async () => {
     await start('propresenter');
     await send({ entity: 'audio', capability: 'transport', action: 'play', params: {} });

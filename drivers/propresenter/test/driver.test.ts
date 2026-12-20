@@ -3,57 +3,10 @@
  * driver does what the document describes; whether ProPresenter does too needs the real thing.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type {
-  ClockState,
-  DriverContext,
-  DriverInstance,
-  LocalCommand,
-  LocalEntityDefinition,
-} from '@enlighten/core';
+import type { ClockState, DriverInstance } from '@enlighten/core';
 import { createProPresenterDriver } from '../src/index.ts';
 import { FakeProPresenter } from './fake-propresenter.ts';
-
-function recordingContext() {
-  const record = {
-    entities: [] as LocalEntityDefinition[],
-    entityCalls: 0,
-    state: new Map<string, unknown>(),
-    statuses: [] as string[],
-    logs: [] as string[],
-    lost: [] as string[],
-  };
-  const ctx: DriverContext = {
-    deviceId: 'pp',
-    log: (level, message) => record.logs.push(`${level}: ${message}`),
-    updateStatus: (status, message) =>
-      record.statuses.push(message ? `${status}: ${message}` : status),
-    setEntities: (entities) => {
-      record.entities = entities;
-      record.entityCalls++;
-    },
-    updateState: (key, capability, state) => record.state.set(`${key}/${capability}`, state),
-    setEntityAvailability: () => {},
-    publishTelemetry: () => {},
-    connectionLost: (reason) => record.lost.push(reason),
-  };
-  return { ctx, record };
-}
-
-async function eventually(check: () => void, timeoutMs = 2_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    try {
-      check();
-      return;
-    } catch (error) {
-      if (Date.now() > deadline) throw error;
-      await new Promise((r) => setTimeout(r, 10));
-    }
-  }
-}
-
-const command = (c: Omit<LocalCommand, 'params'> & { params?: object }) =>
-  ({ params: {}, ...c }) as LocalCommand;
+import { command, eventually, recordingContext } from './helpers.ts';
 
 describe('ProPresenter driver against a fake ProPresenter', () => {
   let pp: FakeProPresenter;
@@ -105,6 +58,18 @@ describe('ProPresenter driver against a fake ProPresenter', () => {
       'clear-video-input',
       'clear-group-group-1',
       'macro-macro-1',
+      'slides',
+      'playlist',
+      'announcement',
+      'message-msg-1',
+      'prop-prop-1',
+      'stage-message',
+      'stage-screen-stage-1',
+      'capture',
+      'library',
+      'playlists',
+      'media-library',
+      'audio-library',
     ]);
     expect(record.entities.find((e) => e.key === 'timer-aaaa-1')).toMatchObject({
       name: 'Countdown',
@@ -121,7 +86,7 @@ describe('ProPresenter driver against a fake ProPresenter', () => {
       severity: 'ok',
     });
     expect(state('presentation/status')).toEqual({
-      value: 'Amazing Grace · slide 1',
+      value: 'Amazing Grace · slide 1 of 4',
       severity: 'ok',
     });
     expect(state('look/source-select')).toEqual({

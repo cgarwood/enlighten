@@ -280,6 +280,105 @@ const ColorActions = {
   }),
 };
 
+// --- shared pieces: colours and pictures ------------------------------------------------------
+
+/** A display colour, `#rrggbb`. */
+export const HexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'must be #rrggbb');
+
+/**
+ * A picture the device serves, such as a slide thumbnail: a path the driver understands,
+ * fetched through the server at `/api/devices/<device>/assets/<path>` (see `assetUrl`), so
+ * panels never talk to the device. Drivers put a version in the path whenever the picture can
+ * change, because the server and browsers cache assets by path.
+ */
+export const AssetPath = z
+  .string()
+  .max(500)
+  .regex(
+    /^[A-Za-z0-9_~-][A-Za-z0-9._~-]*(\/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*$/,
+    'not an asset path',
+  );
+
+// --- sequence: a position in an ordered list ----------------------------------------------------
+
+/** One entry of a sequence: a slide, a playlist item, a cue. */
+export const SequenceItem = z.strictObject({
+  /** Stable within the list; sent back with `go` so a stale panel can't hit the wrong item. */
+  id: z.string().min(1).max(200),
+  label: z.string().max(500),
+  /** The section the item belongs to, e.g. "Verse 1"; consecutive items share it. */
+  group: z.string().max(200).optional(),
+  color: HexColor.optional(),
+  /** Longer text, e.g. a slide's words. */
+  text: z.string().max(4000).optional(),
+  image: AssetPath.optional(),
+  /** False when the item can't be gone to, e.g. a disabled slide. */
+  enabled: z.boolean().optional(),
+  /** A heading between items (a playlist header), not an item itself. */
+  header: z.boolean().optional(),
+});
+
+const SequenceMeta = z.strictObject({
+  /** False if the device can only step with next and previous. */
+  goTo: z.boolean().optional(),
+});
+/**
+ * Where a list is: slides of the presentation on screen, items of the active playlist. Not
+ * presentation-specific: a lighting cue list or a media playlist has the same shape.
+ */
+const SequenceState = z.strictObject({
+  /** The live item's index in `items` (or in the device's list), 0-based; null when none is. */
+  index: z.number().int().nonnegative().nullable(),
+  /** How many items there are; null if the device doesn't say. */
+  count: z.number().int().nonnegative().nullable(),
+  /** What the list is, e.g. the presentation's or playlist's name. */
+  title: z.string().max(500).optional(),
+  /** The items, when the device lists them. */
+  items: z.array(SequenceItem).max(5_000).optional(),
+});
+const SequenceActions = {
+  next: NoParams,
+  previous: NoParams,
+  /** Go to an item. With `id`, the driver refuses if that item is no longer at `index`. */
+  go: z.strictObject({
+    index: z.number().int().nonnegative(),
+    id: z.string().min(1).max(200).optional(),
+  }),
+};
+
+// --- browse: a tree of things to pick from, read on demand ------------------------------------
+
+/**
+ * A library, playlists, a media bin: too large or too rarely needed to keep in live state, so
+ * panels ask the driver for one level at a time (see browse.ts and the `browse` message).
+ * Firing an item is a command, so it is checked and logged like any other.
+ */
+const BrowseActions = {
+  fire: z.strictObject({ path: z.string().min(1).max(1_000) }),
+};
+
+// --- message: text with fields, shown on screen and hidden again -------------------------------
+
+const MessageField = z.strictObject({
+  name: z.string().min(1).max(200),
+  value: z.string().max(2_000),
+});
+/** An audience message or alert, e.g. "Parent of {child}, please come to the nursery". */
+const MessageState = z.strictObject({
+  visible: z.boolean(),
+  /** The message as written, with `{field}` where each field goes. */
+  text: z.string().max(4_000),
+  /** The fields a panel can fill in, with the values last shown or saved. */
+  fields: z.array(MessageField).max(50),
+});
+const MessageActions = {
+  /** Show the message. Fields not given keep their current values. */
+  show: z.strictObject({
+    fields: z.record(z.string().min(1).max(200), z.string().max(2_000)).optional(),
+  }),
+  hide: NoParams,
+};
+
 // --- catalog ----------------------------------------------------------------------------------
 
 type ActionSchemas = Record<string, z.ZodType>;
@@ -319,6 +418,14 @@ export const CAPABILITIES = {
   datetime: { kind: 'state', meta: DateTimeMeta, state: DateTimeState, actions: DateTimeActions },
   climate: { kind: 'state', meta: ClimateMeta, state: ClimateState, actions: ClimateActions },
   color: { kind: 'state', meta: ColorMeta, state: ColorState, actions: ColorActions },
+  sequence: {
+    kind: 'state',
+    meta: SequenceMeta,
+    state: SequenceState,
+    actions: SequenceActions,
+  },
+  browse: { kind: 'momentary', meta: NoMeta, state: null, actions: BrowseActions },
+  message: { kind: 'state', meta: NoMeta, state: MessageState, actions: MessageActions },
 } as const satisfies Record<string, CapabilityDefinition>;
 
 type Catalog = typeof CAPABILITIES;
@@ -347,6 +454,9 @@ export type CapabilityActionParams<
 export type PowerStateValue = (typeof PowerStates)[number];
 export type ClockKind = (typeof ClockKinds)[number];
 export type ClockState = CapabilityState<'clock'>;
+export type SequenceState = CapabilityState<'sequence'>;
+export type SequenceItem = z.infer<typeof SequenceItem>;
+export type MessageState = CapabilityState<'message'>;
 
 export function isCapabilityType(value: string): value is CapabilityType {
   return Object.hasOwn(CAPABILITIES, value);

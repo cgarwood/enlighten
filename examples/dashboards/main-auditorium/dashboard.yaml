@@ -327,4 +327,98 @@ pages:
         controls: true
         at: { tablet: [1, 5, 8, 2] }
 
+  # Laid out after the ProPresenter remote mockup: playlist and library, slides, then timers
+  # and the rest in tabs. 24 columns give the mockup's widths (about 220 / 550 / 310 px on a
+  # 1280 px tablet).
+  - id: slides
+    title: Slides
+    icon: present
+    color: $c-video
+    # The page's purple for the live slide, Next and Show, as in the mockup.
+    tokens: { c: $c-video }
+    columns: 24
+    rows: 12
+    widgets:
+      - type: group
+        tabs: true
+        at: { tablet: [1, 1, 5, 12] }
+        widgets:
+          - { type: cue-list, entity: pp-playlist, title: Playlist, search: true }
+          - { type: browser, entity: pp-library, title: Library, search: true }
+      - type: slide-grid
+        entity: pp-slides
+        controls: true
+        columns: { tablet: 3, desktop: 4 }
+        at: { tablet: [6, 1, 12, 11] }
+      - type: group
+        card: false
+        columns: 13
+        rows: 1
+        gap: 6
+        at: { tablet: [6, 12, 12, 1] }
+        defaults:
+          button: { compact: true, size: [2, 1] }
+        widgets:
+          - type: button
+            entity: pp-clear-all
+            title: Clear all
+            icon: eraser
+            size: [3, 1]
+            style: { color: $danger }
+          - { type: button, entity: pp-clear, title: Slide }
+          - { type: button, entity: pp-clear-media, title: Media }
+          - { type: button, entity: pp-clear-props, title: Props }
+          - { type: button, entity: pp-clear-messages, title: Messages }
+          - { type: button, entity: pp-clear-audio, title: Audio }
+      - type: group
+        title: Timers
+        gap: 0
+        rows: 2
+        style: { padding: 14px, gap: 8px }
+        at: { tablet: [18, 1, 7, 3] }
+        defaults:
+          clock: { compact: true, controls: true, size: [1, 1] }
+        widgets:
+          - { type: clock, entity: service-countdown, title: Service start, subtitle: Countdown }
+          - { type: clock, entity: sermon-timer, title: Sermon, subtitle: 30 min }
+      - type: group
+        tabs: true
+        at: { tablet: [18, 4, 7, 9] }
+        widgets:
+          - type: group
+            title: Macros
+            columns: 2
+            rows: auto
+            gap: 8
+            # Each macro's colour and icon come from ProPresenter.
+            defaults:
+              button: { variant: stripe, size: [1, 1] }
+            widgets:
+              - { type: button, entity: macro-service-start }
+              - { type: button, entity: macro-sermon }
+              - { type: button, entity: macro-closing }
+              - type: button
+                entity: pp-clear-to-logo
+                title: Clear to logo
+                icon: eraser
+                color: '#94a3b8'
+          - { type: source-picker, entity: pp-look, title: Looks, columns: 1 }
+          - type: group
+            title: Stage
+            rows: auto
+            gap: 10
+            widgets:
+              - type: source-picker
+                entity: stage-layout
+                title: Stage screen layout
+                columns: 2
+                compact: true
+              - type: text-entry
+                entity: stage-message
+                title: Message to stage
+                presets: [Wrap up, 5 minutes, Look at the booth, Mic is off]
+          - type: message
+            entity: nursery-message
+            title: Messages
+            suggestions: { Child: [A12, B4, C7] }
   - !include ../shared/power.yaml

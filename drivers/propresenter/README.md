@@ -16,7 +16,7 @@ on a network that only trusted machines can join.
 | Key                                        | Name                        | Capabilities                             | API                                                                                                         |
 | ------------------------------------------ | --------------------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | `next`, `previous`                         | Next slide, Previous slide  | trigger                                  | `GET /v1/trigger/next`, `/previous`                                                                         |
-| `presentation`                             | Presentation                | status: "Amazing Grace · slide 3"        | `presentation/slide_index`                                                                                  |
+| `presentation`                             | Presentation                | status: "Amazing Grace · slide 3 of 12"  | `presentation/slide_index`                                                                                  |
 | `slide`                                    | Current slide               | status: the slide's text                 | `status/slide`                                                                                              |
 | `look`                                     | Look                        | source-select over the saved looks       | `GET /v1/looks`, `look/current`, `GET /v1/look/{id}/trigger`                                                |
 | `audience-screens`, `stage-screens`        | Audience / Stage screens    | power (on/off)                           | `status/audience_screens`, `status/stage_screens` (GET, PUT)                                                |
@@ -24,15 +24,74 @@ on a network that only trusted machines can join.
 | `video-countdown`                          | Video countdown             | clock (read-only)                        | `timer/video_countdown`                                                                                     |
 | `media`, `audio`                           | Media, Audio                | transport, now-playing, playhead clock   | `transport/{presentation,audio}/{current,time,play,pause}`, `GET /v1/trigger/{media,audio}/{next,previous}` |
 | `clear-slide`, `clear-media`, … (7 layers) | Clear slide, Clear media, … | trigger                                  | `GET /v1/clear/layer/{layer}`                                                                               |
-| `clear-group-<uuid>`                       | the clear group's name      | trigger                                  | `GET /v1/clear/groups`, `GET /v1/clear/group/{id}/trigger`                                                  |
-| `macro-<uuid>`                             | the macro's name            | trigger                                  | `GET /v1/macros`, `GET /v1/macro/{id}/trigger`                                                              |
+| `clear-group-<uuid>`                       | the clear group's name      | trigger, with its tint and icon          | `GET /v1/clear/groups`, `GET /v1/clear/group/{id}/trigger`                                                  |
+| `macro-<uuid>`                             | the macro's name            | trigger, with its colour and icon        | `GET /v1/macros`, `GET /v1/macro/{id}/trigger`                                                              |
+| `slides`                                   | Slides                      | sequence: the slides, with thumbnails    | `presentation/slide_index`, `presentation/{uuid}`, `playlist/{id}/{item}/{cue}/trigger`                     |
+| `playlist`                                 | Playlist                    | sequence: the active playlist's items    | `playlist/active`, `playlist/{id}`, `playlist/{id}/{index}/trigger`, `playlist/{id}/next/trigger`           |
+| `announcement`                             | Announcement                | sequence                                 | `announcement/slide_index`, `announcement/active/{next,previous}/trigger`                                   |
+| `message-<uuid>`                           | the message's name          | message: show with its text fields, hide | `messages`, `POST /v1/message/{id}/trigger`, `GET /v1/message/{id}/clear`                                   |
+| `prop-<uuid>`                              | the prop's name             | switch                                   | `GET /v1/props`, `GET /v1/prop/{id}/trigger`, `/clear`                                                      |
+| `stage-message`                            | Stage message               | text (up to 1000 characters)             | `stage/message` (GET, PUT, DELETE)                                                                          |
+| `stage-screen-<uuid>`                      | the screen's name + layout  | source-select over the stage layouts     | `stage/layout_map`, `stage/layouts`, `GET /v1/stage/screen/{id}/layout/{layout}`                            |
+| `capture`                                  | Capture                     | switch, status ("Recording 0:12")        | `capture/status`, `GET /v1/capture/{start,stop}`                                                            |
+| `library`, `playlists`                     | Library, Playlists          | browse: presentations, slides, items     | `libraries`, `library/{id}`, `playlists`, `playlist/{id}`, `…/trigger`                                      |
+| `media-library`, `audio-library`           | Media, Audio                | browse: media and audio playlists        | `media/playlists`, `media/playlist/{id}?start=`, `audio/…`, `…/{item}/trigger`                              |
 
 \* `setDuration` works on countdown timers only.
 
-Live state comes from one `POST /v1/status/updates` stream. Looks, macros and clear groups have
-no stream, so they are re-read every minute; a new macro appears within a minute. Entity keys
+Live state comes from one `POST /v1/status/updates` stream. Looks, macros, clear groups and
+props have no stream, so they are re-read every minute (props also when the props layer
+changes); a new macro appears within a minute. Entity keys
 use ProPresenter's UUIDs, so renaming a timer or macro keeps its key, while deleting and
 recreating it makes a new one.
+
+## Remote control: slides, playlists and arrangements
+
+`slides`, `playlist` and `announcement` are `sequence`s: the items with their labels, group
+names and colours, and the live one. A panel taps an item to go to it (`go { index, id }`); the
+driver refuses if the item at that index is no longer the one the panel saw. The `library`,
+`playlists`, `media-library` and `audio-library` entities are read on demand with `browse` and
+fired with `browse.fire`, so a big library is never pushed to every panel.
+
+Slide and media thumbnails are served through the server at
+`/api/devices/<device>/assets/<path>`, from `GET /v1/presentation/{uuid}/thumbnail/{i}` and
+`GET /v1/playlist/{id}/{item}/thumbnail/{cue}` (`?quality=400`). Slide paths end with a hash
+of the presentation's content, so an edited slide gets a new path and no panel shows a stale
+picture.
+
+**Arrangements.** ProPresenter's endpoints don't agree on which arrangement their slide
+numbers count in. Measured on 22.0.1 with a song whose playlist item uses one arrangement
+and whose library default is another:
+
+- The arrangement in effect is the governing playlist item's arrangement; failing that, the
+  presentation's library default (`current_arrangement`); failing that, Master.
+- `presentation/slide_index`, `trigger/next` and `trigger/previous` follow the arrangement in
+  effect. `total_cues` is right only in the first update after a playlist trigger; later
+  updates give the library default's count, so the driver counts the slides itself.
+- `presentation/{uuid}/{i}/trigger`, `presentation/active/{i}/trigger` and
+  `presentation/{uuid}/thumbnail/{i}` count in the **library default**, and the two triggers
+  also take the presentation out of the playlist. `presentation/active/next/trigger` drops the
+  playlist too.
+- `playlist/{id}/{item}/{cue}/trigger` and `playlist/{id}/{item}/thumbnail/{cue}` count in the
+  **playlist item's** arrangement and keep the playlist live.
+
+So while a playlist item governs, the driver goes to slides and reads thumbnails through the
+playlist endpoints, and steps with `trigger/next`/`previous`; otherwise it uses the
+presentation endpoints with the library default. The slide list itself comes from
+`GET /v1/presentation/{uuid}`, laid out by the arrangement in effect. That response has no
+slide UUIDs, so item ids are `<presentation uuid>:<index>`.
+
+**Macros and clear groups** carry the colour set in ProPresenter (a macro's `color`, a clear
+group's `tint`) and their icon, from `GET /v1/macro/{id}/icon` and
+`GET /v1/clear/group/{id}/icon`. ProPresenter 22 serves those icons as SVG, though the document
+says PNG. The icon's path changes when another icon is picked (`image_type`, `icon`); a custom
+icon replaced by another custom one keeps its path, so panels may show the old one for up to a
+day.
+
+Other things seen on 22.0.1 and handled: media and audio playlists page at 100 items
+(`?start=`); `capture/status` sends `status_text` where the document says
+`status_description`; a playlist item's arrangement is `arrangement_uuid`, absent for
+non-presentation items.
 
 ## Timing
 
@@ -69,10 +128,20 @@ playlist) answers 404.
 Setting a countdown's duration doesn't change the time it shows until it is reset; that is how
 ProPresenter behaves.
 
+Remote control, against the same ProPresenter (December 2026): a song fired from a playlist
+gave 59 slides in the item's arrangement, going to slide 55 showed the right slide with the
+playlist still live, and Next went to 56 as ProPresenter did; fired from the library it gave
+74 slides in the library default with the live slide matching. Slide and media thumbnails
+came through the asset route, and a 186-item media playlist paged correctly. Showing and
+hiding a message, a prop on and off, setting and clearing the stage message, and changing a
+stage screen's layout (and back) each came back through the stream.
+
 **Not yet verified:** the `overrunning` and `overran` timer states (a timer that allows
-overrun), and audio playback, as no audio playlist was set up.
+overrun); audio playback, as no audio playlist was set up; capture (it would start a
+recording); and message text fields, as no message on the test machine had any.
 
 ## Not covered yet
 
-Triggering a specific presentation, cue or playlist item; layer status (`status/layers`);
-stage messages, props, announcements and capture.
+Editing presentations, playlists or messages; timer and message fields other than text (a
+message's timer and clock fields are sent back unchanged); video inputs; groups as triggers
+(`presentation/active/group/{id}/trigger`).
