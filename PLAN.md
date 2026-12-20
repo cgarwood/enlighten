@@ -219,11 +219,11 @@ A matching “Room off” runs in reverse with longer delays before amplifier an
 
 ## Roadmap
 
-Phase 1 ships everything the main auditorium needs for a Sunday service; phases 2 and 3 add other rooms, more equipment and building-wide features. No dates are set yet.
+Phase 1 ships what the main auditorium’s panels need: the volunteer controls used alongside the desks on Sundays, and everything needed to run a small event or group meeting from panels alone. Phases 2 and 3 add other rooms, more equipment and building-wide features. No dates are set yet.
 
-*Diagram: Phase 1 delivers a complete Sunday service in the main auditorium (roadmap · 3 phases, 2 gates)*
+*Diagram: Phase 1 delivers small events run from panels in the main auditorium (roadmap · 3 phases, 2 gates)*
 
-Each phase starts once the gate before it is met: phase 2 waits for a full service run from panels alone, phase 3 for a second room running on its own instance.
+Each phase starts once the gate before it is met: phase 2 waits for a small event or group meeting run from panels alone, with no one at the sound desk, lighting desk or switcher, phase 3 for a second room running on its own instance.
 
 **Later milestones (not yet assigned to a phase)**
 
