@@ -12,10 +12,13 @@
 import type { DriverAsset, BrowseResult, LocalBrowseRequest } from './browse.ts';
 import type { Availability, LocalEntityDefinition } from './entity.ts';
 import type {
+  CapabilityEvent,
   CapabilityState,
+  EventCapabilityType,
   StatefulCapabilityType,
   TelemetryCapabilityType,
 } from './capabilities.ts';
+import type { EventSubscription } from './events.ts';
 import type { CommandErrorCode, LocalCommand } from './commands.ts';
 import type { ConfigField, DeviceConfig, DeviceSecrets } from './config.ts';
 
@@ -84,6 +87,17 @@ export interface DriverContext {
   publishTelemetry(entityKey: string, capability: TelemetryCapabilityType, values: number[]): void;
 
   /**
+   * Report an incoming message (a MIDI note, a changed DMX channel, a RossTalk command) for
+   * automations to react to. Events are not stored. The host passes on only the events some
+   * armed trigger is watching for, so call this for every message: unwatched ones stop here.
+   */
+  emitEvent<C extends EventCapabilityType>(
+    entityKey: string,
+    capability: C,
+    event: CapabilityEvent<C>,
+  ): void;
+
+  /**
    * Tell the host the connection to the device was lost. The host calls `destroy()`, waits
    * with exponential backoff, then calls `init()` again. Drivers should not run their own
    * reconnect loops.
@@ -126,6 +140,14 @@ export interface DriverInstance {
    * a slide thumbnail. Throw `DriverError('not_found', ...)` when there is none.
    */
   fetchAsset?(path: string): Promise<DriverAsset>;
+
+  /**
+   * The events automations are watching for changed. Called after every successful `init`
+   * and on each change while connected. Optional: the host filters `emitEvent` calls by
+   * itself; a driver implements this only to avoid work, e.g. to diff only the DMX channels
+   * someone watches.
+   */
+  subscriptionsChanged?(subscriptions: readonly EventSubscription[]): void;
 }
 
 export interface Driver {

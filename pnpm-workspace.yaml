@@ -5,5 +5,6 @@ packages:
 
 allowBuilds:
   '@julusian/freetype2': true
+  '@julusian/midi': true
   better-sqlite3: true
   esbuild: true

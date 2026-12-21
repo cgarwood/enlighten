@@ -8,11 +8,11 @@ ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN corepack enable
 WORKDIR /app
 
-# Compilers, in case a native module (better-sqlite3, freetype2) has no prebuilt binary for
-# this platform. Only the build stages carry them.
+# Compilers, in case a native module (better-sqlite3, freetype2, midi) has no prebuilt binary
+# for this platform. Only the build stages carry them.
 FROM base AS toolchain
 RUN apt-get update \
- && apt-get install -y --no-install-recommends python3 make g++ \
+ && apt-get install -y --no-install-recommends python3 make g++ libasound2-dev \
  && rm -rf /var/lib/apt/lists/*
 
 FROM toolchain AS web
@@ -25,6 +25,10 @@ COPY . .
 RUN pnpm install --frozen-lockfile --prod --filter "@enlighten/server..."
 
 FROM node:24-bookworm-slim AS runtime
+# ALSA, for the MIDI driver's USB/OS port mode (network MIDI doesn't need it).
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends libasound2 \
+ && rm -rf /var/lib/apt/lists/*
 ENV NODE_ENV=production \
     PORT=3000 \
     HOST=0.0.0.0 \

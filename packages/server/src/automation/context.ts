@@ -24,6 +24,13 @@ export interface EngineContext {
   /** Called once, when the server has started. */
   onStartup(listener: () => void): () => void;
   log: Logger;
+  /** Values templates can read, e.g. `trigger` in a run an automation's trigger started. */
+  vars?: Record<string, unknown>;
+}
+
+/** The same context with template variables, for one run. */
+export function withVars(ctx: EngineContext, vars: Record<string, unknown> | undefined) {
+  return vars === undefined ? ctx : { ...ctx, vars };
 }
 
 export function viewOf(ctx: EngineContext, ref: string): EntityView | null {
@@ -58,7 +65,10 @@ export function matchesAny(value: unknown, expected: unknown): boolean {
 
 /** Evaluate a template; errors are logged and give undefined. */
 export function template(ctx: EngineContext, text: string): unknown {
-  const result = evaluateTemplate(text, { entity: (ref) => viewOf(ctx, ref) });
+  const result = evaluateTemplate(text, {
+    entity: (ref) => viewOf(ctx, ref),
+    ...(ctx.vars ? { vars: ctx.vars } : {}),
+  });
   if (result.ok) return result.value;
   ctx.log.warn(`Template failed: ${result.error} (${text})`);
   return undefined;

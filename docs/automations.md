@@ -118,14 +118,17 @@ and `max`.
 Every trigger takes `enabled: false` to switch it off without deleting it. Entities are written
 as in dashboards: an alias, `device/key`, or a full id; most triggers take one or a list.
 
-| Trigger         | Keys                                                             | Fires when                                                             |
-| --------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `state`         | `entity`, `value`, `from`, `to`, `not_from`, `not_to`, `for`     | The value changes (matching `from`/`to` if given).                     |
-| `numeric_state` | `entity`, `value`, `above`, `below`, `for`                       | The value goes into the range.                                         |
-| `time`          | `at` (`HH:MM[:SS]`, one or a list), `weekday`                    | The server's clock reaches `at`, on `weekday`s (`sun`…`sat`) if given. |
-| `template`      | `value_template`, `for`                                          | The template turns true.                                               |
-| `device`        | `device` (id or label slug), `to: connected/disconnected`, `for` | The device connects or disconnects.                                    |
-| `startup`       |                                                                  | The server has started.                                                |
+| Trigger         | Keys                                                                                    | Fires when                                                             |
+| --------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `state`         | `entity`, `value`, `from`, `to`, `not_from`, `not_to`, `for`                            | The value changes (matching `from`/`to` if given).                     |
+| `numeric_state` | `entity`, `value`, `above`, `below`, `for`                                              | The value goes into the range.                                         |
+| `time`          | `at` (`HH:MM[:SS]`, one or a list), `weekday`                                           | The server's clock reaches `at`, on `weekday`s (`sun`…`sat`) if given. |
+| `template`      | `value_template`, `for`                                                                 | The template turns true.                                               |
+| `device`        | `device` (id or label slug), `to: connected/disconnected`, `for`                        | The device connects or disconnects.                                    |
+| `startup`       |                                                                                         | The server has started.                                                |
+| `midi`          | `entity`, `type`, `channel`, `note`, `controller`, `program`, `value`, `above`, `below` | A matching MIDI message arrives (see below).                           |
+| `dmx`           | `entity`, `channel` (required), `universe`, `value`, `above`, `below`                   | A watched DMX channel changes.                                         |
+| `rosstalk`      | `entity`, `command`, `args`, `text`                                                     | A matching RossTalk command arrives.                                   |
 
 `value` is a path into the entity, such as `mute.muted` or `level.value`; without it, the
 entity's main value is used (power state, switch on, mute muted, selected source, a sensor's
@@ -135,6 +138,56 @@ has held that long.
 A state trigger doesn't fire for an entity's first value after the server starts or the
 device connects: that is where the entity starts, not a change. Going offline doesn't change
 an entity's value either.
+
+### MIDI, DMX and RossTalk
+
+The [MIDI](../drivers/midi/README.md), [Art-Net](../drivers/artnet/README.md) and
+[RossTalk](../drivers/rosstalk/README.md) drivers report what they receive as events, and these
+triggers react to them. There is nothing to set up on the device first: the trigger itself says
+what to listen for, and the server tells the device, which passes on only what some trigger
+wants. An Art-Net stream at 44 frames a second costs nothing outside its driver unless an
+automation watches a channel, and then only that channel's changes cross over.
+
+```yaml
+triggers:
+  # A key on a MIDI controller
+  - trigger: midi
+    entity: midi-1/midi
+    type: noteOn
+    channel: 3
+    note: 19
+  # A Carbonite custom control sending GPI 5
+  - trigger: rosstalk
+    entity: rosstalk-1/rosstalk
+    text: GPI 5
+  # The console's channel 512 pushed past half
+  - trigger: dmx
+    entity: artnet-1/dmx
+    channel: 512
+    above: 127
+```
+
+Every filter key takes one value or a list (`note: [60, 62, 64]`); keys left out match
+anything. Text compares without case. `above` and `below` test the message's `value` and fire
+only when it _enters_ the range, so a fader held up there fires once, not on every move. A
+trigger with no `above`, `below` or `value` fires on every matching message, even a repeat of
+the last one (the same GPI pressed twice), which a `state` trigger would not.
+
+What each message carries (and so what a filter can test, and what `trigger.…` holds):
+
+| Trigger    | Fields                                                                                                                                                                                                                                                    |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `midi`     | `type` (`noteOn`, `noteOff`, `controlChange`, `programChange`, `pitchBend`, `channelPressure`, `polyPressure`, `sysex`, `start`, `continue`, `stop`), `channel` (1–16), `note`, `velocity`, `controller`, `program`, `value`, `previous`, `bytes` (SysEx) |
+| `dmx`      | `universe`, `channel` (1–512), `value` (0–255), `previous`                                                                                                                                                                                                |
+| `rosstalk` | `command` (upper case, e.g. `GPI`), `args` (`5`), `text` (`GPI 5`)                                                                                                                                                                                        |
+
+A MIDI message's `value` is its main number: the velocity of a note, a controller's value, the
+program, the pitch bend (-8192…8191) or the pressure. `previous` is the value before, for
+controllers, pitch bend, pressure and DMX channels.
+
+A burst of messages starts the automation as its [run mode](#run-modes) allows: with the
+default `single`, messages that arrive while it runs are ignored. For an automation that should
+follow a fader, use `mode: restart` or `queued`.
 
 ## Conditions
 
@@ -177,6 +230,39 @@ the [driver interface](driver-interface.md#entities-and-capabilities)). With sev
 the commands go out together. Templates in `data` are filled in when the action runs. The step
 is done when every device has accepted its command; to wait for the device to actually get
 there (a projector warming up), follow it with `wait_template`.
+
+**Sending to generic devices.** The generic drivers have one entity each, named after what it
+sends, and what to send goes in `data`, as with Home Assistant's `rest_command` or MIDI
+services. Nothing is defined on the device beforehand.
+
+| Action                   | `data`                                                                           |
+| ------------------------ | -------------------------------------------------------------------------------- |
+| `midi.noteOn`, `noteOff` | `channel` (1–16), `note`, `velocity` (default 127 on, 0 off)                     |
+| `midi.controlChange`     | `channel`, `controller`, `value`                                                 |
+| `midi.programChange`     | `channel`, `program` (0–127, as sent; many devices show 1–128)                   |
+| `midi.pitchBend`         | `channel`, `value` (-8192…8191)                                                  |
+| `midi.send`              | `bytes`: a raw message, e.g. SysEx `[240, …, 247]`                               |
+| `dmx.set`                | `channel`, `value` or `values` (from `channel` on), `universe`, `fade` (seconds) |
+| `dmx.blackout`           | `universe`, `fade`                                                               |
+| `rosstalk.send`          | `command`: one line, e.g. `GPI 5`, `CC 2:7`, `MEM 3:1`                           |
+| `http.request`           | `method`, `path` (under the device's base URL), `query`, `headers`, `body`       |
+| `power.set`              | `state: on` wakes a [Wake-on-LAN](../drivers/wake-on-lan/README.md) computer     |
+
+```yaml
+- action: midi.programChange
+  target: { entity: midi-1/midi }
+  data: { channel: 1, program: 4 }
+- action: dmx.set
+  target: { entity: artnet-1/dmx }
+  data: { channel: 1, values: [255, 255, 180], fade: 3 }
+- action: http.request
+  target: { entity: projector-api/http }
+  data: { method: POST, path: /api/shutter, body: { closed: false } }
+```
+
+Dashboard buttons send the same things: `tap: { action: call, entity: midi-1/midi, call:
+midi.noteOn, params: { channel: 1, note: 60 } }`. An alias in `entities.yaml` shortens the
+names (`midi: midi-1/midi`).
 
 **When something fails.** A failing action stops the run, which ends `failed`, unless it has
 `continue_on_error: true`. A wait that times out goes on to the next action, as in Home
@@ -260,7 +346,46 @@ locked, with no keypad. The lock stays on across a server restart. See also the 
 Templates are Enlighten's expression language, as in dashboards, not Jinja:
 `{{ state('rack-temperature') | round(1) }}`, `{{ entity('vip1').mute.muted }}`,
 `{{ state('projector') == 'on' && !state('service-lock') }}`. See
-[dashboards: dynamic values](dashboards.md#dynamic-values). There are no trigger variables yet.
+[dashboards: dynamic values](dashboards.md#dynamic-values).
+
+In an automation, the conditions and actions can read what fired it as `trigger`:
+
+| Trigger                   | `trigger` holds                                                         |
+| ------------------------- | ----------------------------------------------------------------------- |
+| `state`                   | `entity` (full id), `from`, `to`                                        |
+| `numeric_state`           | `entity`, `value`                                                       |
+| `time`                    | `at`                                                                    |
+| `device`                  | `device` (id), `to`                                                     |
+| `midi`, `dmx`, `rosstalk` | `entity` and the message's fields (see [above](#midi-dmx-and-rosstalk)) |
+| `template`, `startup`     | only `trigger.trigger`                                                  |
+
+`trigger.trigger` is always the trigger's kind. So a MIDI fader can drive a mixer level:
+
+```yaml
+alias: Pastor's mic from the MIDI fader
+mode: restart
+triggers:
+  - { trigger: midi, entity: midi-1/midi, type: controlChange, channel: 1, controller: 7 }
+actions:
+  - action: level.set
+    target: { entity: vip1 }
+    data: { value: '{{ trigger.value / 127 }}' }
+```
+
+and one automation can tell RossTalk GPIs apart:
+
+```yaml
+triggers:
+  - { trigger: rosstalk, entity: rosstalk-1/rosstalk, command: GPI, args: [1, 2] }
+actions:
+  - choose:
+      - conditions: "{{ trigger.args == '1' }}"
+        sequence: [{ scene: scene.walk_in }]
+      - conditions: "{{ trigger.args == '2' }}"
+        sequence: [{ scene: scene.sermon }]
+```
+
+Scripts started with `run.start` don't see the `trigger` of the automation that started them.
 
 ## Coming from Home Assistant
 
@@ -271,5 +396,8 @@ Templates are Enlighten's expression language, as in dashboards, not Jinja:
   which doesn't wait for it to finish.
 - `startup` replaces `trigger: homeassistant, event: start`; `device` triggers on a device
   connecting or disconnecting.
-- Not (yet) supported: trigger ids and variables, `variables`, `for_each`, `event` triggers and
-  actions, `time_pattern`, `sun` and `zone`.
+- `midi`, `dmx` and `rosstalk` triggers react to incoming protocol messages; templates read
+  what fired the automation as `trigger`, as in Home Assistant (with `trigger.to` rather than
+  `trigger.to_state.state`).
+- Not (yet) supported: trigger ids, `variables`, `for_each`, Home Assistant `event` triggers,
+  `time_pattern`, `sun` and `zone`.

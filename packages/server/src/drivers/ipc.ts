@@ -10,6 +10,7 @@ import type {
   DeviceConfig,
   DeviceSecrets,
   DeviceStatus,
+  EventSubscription,
   LocalBrowseRequest,
   LocalCommand,
   LogLevel,
@@ -29,6 +30,8 @@ export type ParentMessage =
   | { t: 'command'; id: number; command: LocalCommand }
   | { t: 'browse'; id: number; request: LocalBrowseRequest }
   | { t: 'asset'; id: number; path: string }
+  /** What automations watch this device's entities for; replaces the previous list. */
+  | { t: 'subscriptions'; subscriptions: EventSubscription[] }
   | { t: 'ping' }
   | { t: 'stop' };
 
@@ -46,6 +49,7 @@ export type ChildMessage =
   | { t: 'state'; key: string; capability: string; state: unknown }
   | { t: 'availability'; key: string; availability: Availability }
   | { t: 'telemetry'; frames: TelemetryItem[] }
+  | { t: 'event'; key: string; capability: string; event: unknown }
   | { t: 'command-result'; id: number; result: CommandResult }
   | { t: 'browse-result'; id: number; result: BrowseOutcome }
   | { t: 'asset-result'; id: number; result: AssetOutcome }

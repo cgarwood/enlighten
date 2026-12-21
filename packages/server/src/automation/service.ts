@@ -53,7 +53,7 @@ import { loadYaml, SourceRegistry, YamlError } from '../dashboards/yaml.ts';
 import type { Logger } from '../logger.ts';
 import type { StateStore } from '../state/store.ts';
 import { checkConditions } from './conditions.ts';
-import { asList, type EngineContext } from './context.ts';
+import { asList, withVars, type EngineContext } from './context.ts';
 import { Routine } from './routine.ts';
 import type { ServiceLock } from './service-lock.ts';
 import {
@@ -710,18 +710,19 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
     if (item.parsed.kind !== 'automation' || live.disarms.length > 0) return;
     const config = item.parsed.config;
     live.disarms = asList(config.triggers).map((trigger) =>
-      armTrigger(this.#ctx, trigger, (description) => {
+      armTrigger(this.#ctx, trigger, (description, fired) => {
         // After the store has finished the update that fired it (a device that reconnects
         // reports its status before its entities come back online).
         queueMicrotask(() => {
           if (live.disarms.length === 0) return;
-          if (!checkConditions(this.#ctx, config.conditions)) {
+          const vars = { trigger: fired };
+          if (!checkConditions(withVars(this.#ctx, vars), config.conditions)) {
             this.#log.debug(
               `${item.key}: triggered (${description}) but its conditions don't hold`,
             );
             return;
           }
-          live.routine?.start({ kind: 'automation', automationId: item.key }, description);
+          live.routine?.start({ kind: 'automation', automationId: item.key }, description, vars);
         });
       }),
     );

@@ -90,6 +90,7 @@ Then add it to [`packages/server/src/drivers/registry.ts`](../packages/server/sr
 | `handleCommand(command)`         | While connected                             | Send the command. Resolve when the device has accepted it.                                              |
 | `configUpdated(config, secrets)` | Optional; when the admin edits the device   | Apply the change in place. If omitted, the host calls `destroy()` then `init()`.                        |
 | `destroy()`                      | Before every reconnect, and on stop         | Close sockets, clear timers, remove listeners. Must not throw.                                          |
+| `subscriptionsChanged(list)`     | Optional; after `init`, and on each change  | Note which events automations watch for, if that saves work (see [Events](#events)).                    |
 
 **Reconnecting is the host's job, not yours.** If `init` rejects, or you call
 `ctx.connectionLost(reason)`, the host calls `destroy()`, waits with exponential backoff, and
@@ -112,6 +113,7 @@ rejects is kept.
 | `updateState(key, capability, state)`       | Report the **confirmed** state of one capability. Send the whole capability state, not a patch.                           |
 | `setEntityAvailability(key, availability)`  | Take one entity offline while the device stays connected (e.g. a router output locked by someone else).                   |
 | `publishTelemetry(key, capability, values)` | Send a high-rate, lossy reading such as a meter.                                                                          |
+| `emitEvent(key, capability, event)`         | Report an incoming message (a MIDI note, a GPI) for automations to react to. See [Events](#events).                       |
 | `connectionLost(reason)`                    | Ask the host to reconnect.                                                                                                |
 
 Calling `updateState` with the same value repeatedly is fine: the server only forwards real
@@ -156,6 +158,10 @@ the widget's accent and icon unless the dashboard sets its own.
 | `message`       | `{ visible, text, fields[] }`                                              | `show { fields? }`, `hide`                     | An audience message with fields to fill in (`{name}` in `text`).            |
 | `browse`        | none                                                                       | `fire { path }`                                | A tree read on demand; see [Browsing](#browsing-and-pictures).              |
 | `run`           | `{ state, message?, startedAt?, endedAt?, steps[] }`                       | `start`, `stop`                                | A routine's progress. The server's automations and scripts use it.          |
+| `midi`          | events                                                                     | `noteOn`, `noteOff`, `controlChange`, …        | Send MIDI; incoming MIDI is reported as events.                             |
+| `dmx`           | events                                                                     | `set { channel, value(s), fade? }`, `blackout` | Send DMX; changes on watched channels are reported as events.               |
+| `rosstalk`      | events                                                                     | `send { command }`                             | Send a RossTalk line; received lines are reported as events.                |
+| `http`          | none                                                                       | `request { method?, path?, body?, … }`         | A request to the device's web API.                                          |
 
 The catalog, with full schemas, is in
 [`packages/core/src/capabilities.ts`](../packages/core/src/capabilities.ts).
@@ -218,6 +224,25 @@ device reports rather than on a predicted time.
 
 Clocks are not frame-accurate across devices: every command crosses the network. Devices that
 must follow timecode exactly should read it directly; Enlighten can display it.
+
+### Events
+
+Some devices don't have state so much as things that happen: a key pressed on a MIDI
+controller, a GPI from a vision mixer, a lighting console moving a channel. A capability with
+an `event` schema (`midi`, `dmx`, `rosstalk`) reports them with `ctx.emitEvent`, and
+automations react with a trigger of the same name (`trigger: midi`, with filter fields such as
+`channel: 3, note: 19`; see [automations](automations.md#midi-dmx-and-rosstalk)).
+
+Events are not stored and not sent to panels. Nobody configures a device with what to listen
+for: when an automation's trigger is armed, the server sends the device that trigger's filter,
+and the host in the driver's process drops every event that no filter matches before it
+leaves the process. So call `emitEvent` for every message you receive; the unwatched ones cost
+a function call. The host also caps a device at 200 events a second.
+
+A driver that would do real work to produce events nobody wants can implement
+`subscriptionsChanged(subscriptions)`, which receives the current filters after every `init`
+and whenever they change. The Art-Net driver uses it to compare only the DMX channels some
+trigger watches, and only reports a channel when its value changes.
 
 ### Telemetry
 

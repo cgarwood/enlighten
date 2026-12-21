@@ -17,9 +17,11 @@
  * Differences from Home Assistant: entities are named with `entity` (an alias, `device/key` or
  * full id) instead of `entity_id`; an action is `capability.action` (`mute.set`) with its
  * parameters in `data`; templates use Enlighten's expression language (`{{ state('vip1') }}`),
- * not Jinja; there are no trigger variables yet.
+ * not Jinja. Templates in an automation's conditions and actions can read what fired it as
+ * `trigger` (`{{ trigger.value / 127 }}`), as in Home Assistant.
  */
 import { z } from 'zod';
+import { EVENT_FILTERS, type EventCapabilityType } from '../capabilities.ts';
 
 const Id = z
   .string()
@@ -182,6 +184,30 @@ export const DeviceTrigger = z.strictObject({
   for: Duration.optional(),
 });
 
+/**
+ * An incoming protocol message: `trigger: midi`, `dmx` or `rosstalk`, with the capability's
+ * filter fields (`type: noteOn, channel: 3, note: 19`) on the entity that receives it
+ * (`midi-1/midi`). The trigger is also the listener: no separate setup says what to watch.
+ */
+const eventTrigger = <C extends EventCapabilityType>(capability: C) =>
+  z.strictObject({
+    trigger: z.literal(capability),
+    ...triggerBase,
+    entity: EntityRefs,
+    ...EVENT_FILTERS[capability],
+  });
+export const MidiTrigger = eventTrigger('midi');
+export const DmxTrigger = eventTrigger('dmx');
+export const RossTalkTrigger = eventTrigger('rosstalk');
+export type EventTrigger =
+  z.infer<typeof MidiTrigger> | z.infer<typeof DmxTrigger> | z.infer<typeof RossTalkTrigger>;
+
+/** A trigger's filter: everything but the keys every event trigger has. */
+export function eventTriggerFilter(trigger: EventTrigger): Record<string, unknown> {
+  const { trigger: _kind, enabled: _enabled, entity: _entity, ...filter } = trigger;
+  return filter;
+}
+
 export const Trigger = z.discriminatedUnion('trigger', [
   StateTrigger,
   NumericStateTrigger,
@@ -189,6 +215,9 @@ export const Trigger = z.discriminatedUnion('trigger', [
   TemplateTrigger,
   StartupTrigger,
   DeviceTrigger,
+  MidiTrigger,
+  DmxTrigger,
+  RossTalkTrigger,
 ]);
 export type Trigger = z.infer<typeof Trigger>;
 

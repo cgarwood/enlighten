@@ -25,6 +25,7 @@ function recordingContext() {
     updateState: (key, _capability, state) => record.state.set(key, state),
     setEntityAvailability: (key, availability) => record.availability.set(key, availability),
     publishTelemetry: () => {},
+    emitEvent: () => {},
     connectionLost: (reason) => record.lost.push(reason),
   };
   return { ctx, record };

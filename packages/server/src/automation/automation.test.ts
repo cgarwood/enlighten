@@ -95,6 +95,8 @@ function setup(options: { emergency?: Set<string> } = {}) {
   store.updateState('mixer', 'vip1', 'level', { value: 0.5 });
   store.updateState('mixer', 'house', 'switch', { on: false });
   store.updateState('mixer', 'projector', 'power', { state: 'off' });
+  store.setDeviceEntities('midi', [{ key: 'midi', name: 'MIDI', capabilities: { midi: {} } }]);
+  store.setDeviceStatus('midi', 'ok');
   device = new FakeDevice(store);
   const system = new SystemDevice(store);
   lock = new ServiceLock({
@@ -117,7 +119,10 @@ function setup(options: { emergency?: Set<string> } = {}) {
     lock,
     execute: (command, origin) => router.execute(command, origin),
     room: () => ({ site: { id: 'demo' }, room: { id: 'main' } }),
-    devices: () => [{ id: 'mixer', label: 'Mixer' }],
+    devices: () => [
+      { id: 'mixer', label: 'Mixer' },
+      { id: 'midi', label: 'MIDI' },
+    ],
     loadEnabled: () => enabled,
     saveEnabled: (value) => (enabled = { ...value }),
     log: silentLogger,
@@ -453,6 +458,102 @@ describe('automations', () => {
     store.setDeviceStatus('mixer', 'ok');
     await settle();
     expect(device.sent).toHaveLength(2);
+  });
+});
+
+describe('event triggers', () => {
+  const cc = (controller: number, value: number, previous?: number) =>
+    store.publishEvent('midi', 'midi', 'midi', {
+      type: 'controlChange',
+      channel: 1,
+      controller,
+      value,
+      ...(previous === undefined ? {} : { previous }),
+    });
+  const level = () => (store.get(id('vip1'))?.state.level as { value: number }).value;
+
+  it('tell the device what to watch for, and act on what fired them', async () => {
+    write(
+      'automations/fader.yaml',
+      lines(
+        'triggers:',
+        '  - trigger: midi',
+        '    entity: midi/midi',
+        '    type: controlChange',
+        '    channel: 1',
+        '    controller: 7',
+        'conditions: "{{ trigger.value > 0 }}"',
+        'actions:',
+        '  - action: level.set',
+        '    target: { entity: vip1 }',
+        '    data: { value: "{{ trigger.value / 127 }}" }',
+      ),
+    );
+    setup();
+    await settle();
+    expect(service.issues().issues).toEqual([]);
+    expect(store.subscriptions('midi')).toEqual([
+      {
+        key: 'midi',
+        capability: 'midi',
+        filters: [{ type: 'controlChange', channel: 1, controller: 7 }],
+      },
+    ]);
+
+    cc(7, 127);
+    await settle();
+    expect(level()).toBe(1);
+    cc(8, 0); // another controller
+    cc(7, 0); // the condition doesn't hold
+    await settle();
+    expect(level()).toBe(1);
+
+    // Turned off, it stops watching.
+    await router.execute(
+      {
+        entityId: sys('automation.fader'),
+        capability: 'switch',
+        action: 'set',
+        params: { on: false },
+      },
+      userOrigin,
+    );
+    await settle();
+    expect(store.subscriptions('midi')).toEqual([]);
+  });
+
+  it('fire once when a value enters a range', async () => {
+    write(
+      'automations/pedal.yaml',
+      lines(
+        'triggers:',
+        '  - { trigger: midi, entity: midi/midi, controller: 64, above: 63 }',
+        'actions:',
+        '  - { action: switch.set, target: { entity: amp }, data: { on: "{{ !state(\'amp\') }}" } }',
+      ),
+    );
+    setup();
+    await settle();
+    cc(64, 127, 0);
+    await settle();
+    expect(on('amp')).toBe(true);
+    cc(64, 100, 127); // still above: no change
+    await settle();
+    expect(on('amp')).toBe(true);
+  });
+
+  it('reject filters the capability does not have', () => {
+    write(
+      'automations/bad.yaml',
+      lines('triggers:', '  - { trigger: dmx, entity: midi/midi }', 'actions: []'),
+    );
+    setup();
+    expect(
+      service
+        .issues()
+        .issues.map((i) => i.message)
+        .join('\n'),
+    ).toMatch(/channel/);
   });
 });
 

@@ -9,6 +9,9 @@
 import { isDeepStrictEqual } from 'node:util';
 import {
   isCapabilityType,
+  isEventCapability,
+  parseEntityId,
+  validateCapabilityEvent,
   isStatefulCapability,
   isTelemetryCapability,
   makeEntityId,
@@ -22,6 +25,9 @@ import {
   type EntityId,
   type EntitySnapshot,
   type EntityState,
+  type EventCapabilityType,
+  type EventFilter,
+  type EventSubscription,
   type TelemetryCapabilityType,
 } from '@enlighten/core';
 import { silentLogger, type Logger } from '../logger.ts';
@@ -36,7 +42,16 @@ export type StoreEvent =
       entityId: EntityId;
       capability: TelemetryCapabilityType;
       values: number[];
-    };
+    }
+  /** An incoming message (MIDI, DMX, RossTalk); passed to listeners, never stored. */
+  | {
+      type: 'event';
+      entityId: EntityId;
+      capability: EventCapabilityType;
+      event: Record<string, unknown>;
+    }
+  /** What a device's entities are watched for changed; see `subscriptions`. */
+  | { type: 'subscriptions'; deviceId: string };
 
 export type StoreListener = (event: StoreEvent) => void;
 
@@ -46,6 +61,12 @@ interface EntityRecord {
   /** Set by the driver to take one entity offline while the device is connected. */
   override: Availability | undefined;
   availability: Availability;
+}
+
+interface Watch {
+  key: string;
+  capability: EventCapabilityType;
+  filter: EventFilter;
 }
 
 interface DeviceRecord {
@@ -78,6 +99,9 @@ export class StateStore {
   readonly #entities = new Map<EntityId, EntityRecord>();
   readonly #devices = new Map<string, DeviceRecord>();
   readonly #listeners = new Set<StoreListener>();
+  /** Event watches by device, then by a token per `watch` call. */
+  readonly #watches = new Map<string, Map<symbol, Watch>>();
+  readonly #watchesChanged = new Set<string>();
 
   constructor(namespace: Namespace, log: Logger = silentLogger) {
     this.#namespace = namespace;
@@ -245,6 +269,72 @@ export class StateStore {
     });
   }
 
+  /** Pass an incoming event to listeners without storing it. */
+  publishEvent(deviceId: string, key: string, capability: string, event: unknown): void {
+    const record = this.#record(deviceId, key, capability, 'event');
+    if (!record || !isEventCapability(capability)) return;
+    const result = validateCapabilityEvent(capability, event);
+    if (!result.ok) {
+      this.#log.warn(`Device ${deviceId} sent an invalid ${capability} event: ${result.error}`);
+      return;
+    }
+    this.#emit({
+      type: 'event',
+      entityId: record.definition.id,
+      capability,
+      event: result.value as Record<string, unknown>,
+    });
+  }
+
+  /**
+   * Watch an entity's events with a filter: its device then passes on the events that match.
+   * The entity need not exist yet. Returns a function that stops watching.
+   */
+  watch(entityId: EntityId, capability: EventCapabilityType, filter: EventFilter): () => void {
+    const parts = parseEntityId(entityId);
+    if (!parts) return () => {};
+    const token = Symbol(entityId);
+    let watches = this.#watches.get(parts.device);
+    if (!watches) {
+      watches = new Map();
+      this.#watches.set(parts.device, watches);
+    }
+    watches.set(token, { key: parts.entity, capability, filter });
+    this.#watchChanged(parts.device);
+    return () => {
+      if (watches.delete(token)) this.#watchChanged(parts.device);
+    };
+  }
+
+  /** What a device's entities are watched for, one entry per entity and capability. */
+  subscriptions(deviceId: string): EventSubscription[] {
+    const grouped = new Map<string, EventSubscription>();
+    for (const watch of this.#watches.get(deviceId)?.values() ?? []) {
+      const id = `${watch.key}#${watch.capability}`;
+      let entry = grouped.get(id);
+      if (!entry) {
+        entry = { key: watch.key, capability: watch.capability, filters: [] };
+        grouped.set(id, entry);
+      }
+      if (!entry.filters.some((f) => isDeepStrictEqual(f, watch.filter))) {
+        entry.filters.push(watch.filter);
+      }
+    }
+    return [...grouped.values()];
+  }
+
+  /** Announce changed watches once the current burst (e.g. loading automations) is done. */
+  #watchChanged(deviceId: string): void {
+    if (this.#watchesChanged.size === 0) {
+      queueMicrotask(() => {
+        const devices = [...this.#watchesChanged];
+        this.#watchesChanged.clear();
+        for (const device of devices) this.#emit({ type: 'subscriptions', deviceId: device });
+      });
+    }
+    this.#watchesChanged.add(deviceId);
+  }
+
   #device(deviceId: string): DeviceRecord {
     let device = this.#devices.get(deviceId);
     if (!device) {
@@ -258,7 +348,7 @@ export class StateStore {
     deviceId: string,
     key: string,
     capability: string,
-    purpose: 'state' | 'telemetry',
+    purpose: 'state' | 'telemetry' | 'event',
   ): EntityRecord | undefined {
     let id: EntityId;
     try {

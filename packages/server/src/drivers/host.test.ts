@@ -6,6 +6,7 @@ import {
   type DriverInstance,
   type BrowseResult,
   type DriverAsset,
+  type EventSubscription,
   type LocalBrowseRequest,
   type LocalCommand,
 } from '@enlighten/core';
@@ -22,6 +23,7 @@ class ScriptedDriver implements DriverInstance {
   onCommand: ((command: LocalCommand) => Promise<void>) | undefined;
   onBrowse: ((request: LocalBrowseRequest) => Promise<BrowseResult>) | undefined;
   onAsset: ((path: string) => Promise<DriverAsset>) | undefined;
+  subscriptions: readonly EventSubscription[] | undefined;
 
   constructor(ctx: DriverContext) {
     this.ctx = ctx;
@@ -44,6 +46,10 @@ class ScriptedDriver implements DriverInstance {
   async handleBrowse(request: LocalBrowseRequest): Promise<BrowseResult> {
     if (!this.onBrowse) throw new DriverError('unsupported', 'no browse scripted');
     return this.onBrowse(request);
+  }
+
+  subscriptionsChanged(subscriptions: readonly EventSubscription[]): void {
+    this.subscriptions = subscriptions;
   }
 
   async fetchAsset(path: string): Promise<DriverAsset> {
@@ -342,5 +348,58 @@ describe('DriverHost', () => {
   it('answers pings', async () => {
     await host.handle({ t: 'ping' });
     expect(sent).toEqual([{ t: 'pong' }]);
+  });
+
+  describe('events', () => {
+    const NOTE_60 = { type: 'noteOn', channel: 1, note: 60, velocity: 100, value: 100 } as const;
+    const events = () => sent.filter((m) => m.t === 'event');
+    const watching = (filters: Record<string, unknown>[]) =>
+      host.handle({
+        t: 'subscriptions',
+        subscriptions: [{ key: 'midi', capability: 'midi', filters }],
+      });
+
+    it('passes on only the events a subscription wants, and tells the driver', async () => {
+      // Subscriptions can arrive before the driver has connected.
+      await watching([{ type: 'noteOn', note: 60 }]);
+      await start();
+      expect(driver.subscriptions).toEqual([
+        { key: 'midi', capability: 'midi', filters: [{ type: 'noteOn', note: 60 }] },
+      ]);
+
+      driver.ctx.emitEvent('midi', 'midi', NOTE_60);
+      driver.ctx.emitEvent('midi', 'midi', { ...NOTE_60, note: 61 });
+      driver.ctx.emitEvent('other', 'midi', NOTE_60);
+      expect(events()).toEqual([{ t: 'event', key: 'midi', capability: 'midi', event: NOTE_60 }]);
+
+      await watching([]);
+      expect(driver.subscriptions).toEqual([{ key: 'midi', capability: 'midi', filters: [] }]);
+      driver.ctx.emitEvent('midi', 'midi', NOTE_60);
+      expect(events()).toHaveLength(1);
+    });
+
+    it('drops events while not connected', async () => {
+      await watching([{}]);
+      await start();
+      driver.ctx.connectionLost('gone');
+      await vi.advanceTimersByTimeAsync(0);
+      driver.ctx.emitEvent('midi', 'midi', NOTE_60);
+      expect(events()).toEqual([]);
+    });
+
+    it('limits how many events a second leave the process', async () => {
+      await watching([{}]);
+      await start();
+      for (let i = 0; i < 250; i++) driver.ctx.emitEvent('midi', 'midi', NOTE_60);
+      expect(events()).toHaveLength(200);
+      await vi.advanceTimersByTimeAsync(1_000);
+      driver.ctx.emitEvent('midi', 'midi', NOTE_60);
+      expect(events()).toHaveLength(201);
+      expect(sent).toContainEqual({
+        t: 'log',
+        level: 'warn',
+        message: 'Dropped 50 events: over 200/s',
+      });
+    });
   });
 });

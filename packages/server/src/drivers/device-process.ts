@@ -75,6 +75,7 @@ export class DeviceProcess implements CommandTarget {
   #nextRequestId = 1;
   #pending = new Map<number, PendingRequest>();
   #exited: Promise<void> = Promise.resolve();
+  #unwatch: (() => void) | undefined;
 
   constructor(options: DeviceProcessOptions) {
     this.deviceId = options.deviceId;
@@ -97,12 +98,24 @@ export class DeviceProcess implements CommandTarget {
 
   start(): void {
     this.#stopping = false;
+    // Automations can start or stop watching this device's events at any time.
+    this.#unwatch ??= this.#store.subscribe((event) => {
+      if (event.type === 'subscriptions' && event.deviceId === this.deviceId) {
+        this.#postSubscriptions();
+      }
+    });
     this.#spawn();
+  }
+
+  #postSubscriptions(): void {
+    this.#post({ t: 'subscriptions', subscriptions: this.#store.subscriptions(this.deviceId) });
   }
 
   /** Ask the driver to disconnect cleanly, killing it if it takes too long. */
   async stop(): Promise<void> {
     this.#stopping = true;
+    this.#unwatch?.();
+    this.#unwatch = undefined;
     clearTimeout(this.#restartTimer);
     const child = this.#child;
     if (!child) return;
@@ -190,6 +203,7 @@ export class DeviceProcess implements CommandTarget {
       config: this.#config,
       secrets: this.#secrets,
     });
+    this.#postSubscriptions();
     this.#startHeartbeat();
   }
 
@@ -218,6 +232,9 @@ export class DeviceProcess implements CommandTarget {
         for (const frame of message.frames) {
           store.publishTelemetry(this.deviceId, frame.key, frame.capability, frame.values);
         }
+        break;
+      case 'event':
+        store.publishEvent(this.deviceId, message.key, message.capability, message.event);
         break;
       case 'command-result':
       case 'browse-result':

@@ -14,6 +14,7 @@ function fakeContext() {
     updateState: (key, capability, value) => state.set(`${key}.${capability}`, value),
     setEntityAvailability: () => {},
     publishTelemetry: (key) => telemetry.push(key),
+    emitEvent: () => {},
     connectionLost: () => {},
   };
   return { ctx, state, entities: () => entities, telemetry };

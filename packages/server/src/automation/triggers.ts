@@ -5,15 +5,30 @@
  * A state trigger never fires for an entity's first value: when the server starts, devices
  * connect and report their state, and that is not a change anyone made.
  */
-import type { EntityDefinition, EntityId } from '@enlighten/core';
-import { durationToMs, timeOfDaySeconds, type Trigger } from '@enlighten/core/automation';
+import {
+  isEventCapability,
+  matchEvent,
+  type EntityDefinition,
+  type EntityId,
+} from '@enlighten/core';
+import {
+  durationToMs,
+  eventTriggerFilter,
+  timeOfDaySeconds,
+  type EventTrigger,
+  type Trigger,
+} from '@enlighten/core/automation';
 import { entityView, expressionRefs, mapKey, readPath } from '@enlighten/core/dashboard';
 import type { StoreEvent } from '../state/store.ts';
 import { onWeekday } from './conditions.ts';
 import { asList, matchesAny, template, type EngineContext } from './context.ts';
 
 export type Disarm = () => void;
-export type Fire = (description: string) => void;
+/**
+ * A trigger went off. `trigger` describes what fired it; templates read it as `trigger`, e.g.
+ * `{{ trigger.to }}` or `{{ trigger.value }}`.
+ */
+export type Fire = (description: string, trigger: Record<string, unknown>) => void;
 
 /** The field each capability's main value is in, in the order an entity's main value is chosen. */
 const PRIMARY_FIELDS: [capability: string, field: string][] = [
@@ -134,8 +149,38 @@ export function nextTime(after: Date, times: string[], weekday?: string | string
   return best;
 }
 
+/** Watch a protocol entity's events: its device is told the filter and sends what matches. */
+function armEvent(ctx: EngineContext, trigger: EventTrigger, fire: Fire): Disarm {
+  const capability = trigger.trigger;
+  const filter = eventTriggerFilter(trigger);
+  const ids = new Set(resolveAll(ctx, trigger.entity));
+  const unwatch = [...ids].map((id) => ctx.store.watch(id, capability, filter));
+  const unsubscribe = ctx.store.subscribe((event) => {
+    if (event.type !== 'event' || event.capability !== capability) return;
+    if (!ids.has(event.entityId) || !matchEvent(filter, event.event)) return;
+    fire(`${capability} ${describeEvent(event.event)}`, {
+      ...event.event,
+      trigger: capability,
+      entity: event.entityId,
+    });
+  });
+  return () => {
+    unsubscribe();
+    for (const stop of unwatch) stop();
+  };
+}
+
+function describeEvent(event: Record<string, unknown>): string {
+  if (typeof event.text === 'string') return event.text;
+  return Object.entries(event)
+    .filter(([key, value]) => key !== 'previous' && key !== 'bytes' && value !== undefined)
+    .map(([key, value]) => `${key} ${String(value)}`)
+    .join(', ');
+}
+
 export function armTrigger(ctx: EngineContext, trigger: Trigger, fire: Fire): Disarm {
   if (trigger.enabled === false) return () => {};
+  if (isEventCapability(trigger.trigger)) return armEvent(ctx, trigger as EventTrigger, fire);
   switch (trigger.trigger) {
     case 'state': {
       const ids = resolveAll(ctx, trigger.entity);
@@ -161,7 +206,14 @@ export function armTrigger(ctx: EngineContext, trigger: Trigger, fire: Fire): Di
           if (trigger.not_from !== undefined && matchesAny(previous, trigger.not_from)) continue;
           if (trigger.to !== undefined && !matchesAny(next, trigger.to)) continue;
           if (trigger.not_to !== undefined && matchesAny(next, trigger.not_to)) continue;
-          holds.start(id, () => fire(`${id} changed to ${JSON.stringify(next)}`));
+          holds.start(id, () =>
+            fire(`${id} changed to ${JSON.stringify(next)}`, {
+              trigger: 'state',
+              entity: id,
+              from: previous,
+              to: next,
+            }),
+          );
         }
       });
       return () => {
@@ -190,7 +242,15 @@ export function armTrigger(ctx: EngineContext, trigger: Trigger, fire: Fire): Di
           if (now === previous) continue;
           last.set(id, now);
           if (!now) holds.cancel(id);
-          else if (previous === false) holds.start(id, () => fire(`${id} entered the range`));
+          else if (previous === false) {
+            holds.start(id, () =>
+              fire(`${id} entered the range`, {
+                trigger: 'numeric_state',
+                entity: id,
+                value: currentValue(ctx, id, trigger.value),
+              }),
+            );
+          }
         }
       });
       return () => {
@@ -206,7 +266,7 @@ export function armTrigger(ctx: EngineContext, trigger: Trigger, fire: Fire): Di
         const at = nextTime(after, times, trigger.weekday);
         timer = setTimeout(
           () => {
-            fire(`it is ${at.toLocaleTimeString()}`);
+            fire(`it is ${at.toLocaleTimeString()}`, { trigger: 'time', at: at.toISOString() });
             // From the planned time, so a timer that fires a moment early can't fire twice.
             schedule(new Date(Math.max(Date.now(), at.getTime()) + 500));
           },
@@ -230,7 +290,7 @@ export function armTrigger(ctx: EngineContext, trigger: Trigger, fire: Fire): Di
         const now = evaluate();
         if (now === last) return;
         last = now;
-        if (now) holds.start('t', () => fire('the template turned true'));
+        if (now) holds.start('t', () => fire('the template turned true', { trigger: 'template' }));
         else holds.cancel('t');
       });
       return () => {
@@ -240,7 +300,7 @@ export function armTrigger(ctx: EngineContext, trigger: Trigger, fire: Fire): Di
     }
 
     case 'startup':
-      return ctx.onStartup(() => fire('the server started'));
+      return ctx.onStartup(() => fire('the server started', { trigger: 'startup' }));
 
     case 'device': {
       const deviceId = ctx.resolveDevice(trigger.device);
@@ -256,8 +316,15 @@ export function armTrigger(ctx: EngineContext, trigger: Trigger, fire: Fire): Di
         const now = event.status === 'ok';
         if (now === last) return;
         last = now;
-        if (now === wanted) holds.start('d', () => fire(`${trigger.device} ${trigger.to}`));
-        else holds.cancel('d');
+        if (now === wanted) {
+          holds.start('d', () =>
+            fire(`${trigger.device} ${trigger.to}`, {
+              trigger: 'device',
+              device: deviceId,
+              to: trigger.to,
+            }),
+          );
+        } else holds.cancel('d');
       });
       return () => {
         unsubscribe();

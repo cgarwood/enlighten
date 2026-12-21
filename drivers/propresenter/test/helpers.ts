@@ -22,6 +22,7 @@ export function recordingContext() {
     updateState: (key, capability, state) => record.state.set(`${key}/${capability}`, state),
     setEntityAvailability: () => {},
     publishTelemetry: () => {},
+    emitEvent: () => {},
     connectionLost: (reason) => record.lost.push(reason),
   };
   return { ctx, record };

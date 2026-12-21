@@ -40,6 +40,8 @@ export interface ExpressionScope {
   entity(ref: string): EntityView | null;
   self?: EntityView | null;
   slots?: Record<string, EntityView | null>;
+  /** Named values, such as an automation's `trigger`. */
+  vars?: Record<string, unknown>;
 }
 
 const TEMPLATE = /\{\{([\s\S]*?)\}\}/g;
@@ -158,7 +160,7 @@ export type EvaluationResult = { ok: true; value: unknown } | { ok: false; error
 export function evaluateTemplate(template: string, scope: ExpressionScope): EvaluationResult {
   const previous = current;
   current = scope;
-  const context = { self: scope.self ?? null, slots: scope.slots ?? {} };
+  const context = { ...scope.vars, self: scope.self ?? null, slots: scope.slots ?? {} };
   try {
     const whole = WHOLE_TEMPLATE.exec(template);
     if (whole && !(whole[1] ?? '').includes('}}')) {

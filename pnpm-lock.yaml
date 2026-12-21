@@ -82,6 +82,12 @@ importers:
         specifier: ^3.4.2
         version: 3.4.2(typescript@6.0.3)
 
+  drivers/artnet:
+    dependencies:
+      '@enlighten/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+
   drivers/atem:
     dependencies:
       '@enlighten/core':
@@ -110,6 +116,22 @@ importers:
         specifier: ^8.18.2
         version: 8.18.2
 
+  drivers/http:
+    dependencies:
+      '@enlighten/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+
+  drivers/midi:
+    dependencies:
+      '@enlighten/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+    optionalDependencies:
+      '@julusian/midi':
+        specifier: ^3.9.0
+        version: 3.9.0
+
   drivers/onyx:
     dependencies:
       '@enlighten/core':
@@ -122,6 +144,12 @@ importers:
         specifier: workspace:*
         version: link:../../packages/core
 
+  drivers/rosstalk:
+    dependencies:
+      '@enlighten/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+
   drivers/simulator:
     dependencies:
       '@enlighten/core':
@@ -129,6 +157,12 @@ importers:
         version: link:../../packages/core
 
   drivers/videohub:
+    dependencies:
+      '@enlighten/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+
+  drivers/wake-on-lan:
     dependencies:
       '@enlighten/core':
         specifier: workspace:*
@@ -152,6 +186,9 @@ importers:
       '@enlighten/core':
         specifier: workspace:*
         version: link:../core
+      '@enlighten/driver-artnet':
+        specifier: workspace:*
+        version: link:../../drivers/artnet
       '@enlighten/driver-atem':
         specifier: workspace:*
         version: link:../../drivers/atem
@@ -161,18 +198,30 @@ importers:
       '@enlighten/driver-homeassistant':
         specifier: workspace:*
         version: link:../../drivers/homeassistant
+      '@enlighten/driver-http':
+        specifier: workspace:*
+        version: link:../../drivers/http
+      '@enlighten/driver-midi':
+        specifier: workspace:*
+        version: link:../../drivers/midi
       '@enlighten/driver-onyx':
         specifier: workspace:*
         version: link:../../drivers/onyx
       '@enlighten/driver-propresenter':
         specifier: workspace:*
         version: link:../../drivers/propresenter
+      '@enlighten/driver-rosstalk':
+        specifier: workspace:*
+        version: link:../../drivers/rosstalk
       '@enlighten/driver-simulator':
         specifier: workspace:*
         version: link:../../drivers/simulator
       '@enlighten/driver-videohub':
         specifier: workspace:*
         version: link:../../drivers/videohub
+      '@enlighten/driver-wake-on-lan':
+        specifier: workspace:*
+        version: link:../../drivers/wake-on-lan
       '@fastify/cookie':
         specifier: ^11.1.6
         version: 11.1.6
@@ -552,6 +601,10 @@ packages:
 
   '@julusian/freetype2@1.3.1':
     resolution: {integrity: sha512-NlKeobRYlhRlktqjT5loCJrOUNTWMm1Bq6taXdXZ4CcXwnf95T0sQgdHlA+gVDL+TMrengVeC9mIadi4o2EHKA==}
+    engines: {node: '>=14.15'}
+
+  '@julusian/midi@3.9.0':
+    resolution: {integrity: sha512-nn5ry0YLfJ+u/cxuaGIpsM8XqnkLRIQp9ZNGC+NbOxuTYIZuJmkojLkKFZr+g040P9uAZDUwBevAxWswsyheFA==}
     engines: {node: '>=14.15'}
 
   '@keyv/bigmap@1.3.1':
@@ -2517,6 +2570,13 @@ snapshots:
     dependencies:
       node-addon-api: 6.1.0
       pkg-prebuilds: 1.1.0
+
+  '@julusian/midi@3.9.0':
+    dependencies:
+      node-addon-api: 6.1.0
+      pkg-prebuilds: 1.1.0
+      tslib: 2.9.1
+    optional: true
 
   '@keyv/bigmap@1.3.1(keyv@5.6.0)':
     dependencies:

@@ -7,6 +7,7 @@
  * class (see child.ts for the process wiring) so it can be tested in-process.
  */
 import {
+  anyListenerMatches,
   DriverError,
   MAX_ASSET_BYTES,
   type CommandError,
@@ -17,6 +18,7 @@ import {
   type Driver,
   type DriverContext,
   type DriverInstance,
+  type EventSubscription,
   type LocalBrowseRequest,
   type LocalCommand,
 } from '@enlighten/core';
@@ -41,6 +43,8 @@ export interface DriverHostOptions {
   stableAfterMs?: number;
   /** Telemetry frames are batched and sent at most this often. */
   telemetryIntervalMs?: number;
+  /** At most this many events a second leave the process; the rest are dropped. */
+  maxEventsPerSecond?: number;
   now?: () => number;
 }
 
@@ -53,6 +57,7 @@ export class DriverHost {
   readonly #backoff: Backoff;
   readonly #stableAfterMs: number;
   readonly #telemetryIntervalMs: number;
+  readonly #maxEventsPerSecond: number;
   readonly #now: () => number;
 
   #phase: Phase = 'idle';
@@ -67,6 +72,9 @@ export class DriverHost {
   #driverStatus: DriverStatus | undefined;
   #telemetry = new Map<string, TelemetryItem>();
   #telemetryTimer: NodeJS.Timeout | undefined;
+  #subscriptions: EventSubscription[] = [];
+  /** Events sent in the current one-second window, and when it started. */
+  #eventWindow = { start: 0, count: 0, dropped: 0 };
 
   constructor(options: DriverHostOptions) {
     this.#send = options.send;
@@ -75,6 +83,7 @@ export class DriverHost {
     this.#backoff = new Backoff(options.backoff);
     this.#stableAfterMs = options.stableAfterMs ?? 60_000;
     this.#telemetryIntervalMs = options.telemetryIntervalMs ?? 16;
+    this.#maxEventsPerSecond = options.maxEventsPerSecond ?? 200;
     this.#now = options.now ?? Date.now;
   }
 
@@ -104,6 +113,10 @@ export class DriverHost {
         return;
       case 'asset':
         this.#send({ t: 'asset-result', id: message.id, result: await this.#asset(message.path) });
+        return;
+      case 'subscriptions':
+        this.#subscriptions = Array.isArray(message.subscriptions) ? message.subscriptions : [];
+        if (this.#phase === 'connected') this.#notifySubscriptions();
         return;
       case 'ping':
         this.#send({ t: 'pong' });
@@ -158,6 +171,12 @@ export class DriverHost {
       publishTelemetry: (key, capability, values) => {
         if (live()) this.#queueTelemetry({ key, capability, values });
       },
+      emitEvent: (key, capability, event) => {
+        if (this.#phase !== 'connected') return;
+        const fields = event as Record<string, unknown>;
+        if (!anyListenerMatches(this.#subscriptions, key, capability, fields)) return;
+        if (this.#allowEvent()) this.#send({ t: 'event', key, capability, event });
+      },
       connectionLost: (reason) => {
         if (this.#phase === 'connected') void this.#handleLoss(reason);
       },
@@ -194,6 +213,33 @@ export class DriverHost {
     if (this.#driverStatus === undefined || this.#driverStatus === 'connecting') {
       this.#status('ok');
     }
+    this.#notifySubscriptions();
+  }
+
+  #notifySubscriptions(): void {
+    try {
+      this.#instance?.subscriptionsChanged?.(this.#subscriptions);
+    } catch (error) {
+      this.#log('warn', `subscriptionsChanged() threw: ${describeError(error)}`);
+    }
+  }
+
+  /** A fixed one-second window: a runaway stream can't flood the server. */
+  #allowEvent(): boolean {
+    const now = this.#now();
+    const window = this.#eventWindow;
+    if (now - window.start >= 1000) {
+      if (window.dropped > 0) {
+        this.#log('warn', `Dropped ${window.dropped} events: over ${this.#maxEventsPerSecond}/s`);
+      }
+      this.#eventWindow = { start: now, count: 0, dropped: 0 };
+    }
+    if (this.#eventWindow.count >= this.#maxEventsPerSecond) {
+      this.#eventWindow.dropped++;
+      return false;
+    }
+    this.#eventWindow.count++;
+    return true;
   }
 
   async #handleLoss(reason: string): Promise<void> {

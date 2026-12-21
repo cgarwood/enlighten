@@ -5,7 +5,7 @@
 import type { CommandOrigin, CommandResult, RunState, RunStepStatus } from '@enlighten/core';
 import type { Action, RunMode } from '@enlighten/core/automation';
 import { originLabel } from '../commands/router.ts';
-import type { EngineContext } from './context.ts';
+import { withVars, type EngineContext } from './context.ts';
 import { describeAction, RunCancelled, RunStopped, runSteps } from './runner.ts';
 
 export interface RoutineOptions {
@@ -18,6 +18,9 @@ export interface RoutineOptions {
   ctx: EngineContext;
   publish: (state: RunState) => void;
 }
+
+/** Template variables for a run, e.g. `trigger`. */
+type Vars = Record<string, unknown>;
 
 interface Run {
   controller: AbortController;
@@ -34,7 +37,7 @@ export class Routine {
   readonly #options: RoutineOptions;
   readonly #titles: string[];
   readonly #runs = new Set<Run>();
-  readonly #queue: { origin: CommandOrigin; reason: string }[] = [];
+  readonly #queue: { origin: CommandOrigin; reason: string; vars: Vars | undefined }[] = [];
   /** The run whose progress is published. */
   #shown: Run | undefined;
   #state: RunState;
@@ -59,8 +62,8 @@ export class Routine {
     return this.#runs.size > 0;
   }
 
-  /** Start a run as the run mode allows. `reason` is for the log. */
-  start(origin: CommandOrigin, reason: string): CommandResult {
+  /** Start a run as the run mode allows. `reason` is for the log; `vars` for templates. */
+  start(origin: CommandOrigin, reason: string, vars?: Vars): CommandResult {
     const { mode, max, name, ctx } = this.#options;
     if (this.#runs.size > 0) {
       switch (mode) {
@@ -74,14 +77,14 @@ export class Routine {
           if (this.#runs.size + this.#queue.length >= max) {
             return busy(`${name} already has ${max} runs waiting`);
           }
-          this.#queue.push({ origin, reason });
+          this.#queue.push({ origin, reason, vars });
           return { ok: true };
         case 'parallel':
           if (this.#runs.size >= max) return busy(`${name} is already running ${max} times`);
           break;
       }
     }
-    this.#launch(origin, reason);
+    this.#launch(origin, reason, vars);
     return { ok: true };
   }
 
@@ -105,8 +108,9 @@ export class Routine {
     this.#options.publish(state);
   }
 
-  #launch(origin: CommandOrigin, reason: string): void {
-    const { key, name, ctx, actions } = this.#options;
+  #launch(origin: CommandOrigin, reason: string, vars: Vars | undefined): void {
+    const { key, name, actions } = this.#options;
+    const ctx = withVars(this.#options.ctx, vars);
     const controller = new AbortController();
     const steps: { title: string; status: RunStepStatus }[] = this.#titles.map((title) => ({
       title,
@@ -162,7 +166,7 @@ export class Routine {
       const level = state === 'failed' ? 'warn' : 'info';
       ctx.log[level](`${name}: ${state}${message ? ` (${message})` : ''}`);
       const next = this.#queue.shift();
-      if (next) this.#launch(next.origin, next.reason);
+      if (next) this.#launch(next.origin, next.reason, next.vars);
     })();
   }
 }

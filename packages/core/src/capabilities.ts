@@ -403,15 +403,195 @@ const RunActions = {
   stop: NoParams,
 };
 
+// --- protocol capabilities: send and receive raw protocol messages -----------------------------
+//
+// Generic drivers (MIDI, Art-Net, RossTalk, HTTP) have no fixed entities to offer: what they
+// send is written in automations and on dashboard buttons, as in Home Assistant's services.
+// Their actions take the message in `params`. Incoming messages are *events*: they have no
+// state, are never stored, and reach automations through triggers (`trigger: midi`). Each
+// event capability also declares the filter its trigger takes; drivers only pass on events that
+// some armed trigger's filter matches (see events.ts).
+
+/** One value or a non-empty list of them, in a trigger filter. */
+const many = <T extends z.ZodType>(inner: T) => z.union([inner, z.array(inner).min(1)]);
+
+const Byte = z.number().int().min(0).max(255);
+const Data7 = z.number().int().min(0).max(127);
+/** MIDI channels as people number them, 1–16. */
+const MidiChannel = z.number().int().min(1).max(16);
+
+/** Filters on the event's `value`, which fire only when it *enters* the range. */
+const RangeFilter = {
+  above: z.number().optional(),
+  below: z.number().optional(),
+};
+
+// --- midi ---
+
+export const MidiEventTypes = [
+  'noteOn',
+  'noteOff',
+  'controlChange',
+  'programChange',
+  'pitchBend',
+  'channelPressure',
+  'polyPressure',
+  'sysex',
+  'start',
+  'continue',
+  'stop',
+] as const;
+const MidiActions = {
+  /** Velocity defaults to 127. */
+  noteOn: z.strictObject({ channel: MidiChannel, note: Data7, velocity: Data7.optional() }),
+  /** Velocity defaults to 0. */
+  noteOff: z.strictObject({ channel: MidiChannel, note: Data7, velocity: Data7.optional() }),
+  controlChange: z.strictObject({ channel: MidiChannel, controller: Data7, value: Data7 }),
+  /** Program 0–127, as sent on the wire (many devices display it as 1–128). */
+  programChange: z.strictObject({ channel: MidiChannel, program: Data7 }),
+  /** -8192 (down) to 8191 (up); 0 is centre. */
+  pitchBend: z.strictObject({
+    channel: MidiChannel,
+    value: z.number().int().min(-8192).max(8191),
+  }),
+  /** Raw bytes: a SysEx message (F0 … F7) or any other complete MIDI message. */
+  send: z.strictObject({ bytes: z.array(Byte).min(1).max(1024) }),
+};
+/**
+ * One incoming message. `value` is its main number, so `above`/`below` work for any type: the
+ * velocity of a note, a controller's value, the program, the pitch bend or the pressure.
+ * `previous` is the last value of the same controller (or pitch bend, or pressure) on the
+ * same channel, when there was one.
+ */
+const MidiEvent = z.strictObject({
+  type: z.enum(MidiEventTypes),
+  channel: MidiChannel.optional(),
+  note: Data7.optional(),
+  velocity: Data7.optional(),
+  controller: Data7.optional(),
+  program: Data7.optional(),
+  value: z.number().optional(),
+  previous: z.number().optional(),
+  bytes: z.array(Byte).max(1024).optional(),
+});
+const MidiFilter = {
+  type: many(z.enum(MidiEventTypes)).optional(),
+  channel: many(MidiChannel).optional(),
+  note: many(Data7).optional(),
+  controller: many(Data7).optional(),
+  program: many(Data7).optional(),
+  value: many(z.number()).optional(),
+  ...RangeFilter,
+};
+
+// --- dmx: Art-Net (and later sACN) ---
+
+/** Art-Net's 15-bit port address: net × 256 + subnet × 16 + universe. */
+const Universe = z.number().int().min(0).max(32767);
+const DmxChannel = z.number().int().min(1).max(512);
+const DmxActions = {
+  /**
+   * Set one channel (`value`) or consecutive channels from `channel` (`values`), optionally
+   * fading over `fade` seconds. `universe` defaults to the device's.
+   */
+  set: z
+    .strictObject({
+      universe: Universe.optional(),
+      channel: DmxChannel,
+      value: Byte.optional(),
+      values: z.array(Byte).min(1).max(512).optional(),
+      fade: z.number().min(0).max(3600).optional(),
+    })
+    .refine((p) => (p.value === undefined) !== (p.values === undefined), {
+      message: 'give value or values',
+    })
+    .refine((p) => p.channel - 1 + (p.values?.length ?? 1) <= 512, {
+      message: 'the values run past channel 512',
+    }),
+  /** Set every channel of a universe to 0. */
+  blackout: z.strictObject({
+    universe: Universe.optional(),
+    fade: z.number().min(0).max(3600).optional(),
+  }),
+};
+/** A watched channel changed. Sent only for channels a trigger watches, and only on change. */
+const DmxEvent = z.strictObject({
+  universe: Universe,
+  channel: DmxChannel,
+  value: Byte,
+  previous: Byte.optional(),
+});
+const DmxFilter = {
+  universe: many(Universe).optional(),
+  /** Required: a trigger on every channel of a universe would fire on every fade. */
+  channel: many(DmxChannel),
+  value: many(Byte).optional(),
+  ...RangeFilter,
+};
+
+// --- rosstalk ---
+
+const RossTalkLine = z
+  .string()
+  .min(1)
+  .max(1000)
+  .regex(/^[^\r\n]*$/, 'one command, without line breaks');
+const RossTalkActions = {
+  /** One RossTalk command, e.g. `GPI 5`, `CC 2:7`, `MEM 3:1`. */
+  send: z.strictObject({ command: RossTalkLine }),
+};
+/** A command received: `GPI 5` is command `GPI`, args `5`. Commands are upper-cased. */
+const RossTalkEvent = z.strictObject({
+  command: z.string().min(1).max(100),
+  args: z.string().max(1000),
+  text: z.string().max(1000),
+});
+const RossTalkFilter = {
+  command: many(z.string().min(1)).optional(),
+  args: many(z.union([z.string(), z.number()])).optional(),
+  text: many(z.string().min(1)).optional(),
+};
+
+// --- http ---
+
+export const HttpMethods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'] as const;
+const HttpScalar = z.union([z.string(), z.number(), z.boolean()]);
+const HttpActions = {
+  /**
+   * A request to the device. `path` is relative to the device's base URL and may not name
+   * another host. An object or array `body` is sent as JSON.
+   */
+  request: z.strictObject({
+    method: z.enum(HttpMethods).optional(),
+    path: z
+      .string()
+      .max(2000)
+      .regex(/^\/(?!\/)[^\s]*$/, 'a path on the device, starting with /')
+      .optional(),
+    query: z.record(z.string(), HttpScalar).optional(),
+    headers: z.record(z.string().min(1), z.string()).optional(),
+    body: z.union([z.string(), z.record(z.string(), z.unknown()), z.array(z.unknown())]).optional(),
+  }),
+};
+
 // --- catalog ----------------------------------------------------------------------------------
 
 type ActionSchemas = Record<string, z.ZodType>;
+
+interface EventDefinition {
+  /** An event as the driver reports it. */
+  schema: z.ZodType;
+  /** The fields a trigger may filter on, as a Zod object shape. */
+  filter: z.ZodRawShape;
+}
 
 interface CapabilityDefinition {
   kind: 'state' | 'momentary' | 'telemetry';
   meta: z.ZodType;
   state: z.ZodType | null;
   actions: ActionSchemas;
+  /** Present when the capability reports incoming messages as events. */
+  event?: EventDefinition;
 }
 
 export const CAPABILITIES = {
@@ -451,7 +631,36 @@ export const CAPABILITIES = {
   browse: { kind: 'momentary', meta: NoMeta, state: null, actions: BrowseActions },
   message: { kind: 'state', meta: NoMeta, state: MessageState, actions: MessageActions },
   run: { kind: 'state', meta: NoMeta, state: RunState, actions: RunActions },
+  midi: {
+    kind: 'momentary',
+    meta: NoMeta,
+    state: null,
+    actions: MidiActions,
+    event: { schema: MidiEvent, filter: MidiFilter },
+  },
+  dmx: {
+    kind: 'momentary',
+    meta: NoMeta,
+    state: null,
+    actions: DmxActions,
+    event: { schema: DmxEvent, filter: DmxFilter },
+  },
+  rosstalk: {
+    kind: 'momentary',
+    meta: NoMeta,
+    state: null,
+    actions: RossTalkActions,
+    event: { schema: RossTalkEvent, filter: RossTalkFilter },
+  },
+  http: { kind: 'momentary', meta: NoMeta, state: null, actions: HttpActions },
 } as const satisfies Record<string, CapabilityDefinition>;
+
+/** The trigger filter shape of each event capability, for the automation schema. */
+export const EVENT_FILTERS = {
+  midi: MidiFilter,
+  dmx: DmxFilter,
+  rosstalk: RossTalkFilter,
+} as const;
 
 type Catalog = typeof CAPABILITIES;
 
@@ -466,6 +675,21 @@ export type StatefulCapabilityType = {
 export type TelemetryCapabilityType = {
   [C in CapabilityType]: Catalog[C]['kind'] extends 'telemetry' ? C : never;
 }[CapabilityType];
+
+/** Capabilities that report incoming messages as events (MIDI, DMX, RossTalk). */
+export type EventCapabilityType = {
+  [C in CapabilityType]: Catalog[C] extends { event: EventDefinition } ? C : never;
+}[CapabilityType];
+export const EVENT_CAPABILITY_TYPES = Object.keys(EVENT_FILTERS) as EventCapabilityType[];
+
+export type CapabilityEvent<C extends EventCapabilityType> = Catalog[C] extends {
+  event: { schema: infer S extends z.ZodType };
+}
+  ? z.infer<S>
+  : never;
+export type MidiEvent = CapabilityEvent<'midi'>;
+export type DmxEvent = CapabilityEvent<'dmx'>;
+export type RossTalkEvent = CapabilityEvent<'rosstalk'>;
 
 export type CapabilityMeta<C extends CapabilityType> = z.infer<Catalog[C]['meta']>;
 export type CapabilityState<C extends StatefulCapabilityType> =
@@ -496,6 +720,10 @@ export function isStatefulCapability(type: CapabilityType): type is StatefulCapa
 
 export function isTelemetryCapability(type: CapabilityType): type is TelemetryCapabilityType {
   return CAPABILITIES[type].kind === 'telemetry';
+}
+
+export function isEventCapability(type: string): type is EventCapabilityType {
+  return Object.hasOwn(EVENT_FILTERS, type);
 }
 
 /** The current value of a clock at `now` (epoch milliseconds). */
@@ -539,6 +767,23 @@ export function validateActionParams(
     return { ok: false, error: `Capability "${type}" has no action "${action}"` };
   }
   return check(actions[action]!, params ?? {});
+}
+
+export function validateCapabilityEvent(
+  type: CapabilityType,
+  event: unknown,
+): ValidationResult<unknown> {
+  const definition: CapabilityDefinition = CAPABILITIES[type];
+  if (!definition.event) return { ok: false, error: `Capability "${type}" has no events` };
+  return check(definition.event.schema, event);
+}
+
+/** Check a trigger filter (the trigger's fields other than `trigger`, `entity`, `enabled`). */
+export function validateEventFilter(
+  type: EventCapabilityType,
+  filter: unknown,
+): ValidationResult<Record<string, unknown>> {
+  return check(z.strictObject(EVENT_FILTERS[type]), filter);
 }
 
 export function validateMeterFrame(values: unknown): ValidationResult<number[]> {

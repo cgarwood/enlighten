@@ -5,13 +5,18 @@
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import type { DriverManifest } from '@enlighten/core';
+import { manifest as artnet } from '@enlighten/driver-artnet/manifest';
 import { manifest as atem } from '@enlighten/driver-atem/manifest';
 import { manifest as dlive } from '@enlighten/driver-dlive/manifest';
 import { manifest as homeassistant } from '@enlighten/driver-homeassistant/manifest';
+import { manifest as http } from '@enlighten/driver-http/manifest';
+import { manifest as midi } from '@enlighten/driver-midi/manifest';
 import { manifest as onyx } from '@enlighten/driver-onyx/manifest';
 import { manifest as propresenter } from '@enlighten/driver-propresenter/manifest';
+import { manifest as rosstalk } from '@enlighten/driver-rosstalk/manifest';
 import { manifest as simulator } from '@enlighten/driver-simulator/manifest';
 import { manifest as videohub } from '@enlighten/driver-videohub/manifest';
+import { manifest as wakeOnLan } from '@enlighten/driver-wake-on-lan/manifest';
 
 export interface RegisteredDriver {
   manifest: DriverManifest;
@@ -47,5 +52,10 @@ export function builtInDrivers(): DriverRegistry {
     { manifest: dlive, entry: entryOf('@enlighten/driver-dlive') },
     { manifest: homeassistant, entry: entryOf('@enlighten/driver-homeassistant') },
     { manifest: onyx, entry: entryOf('@enlighten/driver-onyx') },
+    { manifest: wakeOnLan, entry: entryOf('@enlighten/driver-wake-on-lan') },
+    { manifest: http, entry: entryOf('@enlighten/driver-http') },
+    { manifest: midi, entry: entryOf('@enlighten/driver-midi') },
+    { manifest: artnet, entry: entryOf('@enlighten/driver-artnet') },
+    { manifest: rosstalk, entry: entryOf('@enlighten/driver-rosstalk') },
   ]);
 }

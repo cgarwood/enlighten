@@ -150,6 +150,7 @@ const ctx: DriverContext = {
     else live.offline[key] = availability;
   },
   publishTelemetry: () => {},
+  emitEvent: () => {},
   connectionLost: (reason) => live.lost.push(reason),
 };
 
