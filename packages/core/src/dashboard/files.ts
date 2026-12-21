@@ -69,6 +69,8 @@ export function includePath(from: string, to: string): string {
 export interface FileLocation {
   file: string;
   path: (string | number)[];
+  /** For a value from an included file: where the `!include` that pulled the file in is. */
+  via?: FileLocation | undefined;
 }
 
 export interface ExpandIssue {
@@ -99,15 +101,18 @@ export function expandIncludes(
   const used: string[] = [];
   const issues: ExpandIssue[] = [];
 
-  const load = (file: string, stack: string[]): unknown => {
+  const load = (file: string, stack: string[], via: FileLocation | undefined): unknown => {
     if (!used.includes(file)) used.push(file);
     const value = files[file];
     if (value === undefined) {
-      const from = stack.at(-1);
-      issues.push({ message: `File not found: ${file}`, file: from ?? file, path: [] });
+      issues.push({
+        message: `File not found: ${file}`,
+        file: via?.file ?? file,
+        path: via?.path ?? [],
+      });
       return null;
     }
-    return copy(value, file, [], [...stack, file]);
+    return copy(value, file, [], [...stack, file], via);
   };
 
   const copy = (
@@ -115,6 +120,7 @@ export function expandIncludes(
     file: string,
     path: (string | number)[],
     stack: string[],
+    via: FileLocation | undefined,
   ): unknown => {
     if (isInclude(value)) {
       const target = includeTarget(file, value.$include);
@@ -134,25 +140,25 @@ export function expandIncludes(
         issues.push({ message: '!include nests too deeply', file, path });
         return null;
       }
-      return load(target, stack);
+      return load(target, stack, { file, path, via });
     }
     if (Array.isArray(value)) {
-      const out = value.map((item, i) => copy(item, file, [...path, i], stack));
-      onObject?.(out, { file, path });
+      const out = value.map((item, i) => copy(item, file, [...path, i], stack, via));
+      onObject?.(out, { file, path, via });
       return out;
     }
     if (value !== null && typeof value === 'object') {
       const out: Record<string, unknown> = {};
       for (const [key, item] of Object.entries(value)) {
-        out[key] = copy(item, file, [...path, key], stack);
+        out[key] = copy(item, file, [...path, key], stack, via);
       }
-      onObject?.(out, { file, path });
+      onObject?.(out, { file, path, via });
       return out;
     }
     return value;
   };
 
-  const value = load(entry, []);
+  const value = load(entry, [], undefined);
   return { value, files: used, issues };
 }
 
@@ -198,4 +204,22 @@ export function valueAt(root: unknown, path: readonly (string | number)[]): unkn
     node = (node as Record<string | number, unknown>)[key];
   }
   return node;
+}
+
+/**
+ * A copy of `value`, written in `from`, to paste into `to`: its includes rewritten so they
+ * still name the same files.
+ */
+export function moveIncludes(value: RawValue, from: string, to: string): RawValue {
+  if (isInclude(value)) {
+    const target = includeTarget(from, value.$include);
+    return target === undefined ? value : { $include: includePath(to, target) };
+  }
+  if (Array.isArray(value)) return value.map((item) => moveIncludes(item, from, to));
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, moveIncludes(item, from, to)]),
+    );
+  }
+  return value;
 }

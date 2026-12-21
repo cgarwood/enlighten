@@ -92,6 +92,8 @@ export interface Draft {
 
 export interface DraftSummary {
   dashboard: string;
+  /** The dashboard's title in the draft, when the draft has its file. */
+  title?: string | undefined;
   updatedAt: number;
   updatedBy: string;
   files: number;
@@ -265,8 +267,15 @@ export class DashboardEditor {
       if (!name.endsWith('.json')) continue;
       const draft = this.draft(name.slice(0, -5));
       if (draft) {
+        const own = Object.entries(draft.files).find(([f]) =>
+          new RegExp(`^${draft.dashboard}/dashboard\\.ya?ml$`).test(f),
+        )?.[1].value;
         out.push({
           dashboard: draft.dashboard,
+          title:
+            own && typeof own === 'object' && !Array.isArray(own) && typeof own.title === 'string'
+              ? own.title
+              : undefined,
           updatedAt: draft.updatedAt,
           updatedBy: draft.updatedBy,
           files: Object.keys(draft.files).length,

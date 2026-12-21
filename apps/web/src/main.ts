@@ -24,6 +24,11 @@ const router = createRouter({
       meta: { bare: true },
     },
     {
+      path: '/edit/:dashboard',
+      component: () => import('./editor/EditorPage.vue'),
+      meta: { access: 'admin', bare: true },
+    },
+    {
       path: '/admin/dashboards',
       component: () => import('./pages/AdminDashboardsPage.vue'),
       meta: { access: 'admin' },

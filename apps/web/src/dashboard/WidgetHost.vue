@@ -7,6 +7,7 @@
 import { computed, type Component } from 'vue';
 import type { CapabilityType } from '@enlighten/core';
 import type { WidgetConfig } from '@enlighten/core/dashboard';
+import { useEditBridge } from './editing.ts';
 import { css, useWidget } from './runtime.ts';
 import BrowserWidget from './widgets/BrowserWidget.vue';
 import ButtonWidget from './widgets/ButtonWidget.vue';
@@ -49,7 +50,14 @@ const COMPONENTS: Record<string, Component> = {
 const props = defineProps<{ widget: WidgetConfig; placement: Record<string, string> }>();
 const ctx = useWidget(() => props.widget);
 
-const visible = computed(() => ctx.bool('visibility', true));
+const bridge = useEditBridge();
+const editKey = computed(() => bridge?.keyOf(props.widget));
+const selected = computed(
+  () => editKey.value !== undefined && bridge?.selected() === editKey.value,
+);
+/** While editing, hidden widgets still show (dimmed), so they can be found and changed. */
+const hiddenNow = computed(() => !ctx.bool('visibility', true));
+const visible = computed(() => !!bridge || !hiddenNow.value);
 const disabled = computed(() => ctx.bool('disabled', false));
 
 /** The first slot that has an entity decides whether the widget is offline. */
@@ -103,10 +111,17 @@ const innerClass = computed(() => ctx.text('class'));
     class="w"
     :class="[
       `w-${widget.type}`,
-      { 'is-offline': offlineReason !== undefined, 'is-disabled': disabled },
+      {
+        'is-offline': offlineReason !== undefined,
+        'is-disabled': disabled,
+        'edit-selected': selected,
+        'edit-hidden': bridge && hiddenNow,
+        'edit-locked': editKey && bridge?.readonly(editKey),
+      },
     ]"
     :style="hostStyle"
     :data-widget="widget.id"
+    :data-edit-key="editKey"
   >
     <component
       :is="COMPONENTS[widget.type]"
@@ -117,5 +132,6 @@ const innerClass = computed(() => ctx.text('class'));
     />
     <span v-if="offlineReason" class="why">{{ offlineReason }}</span>
     <p v-else-if="failure" class="fail" role="alert">{{ failure }}</p>
+    <span v-if="selected && !bridge?.readonly(editKey!)" class="edit-ui edit-resize" />
   </div>
 </template>

@@ -4,6 +4,9 @@
  * bar and the current page's grid, with the standby and lock screens, help and a preset's
  * progress over them. Loads the theme's stylesheets, applies its tokens, and refetches when the server
  * says the config changed.
+ *
+ * With `preview`, it shows a dashboard the visual editor hands it instead, at the editor's
+ * frame width, with the editor choosing the page and whether standby or lock shows.
  */
 import { computed, onBeforeUnmount, onMounted, provide, ref, watch, watchEffect } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -32,13 +35,30 @@ import SequenceOverlay from './SequenceOverlay.vue';
 import StandbyScreen from './StandbyScreen.vue';
 import './dashboard.css';
 
+export interface DashboardPreview {
+  dashboard: ResolvedDashboard;
+  page: string | undefined;
+  width: number;
+  screen: 'page' | 'standby' | 'lock';
+}
+const props = defineProps<{ preview?: DashboardPreview | undefined }>();
+const emit = defineEmits<{ navigate: [page: string] }>();
+
 const route = useRoute();
 const router = useRouter();
-const dashboardId = computed(() => String(route.params.dashboard));
+const dashboardId = computed(() => props.preview?.dashboard.id ?? String(route.params.dashboard));
 const dashboard = ref<ResolvedDashboard>();
 const error = ref<string>();
+watch(
+  () => props.preview?.dashboard,
+  (preview) => {
+    if (preview) dashboard.value = preview;
+  },
+  { immediate: true },
+);
 
 async function load() {
+  if (props.preview) return;
   try {
     dashboard.value = await api.dashboard(dashboardId.value);
     error.value = undefined;
@@ -50,6 +70,7 @@ async function load() {
 watch(
   dashboardId,
   () => {
+    if (props.preview) return;
     dashboard.value = undefined;
     void load();
   },
@@ -67,8 +88,9 @@ watch(
 
 // ---------- Screen size ----------
 
-const width = ref(window.innerWidth);
-const onResize = () => (width.value = window.innerWidth);
+const windowWidth = ref(window.innerWidth);
+const width = computed(() => props.preview?.width ?? windowWidth.value);
+const onResize = () => (windowWidth.value = window.innerWidth);
 onMounted(() => window.addEventListener('resize', onResize));
 onBeforeUnmount(() => window.removeEventListener('resize', onResize));
 const breakpoint = computed<Breakpoint>(() =>
@@ -97,7 +119,8 @@ const runtime: DashboardRuntime = {
   resolve: (ref) => resolve.value(ref),
   navigate: (page) => {
     screens.closeStandby();
-    void router.push(`/d/${dashboardId.value}/${page}`);
+    if (props.preview) emit('navigate', page);
+    else void router.push(`/d/${dashboardId.value}/${page}`);
   },
   run: (actions, entity) => runActions(runtime, actions, entity),
   standby: () => screens.openStandby(),
@@ -131,7 +154,11 @@ const pages = computed(() =>
 const navPages = computed(() => pages.value.filter((p) => p.nav));
 const page = computed(() => {
   const all = dashboard.value?.pages ?? [];
-  const wanted = route.params.page ? String(route.params.page) : dashboard.value?.home;
+  const wanted = props.preview
+    ? (props.preview.page ?? dashboard.value?.home)
+    : route.params.page
+      ? String(route.params.page)
+      : dashboard.value?.home;
   return all.find((p) => p.id === wanted) ?? pages.value[0];
 });
 
@@ -262,12 +289,20 @@ watch(
 );
 
 const sequence = computed(() => sequencer.current.value);
-const standbyShown = computed(() => !!dashboard.value?.standby && screens.standbyOpen.value);
+const standbyShown = computed(
+  () =>
+    !!dashboard.value?.standby &&
+    (props.preview ? props.preview.screen === 'standby' : screens.standbyOpen.value),
+);
+/** The lock screen shows; in the editor, only when it asks for it. */
+const lockShown = computed(() =>
+  props.preview ? props.preview.screen === 'lock' : screens.locked.value,
+);
 /** Something covers the page: its controls must not take focus or taps. */
 const covered = computed(
   () =>
     standbyShown.value ||
-    screens.locked.value ||
+    lockShown.value ||
     sequencer.visible.value ||
     helpTopic.value !== undefined,
 );
@@ -300,7 +335,7 @@ watch(
       `bp-${breakpoint}`,
       `theme-${dashboard.theme.id}`,
       `page-${page.id}`,
-      { 'is-standby': standbyShown, 'is-locked': screens.locked.value },
+      { 'is-standby': standbyShown, 'is-locked': lockShown, editing: !!preview },
     ]"
     :style="{ ...tokens, colorScheme: dashboard.theme.colorScheme }"
   >
@@ -325,18 +360,19 @@ watch(
           @error="($event.target as HTMLElement).style.display = 'none'"
         />
       </RouterLink>
-      <RouterLink
+      <a
         v-for="p in navPages"
         :key="p.id"
         class="nav"
         :class="{ active: p.id === page.id }"
         :style="p.color ? { '--c': String(tokenValue(p.color)) } : undefined"
-        :to="`/d/${dashboard.id}/${p.id}`"
+        :href="`/d/${dashboard.id}/${p.id}`"
+        @click.prevent="runtime.navigate(p.id)"
       >
         <DashIcon :name="p.icon" /><span>{{ p.title }}</span>
-      </RouterLink>
+      </a>
       <div class="spacer" />
-      <RouterLink v-if="isPerson" class="nav small" to="/">
+      <RouterLink v-if="isPerson && !preview" class="nav small" to="/">
         <DashIcon name="left" /><span>Exit</span>
       </RouterLink>
       <button v-if="lockButton" type="button" class="nav small" @click="screens.lock()">
@@ -399,16 +435,17 @@ watch(
     </div>
 
     <nav v-if="nav === 'bottom'" class="bottom-nav" :inert="covered">
-      <RouterLink
+      <a
         v-for="p in navPages"
         :key="p.id"
         class="nav"
         :class="{ active: p.id === page.id }"
         :style="p.color ? { '--c': String(tokenValue(p.color)) } : undefined"
-        :to="`/d/${dashboard.id}/${p.id}`"
+        :href="`/d/${dashboard.id}/${p.id}`"
+        @click.prevent="runtime.navigate(p.id)"
       >
         <DashIcon :name="p.icon" /><span>{{ p.title }}</span>
-      </RouterLink>
+      </a>
       <button v-if="lockButton" type="button" class="nav" @click="screens.lock()">
         <DashIcon name="lock" /><span>Lock</span>
       </button>
@@ -426,7 +463,7 @@ watch(
 
     <StandbyScreen
       v-if="dashboard.standby && standbyShown"
-      :inert="screens.locked.value || sequencer.visible.value || helpTopic !== undefined"
+      :inert="lockShown || sequencer.visible.value || helpTopic !== undefined"
       :standby="dashboard.standby"
       :logo="logoUrl"
       :name="brandName"
@@ -451,7 +488,7 @@ watch(
       @close="helpTopic = undefined"
     />
     <LockScreen
-      v-if="screens.locked.value"
+      v-if="lockShown"
       :dashboard-id="dashboard.id"
       :lock="screens.lockScreen.value"
       :locked-at="screens.lockedAt.value"

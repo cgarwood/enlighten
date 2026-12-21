@@ -2,7 +2,12 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { expandIncludes, includePath, includeTarget } from '@enlighten/core/dashboard';
+import {
+  expandIncludes,
+  includePath,
+  includeTarget,
+  moveIncludes,
+} from '@enlighten/core/dashboard';
 import { silentLogger } from '../logger.ts';
 import { DashboardEditor } from './editor.ts';
 import { readRaw, writeRaw } from './raw.ts';
@@ -159,6 +164,16 @@ describe('include paths', () => {
     expect(includeTarget('main/dashboard.yaml', '../../x.yaml')).toBeUndefined();
     expect(includePath('main/dashboard.yaml', 'shared/power.yaml')).toBe('../shared/power.yaml');
     expect(includePath('main/dashboard.yaml', 'main/pages/a.yaml')).toBe('pages/a.yaml');
+  });
+
+  it('rewrites includes when a value moves to another folder', () => {
+    expect(
+      moveIncludes(
+        { widgets: [{ $include: 'strip.yaml' }] },
+        'shared/page.yaml',
+        'main/dashboard.yaml',
+      ),
+    ).toEqual({ widgets: [{ $include: '../shared/strip.yaml' }] });
   });
 
   it('expands includes in memory and says where each object came from', () => {

@@ -44,7 +44,7 @@ export function setUnauthorizedHandler(handler: () => void): void {
   onUnauthorized = handler;
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   // Only send a JSON content type with a body: Fastify rejects an empty JSON body.
   const response = await fetch(path, {
     method,

@@ -1,10 +1,11 @@
 # Dashboards
 
-Dashboards are written as YAML files in the server's **dashboards folder**
-(`ENLIGHTEN_DASHBOARDS`, default `data/dashboards`; demo mode uses
-[`examples/dashboards`](../examples/dashboards)). The server reloads them when a file is
-saved and open panels update at once. A visual editor will come later and write the same
-files.
+Dashboards are YAML files in the server's **dashboards folder** (`ENLIGHTEN_DASHBOARDS`,
+default `data/dashboards`; demo mode uses `data/demo-dashboards`, a copy of
+[`examples/dashboards`](../examples/dashboards) made on first start, so delete it to reset).
+The server reloads them when a file is saved and open panels update at once. Admins can also
+edit them in the **visual editor** (see "The visual editor" at the end), which writes the
+same files.
 
 The idea: sensible defaults, everything overridable, and most things able to follow the live
 state of any entity.
@@ -24,7 +25,7 @@ anything else                 free to !include
 file, never outside the folder); that is how two dashboards share a page. YAML anchors,
 aliases and `<<` merge keys work too.
 
-**Problems** are listed under _Dashboard config_ in the admin UI and in the server log, each
+**Problems** are listed on the admin _Dashboards_ page and in the server log, each
 with its file, line and path (`pages[0].widgets[3].bind.level`). If a dashboard picks up an
 error, panels keep showing its last good version until it is fixed.
 
@@ -505,3 +506,60 @@ Theme CSS can restyle all three screens: `.screen`, `.wall`, `.glass`, `.standby
 `.help`, `.help-panel`, `.help-side`, `.help-title`, `.help-topics`, `.help-category`,
 `.help-body` and `.help-close`. The dashboard root gets `is-standby` and
 `is-locked` while they show.
+
+## The visual editor
+
+_Admin › Dashboards › Edit_ opens a dashboard in the editor: the real dashboard, with live
+state, in a phone, tablet or desktop frame. Click a widget to select it, drag it to move it,
+drag its corner to resize it; the property sheet on the right has every key it accepts. The
+left side has the outline (pages, standby and lock screens, the widgets on each), the widgets
+and templates to add, the dashboard's settings and its theme.
+
+**Drafts.** Changes go to a draft (`.drafts/<dashboard>.json` in the dashboards folder) that
+panels never see, saved as you go. **Publish** writes the files. Publishing:
+
+- stops if a file changed on disk since the draft first changed it, and asks before
+  replacing that change;
+- writes each file, reads it back, and refuses if it doesn't say what the draft does;
+- checks the whole folder with the draft on top and refuses if that adds an error;
+- keeps the files it replaces in `.history/<time>/`. _Dashboards › History › Roll back_ puts
+  them back, and the rollback is kept the same way. The last 50 are kept.
+
+Add `.drafts/` and `.history/` to `.gitignore` if the folder is in git.
+
+**The editor owns the files it saves.** It writes a file from its contents in one fixed
+style: keys in a set order (notes first, child widgets last), short lists and maps on one
+line, blank lines between sections and pages. Hand edits to a file the editor saved are fine;
+the next publish puts them back in that style. Specifically:
+
+- **Comments become notes.** The first time the editor saves a hand-written file, each
+  comment moves into `notes:` on the nearest dashboard, page, widget, standby or lock screen
+  (a comment about one key keeps the key's name: `subtitle — Warn when…`). The publish
+  dialog says how many, and lists any it couldn't place, which are dropped.
+- **Anchors, aliases and `<<` merge keys** are written out in full.
+- **`!include` stays an include.** A page or widget from a shared file is marked _shared_.
+  Changing it asks whether to change it for this dashboard only (the include is replaced by
+  a copy) or everywhere (the shared file is edited, and the publish dialog lists the other
+  dashboards it changes). _Make shared…_ moves a widget or page into `shared/<name>.yaml`
+  and includes it where it was; _Add › Shared pieces_ includes one.
+- **Templates** are added from _Add › Templates_; the property sheet shows their parameters,
+  and any other key you set overrides the template's.
+
+```yaml
+notes: Why this widget is set up this way. Panels never show notes.
+```
+
+`notes:` is accepted on dashboards, pages, widgets, the standby and lock screens, themes and
+templates.
+
+**Keeping a file hand-written.** `editor: false` at the top of a file (a dashboard, theme,
+template, or a shared page or widget) makes the editor show it read-only and never write it,
+for files you'd rather format yourself or keep tidy in git:
+
+```yaml
+editor: false
+title: Main Auditorium
+```
+
+The editor leaves `help/`, `automations/`, `scripts/`, `scenes/` and `service-lock.yaml`
+alone.
