@@ -65,10 +65,26 @@ export interface LoadResult {
   files: string[];
 }
 
-/** Load `file` (relative to `root`). Throws {@link YamlError}. */
-export function loadYaml(root: string, file: string, sources: SourceRegistry): LoadResult {
+/** Reads a file relative to the dashboards folder; throws like `readFileSync`. */
+export type ReadFile = (rel: string) => string;
+
+const readFromDisk =
+  (root: string): ReadFile =>
+  (rel) =>
+    readFileSync(path.join(root, rel), 'utf8');
+
+/**
+ * Load `file` (relative to `root`). Throws {@link YamlError}. `read` replaces reading from disk,
+ * to check files before they are written.
+ */
+export function loadYaml(
+  root: string,
+  file: string,
+  sources: SourceRegistry,
+  read: ReadFile = readFromDisk(root),
+): LoadResult {
   const files = new Set<string>();
-  const value = loadFile(root, file, sources, files, []);
+  const value = loadFile(root, file, sources, files, [], read);
   return { value, files: [...files] };
 }
 
@@ -82,6 +98,7 @@ function loadFile(
   sources: SourceRegistry,
   files: Set<string>,
   stack: string[],
+  read: ReadFile,
 ): unknown {
   if (stack.includes(file)) {
     throw new YamlError(`!include loop: ${[...stack, file].join(' → ')}`, stack.at(-1) ?? file);
@@ -92,7 +109,7 @@ function loadFile(
   files.add(file);
   let text: string;
   try {
-    text = readFileSync(path.join(root, file), 'utf8');
+    text = read(file);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     throw new YamlError(
@@ -134,7 +151,7 @@ function loadFile(
             lineOf(node),
           );
         }
-        return loadFile(root, rel, sources, files, [...stack, file]);
+        return loadFile(root, rel, sources, files, [...stack, file], read);
       }
       return node.value;
     }

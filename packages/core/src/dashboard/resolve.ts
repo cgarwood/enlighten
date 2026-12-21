@@ -375,7 +375,8 @@ class Resolver {
         page.data.id,
         checkRef,
       );
-      const resolved: ResolvedPage = { ...page.data, nav: page.data.nav ?? true, widgets };
+      const { notes: _n, editor: _e, ...pageConfig } = page.data;
+      const resolved: ResolvedPage = { ...pageConfig, nav: page.data.nav ?? true, widgets };
       this.#sources.link(resolved, raw as object);
       pages.push(resolved);
     });
@@ -396,7 +397,7 @@ class Resolver {
     let standby: StandbyConfig | undefined;
     if (config.standby) {
       const raw = (loaded.value as { standby: Record<string, unknown> }).standby;
-      const { widgets: _w, ...own } = config.standby;
+      const { widgets: _w, notes: _n, ...own } = config.standby;
       // Check the loaded values, not Zod's copies, so problems keep their line numbers.
       const { widgets: _rw, ...rawOwn } = raw;
       this.checkValues(rawOwn, ['standby'], checkRef);
@@ -412,7 +413,7 @@ class Resolver {
 
     let lock: ResolvedLock | undefined;
     if (config.lock) {
-      const { pin, ...own } = config.lock;
+      const { pin, notes: _n, ...own } = config.lock;
       const { pin: _rp, ...rawOwn } = (loaded.value as { lock: Record<string, unknown> }).lock;
       this.checkValues(rawOwn, ['lock'], checkRef);
       if (pin === undefined && own.when === undefined) {
@@ -513,6 +514,9 @@ class Resolver {
         return;
       }
       const result = { ...(parsed.data as WidgetConfig) };
+      // Notes are for whoever edits the config, not for panels.
+      delete result.notes;
+      delete result.editor;
       result.id ??= `${idPrefix}-${index}`;
       const spec: WidgetSpec = WIDGETS[type];
       for (const slot of Object.keys(result.bind ?? {})) {

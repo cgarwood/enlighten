@@ -15,7 +15,15 @@
  * A dashboard whose new version has errors keeps serving its last good version, so a typo
  * saved during a service doesn't take a panel down. The problems are listed as issues.
  */
-import { existsSync, mkdirSync, readdirSync, statSync, watch, type FSWatcher } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  watch,
+  type FSWatcher,
+} from 'node:fs';
 import path from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
 import { EventEmitter } from 'node:events';
@@ -33,6 +41,46 @@ import type { AuthPrincipal } from '../auth/principal.ts';
 import type { Logger } from '../logger.ts';
 import { HELP_DIR, loadHelp } from './help.ts';
 import { loadYaml, SourceRegistry, YamlError } from './yaml.ts';
+
+/** The dashboards folder as the loader sees it: the disk, or the disk with a draft on top. */
+export interface DashboardFs {
+  read(rel: string): string;
+  list(dir: string): string[];
+  isFile(rel: string): boolean;
+  isDir(rel: string): boolean;
+}
+
+/** The disk with some files replaced (text) or removed (null). Paths relative, with `/`. */
+export function overlayFs(base: DashboardFs, files: Record<string, string | null>): DashboardFs {
+  const changed = Object.entries(files);
+  const isFile = (rel: string) =>
+    Object.hasOwn(files, rel) ? files[rel] !== null : base.isFile(rel);
+  return {
+    read: (rel) => {
+      if (!Object.hasOwn(files, rel)) return base.read(rel);
+      const text = files[rel];
+      if (text === null || text === undefined) {
+        throw Object.assign(new Error('removed'), { code: 'ENOENT' });
+      }
+      return text;
+    },
+    isFile,
+    isDir: (rel) =>
+      base.isDir(rel) ||
+      changed.some(([file, text]) => text !== null && file.startsWith(`${rel}/`)),
+    list: (dir) => {
+      const prefix = dir === '.' ? '' : `${dir}/`;
+      const names = new Set(base.list(dir));
+      for (const [file, text] of changed) {
+        if (!file.startsWith(prefix)) continue;
+        const name = file.slice(prefix.length).split('/')[0]!;
+        if (text !== null) names.add(name);
+        else if (!file.slice(prefix.length).includes('/')) names.delete(name);
+      }
+      return [...names].sort();
+    },
+  };
+}
 
 export interface DashboardServiceOptions {
   root: string;
@@ -69,6 +117,8 @@ const RESERVED_DIRS = ['themes', 'templates', HELP_DIR, 'automations', 'scripts'
 
 export class DashboardService extends EventEmitter<{ changed: [] }> {
   readonly root: string;
+  /** The folder on disk. */
+  readonly fs: DashboardFs;
   readonly #options: DashboardServiceOptions;
   readonly #log: Logger;
   #sources: DashboardSources = { dashboards: {}, themes: {}, templates: {} };
@@ -86,6 +136,12 @@ export class DashboardService extends EventEmitter<{ changed: [] }> {
     super();
     this.root = path.resolve(options.root);
     this.#options = options;
+    this.fs = {
+      read: (rel) => readFileSync(path.join(this.root, rel), 'utf8'),
+      list: (dir) => this.#list(dir),
+      isFile: (rel) => this.#isFile(rel),
+      isDir: (rel) => this.#isDir(rel),
+    };
     this.#log = options.log;
   }
 
@@ -94,7 +150,11 @@ export class DashboardService extends EventEmitter<{ changed: [] }> {
     if (!existsSync(this.root)) mkdirSync(this.root, { recursive: true });
     this.reload();
     try {
-      this.#watcher = watch(this.root, { recursive: true }, () => this.#scheduleReload());
+      this.#watcher = watch(this.root, { recursive: true }, (_event, name) => {
+        // Dot folders hold the editor's drafts and history, not config.
+        if (name && /^\./.test(String(name))) return;
+        this.#scheduleReload();
+      });
       this.#watcher.on('error', (error) =>
         this.#log.warn(`Dashboard watcher failed: ${String(error)}`),
       );
@@ -118,11 +178,26 @@ export class DashboardService extends EventEmitter<{ changed: [] }> {
 
   /** Read every file again. Emits `changed` when what panels see has changed. */
   reload(): void {
+    const { sources, registry, issues } = this.#collect(this.fs);
+    this.#sources = sources;
+    this.#registry = registry;
+    this.#loadIssues = issues;
+    this.#filesVersion++;
+    this.#loadedAt = Date.now();
+    this.#resolve(true);
+  }
+
+  /** Read every dashboard, theme, template and alias file from `fs`. */
+  #collect(fs: DashboardFs): {
+    sources: DashboardSources;
+    registry: SourceRegistry;
+    issues: Issue[];
+  } {
     const registry = new SourceRegistry();
     const issues: Issue[] = [];
     const load = (file: string): Loaded | undefined => {
       try {
-        return { value: loadYaml(this.root, file, registry).value, file };
+        return { value: loadYaml(this.root, file, registry, fs.read).value, file };
       } catch (error) {
         const yaml = error instanceof YamlError ? error : undefined;
         issues.push({
@@ -135,7 +210,7 @@ export class DashboardService extends EventEmitter<{ changed: [] }> {
       }
     };
     const yamlIn = (dir: string) =>
-      this.#list(dir).filter((name) => /\.ya?ml$/.test(name) && this.#isFile(path.join(dir, name)));
+      fs.list(dir).filter((name) => /\.ya?ml$/.test(name) && fs.isFile(`${dir}/${name}`));
 
     const sources: DashboardSources = { dashboards: {}, themes: {}, templates: {} };
     for (const name of yamlIn('themes')) {
@@ -147,29 +222,74 @@ export class DashboardService extends EventEmitter<{ changed: [] }> {
       if (loaded) sources.templates[name.replace(/\.ya?ml$/, '')] = loaded;
     }
     for (const file of ['entities.yaml', 'entities.yml']) {
-      if (this.#isFile(file)) sources.entities = load(file);
+      if (fs.isFile(file)) sources.entities = load(file);
     }
     const help = loadHelp(this.root);
     sources.help = help.topics;
     issues.push(...help.issues);
-    for (const dir of this.#list('.')) {
-      if (RESERVED_DIRS.includes(dir) || !this.#isDir(dir)) continue;
+    for (const dir of fs.list('.')) {
+      if (RESERVED_DIRS.includes(dir) || dir.startsWith('.') || !fs.isDir(dir)) continue;
       const file = ['dashboard.yaml', 'dashboard.yml']
         .map((f) => `${dir}/${f}`)
-        .find((f) => this.#isFile(f));
+        .find((f) => fs.isFile(f));
       if (!file) continue;
       const id = slugify(dir);
       const loaded = load(file);
       // A dashboard that won't parse is still listed, so its last good version is kept.
       sources.dashboards[id] = loaded ?? { value: undefined, file };
     }
+    return { sources, registry, issues };
+  }
 
-    this.#sources = sources;
-    this.#registry = registry;
-    this.#loadIssues = issues;
-    this.#filesVersion++;
-    this.#loadedAt = Date.now();
-    this.#resolve(true);
+  /** What references resolve against: the room, the devices and the built-in aliases. */
+  context(): {
+    site: string;
+    room: string;
+    devices: Record<string, string>;
+    aliases: Record<string, string>;
+  } {
+    const { site, room } = this.#options.room();
+    return {
+      site: site.id,
+      room: room.id,
+      devices: this.#deviceTable(),
+      aliases: this.#options.aliases?.() ?? {},
+    };
+  }
+
+  /** The help topics as loaded, for the editor's pickers and previews. */
+  helpTopics(): NonNullable<DashboardSources['help']> {
+    return this.#sources.help ?? {};
+  }
+
+  /** Dashboard id → its file, as loaded. */
+  dashboardFiles(): Record<string, string> {
+    return Object.fromEntries(
+      Object.entries(this.#sources.dashboards).map(([id, loaded]) => [id, loaded.file]),
+    );
+  }
+
+  /**
+   * Every problem the folder would have with `files` written over it (text, or null to remove a
+   * file), without writing anything.
+   */
+  check(files: Record<string, string | null>): { issues: Issue[]; dashboards: string[] } {
+    const { sources, registry, issues } = this.#collect(overlayFs(this.fs, files));
+    const { site, room, devices, aliases } = this.context();
+    const result = resolveDashboards(
+      {
+        ...sources,
+        help: this.#sources.help,
+        dashboards: Object.fromEntries(
+          Object.entries(sources.dashboards).filter(([, d]) => d.value !== undefined),
+        ),
+      },
+      { site, room, devices, aliases, sources: registry },
+    );
+    return {
+      issues: [...issues, ...result.issues],
+      dashboards: Object.keys(sources.dashboards),
+    };
   }
 
   #list(dir: string): string[] {

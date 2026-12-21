@@ -173,11 +173,31 @@ export type Tokens = z.infer<typeof Tokens>;
 export const Defaults = z.record(z.string(), z.record(z.string(), z.unknown()));
 export type Defaults = z.infer<typeof Defaults>;
 
+// ---------- Notes and editor ownership ----------
+
+/**
+ * Notes for whoever edits the config: why something is set up the way it is. The visual
+ * editor shows them; panels never do. They take the place of YAML comments, which the editor
+ * can't keep when it saves a file.
+ */
+export const Notes = z.string().optional();
+
+/**
+ * `editor: false` at the top of a file (or of the page, widget or theme it holds) keeps the
+ * visual editor from saving it: the file is shown read-only, for people who write it by hand.
+ */
+export const EditorFlag = z.literal(false).optional();
+
+/** Keys only the editor reads, removed before panels get a dashboard. */
+export const EDITOR_KEYS = ['notes', 'editor'] as const;
+
 // ---------- Widgets ----------
 
 /** Keys every widget accepts. Each widget type adds its own (see widgets.ts). */
 export const widgetBase = {
   type: z.string(),
+  notes: Notes,
+  editor: EditorFlag,
   /** Stable id, for linking and for the editor. Generated when absent. */
   id: Id.optional(),
   /** The entity every slot uses unless `bind` names another. */
@@ -208,6 +228,8 @@ export const widgetBase = {
 /** A widget as written; its type-specific keys are checked against the widget registry. */
 export type WidgetConfig = {
   type: string;
+  notes?: string | undefined;
+  editor?: false | undefined;
   id?: string;
   entity?: string;
   bind?: Record<string, string>;
@@ -232,6 +254,8 @@ export type WidgetConfig = {
 // ---------- Pages, shell, dashboard ----------
 
 export const Page = z.strictObject({
+  notes: Notes,
+  editor: EditorFlag,
   id: Id,
   title: z.string().min(1),
   icon: z.string().optional(),
@@ -281,6 +305,7 @@ export type ShellButton = z.infer<typeof ShellButton>;
  * standby button or a `standby` action, and closes when someone goes to a page.
  */
 export const Standby = z.strictObject({
+  notes: Notes,
   /** Open standby when this turns true (and on load while it is), e.g. "everything is off". */
   when: DynamicBoolean.optional(),
   /** Open standby after this long untouched; only while `when` is true, if it is given. */
@@ -318,6 +343,7 @@ export type StandbyConfig = Omit<z.infer<typeof Standby>, 'widgets'> & {
  * `when` stays open until the entity turns false and back.
  */
 export const Lock = z.strictObject({
+  notes: Notes,
   /** 4–8 digits, in quotes. Checked by the server; panels never receive it. No PIN: only `when` turning false unlocks. */
   pin: z
     .union([
@@ -403,6 +429,8 @@ export const Access = z.strictObject({
 });
 
 export const DashboardFile = z.strictObject({
+  notes: Notes,
+  editor: EditorFlag,
   title: z.string().min(1),
   icon: z.string().optional(),
   theme: Id.optional(),
@@ -424,6 +452,8 @@ export const DashboardFile = z.strictObject({
 export type DashboardFile = z.infer<typeof DashboardFile>;
 
 export const ThemeFile = z.strictObject({
+  notes: Notes,
+  editor: EditorFlag,
   title: z.string().optional(),
   /** Another theme whose tokens, CSS and defaults this one builds on. */
   extends: Id.optional(),
@@ -449,6 +479,8 @@ export const TemplateParam = z.strictObject({
  * template is replaced by the parameter, and the other keys override the template's.
  */
 export const TemplateFile = z.strictObject({
+  notes: Notes,
+  editor: EditorFlag,
   description: z.string().optional(),
   params: z.record(z.string(), TemplateParam).optional(),
   widget: z.record(z.string(), z.unknown()),

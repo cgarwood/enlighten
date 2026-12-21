@@ -21,6 +21,8 @@ import { newCode, type ScryptCost } from './auth/secrets.ts';
 import { CommandRouter } from './commands/router.ts';
 import { ConfigExportSchema, ConfigStore } from './db/config-store.ts';
 import { DashboardService } from './dashboards/service.ts';
+import { DashboardEditor, DraftBody, EditorError } from './dashboards/editor.ts';
+import { readRaw, writeRaw } from './dashboards/raw.ts';
 import { AssetCache } from './drivers/assets.ts';
 import { DeviceError, DeviceManager } from './drivers/device-manager.ts';
 import type { DeviceProcessOptions } from './drivers/device-process.ts';
@@ -189,6 +191,9 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     : undefined;
   // New or removed automations change what `script.x` and friends name on dashboards.
   automations?.on('changed', () => dashboards?.devicesChanged());
+  const editor = dashboards
+    ? new DashboardEditor({ dashboards, log: log.child({ component: 'dashboard-editor' }) })
+    : undefined;
 
   // --- access -------------------------------------------------------------------------------
 
@@ -304,6 +309,107 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
         .send(createReadStream(asset.file));
     },
   );
+
+  // --- dashboard editor (admins only) -------------------------------------------------------
+
+  const editorCall = async <T>(reply: FastifyReply, work: (e: DashboardEditor) => T) => {
+    if (!editor) return reply.code(404).send({ error: 'No dashboards folder' });
+    try {
+      return work(editor);
+    } catch (error) {
+      if (error instanceof EditorError)
+        return reply.code(error.status).send({ error: error.message });
+      if (error instanceof z.ZodError) return badRequest(reply, error);
+      throw error;
+    }
+  };
+
+  app.get('/api/editor/workspace', async (_request, reply) =>
+    editorCall(reply, (e) => e.workspace()),
+  );
+
+  /** Every entity, for the editor's entity picker. */
+  app.get('/api/editor/entities', async () => {
+    const labels = new Map(devices.list().map((d) => [d.id, d.label]));
+    return state.snapshot('*').map((s) => {
+      const deviceId = s.definition.deviceId;
+      return {
+        id: s.definition.id,
+        key: s.definition.key,
+        name: s.definition.name,
+        device: deviceId,
+        deviceLabel: labels.get(deviceId) ?? deviceId,
+        capabilities: Object.keys(s.definition.capabilities),
+      };
+    });
+  });
+
+  app.get<{ Params: { id: string } }>('/api/editor/drafts/:id', async (request, reply) =>
+    editorCall(reply, (e) => e.draft(request.params.id) ?? null),
+  );
+
+  app.put<{ Params: { id: string } }>('/api/editor/drafts/:id', async (request, reply) =>
+    editorCall(reply, (e) => {
+      const body = DraftBody.parse(request.body);
+      const draft = e.saveDraft(
+        request.params.id,
+        body.files as never,
+        actorOf(request.principal!).name,
+      );
+      return { updatedAt: draft.updatedAt };
+    }),
+  );
+
+  app.delete<{ Params: { id: string } }>('/api/editor/drafts/:id', async (request, reply) =>
+    editorCall(reply, (e) => {
+      e.discardDraft(request.params.id);
+      return reply.code(204).send();
+    }),
+  );
+
+  /** Errors publishing would add, without writing anything. */
+  app.get<{ Params: { id: string } }>('/api/editor/drafts/:id/check', async (request, reply) =>
+    editorCall(reply, (e) => ({ issues: e.check(request.params.id) })),
+  );
+
+  app.post<{ Params: { id: string }; Body: { force?: boolean } | undefined }>(
+    '/api/editor/drafts/:id/publish',
+    async (request, reply) =>
+      editorCall(reply, (e) => {
+        const result = e.publish(request.params.id, actorOf(request.principal!).name, {
+          force: request.body?.force === true,
+        });
+        return result.ok ? result : reply.code(409).send(result);
+      }),
+  );
+
+  app.get('/api/editor/history', async (_request, reply) => editorCall(reply, (e) => e.history()));
+
+  app.get<{ Params: { id: string } }>('/api/editor/history/:id', async (request, reply) =>
+    editorCall(reply, (e) => e.historyFiles(request.params.id)),
+  );
+
+  app.post<{ Params: { id: string } }>('/api/editor/history/:id/restore', async (request, reply) =>
+    editorCall(reply, (e) => e.restore(request.params.id, actorOf(request.principal!).name)),
+  );
+
+  /** YAML text for one value in the editor's style, for its "Edit YAML" boxes. */
+  app.post<{ Body: { file?: string; value?: unknown } }>(
+    '/api/editor/yaml/write',
+    async (request) => ({
+      text: writeRaw(request.body?.file ?? 'snippet.yaml', (request.body?.value ?? null) as never),
+    }),
+  );
+
+  app.post<{ Body: { text?: string } }>('/api/editor/yaml/read', async (request, reply) => {
+    try {
+      return { value: readRaw(String(request.body?.text ?? '')).value };
+    } catch (error) {
+      return reply
+        .code(400)
+        .send({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
 
   // Devices added, removed or renamed change which entities `device/key` references name.
   app.addHook('onResponse', async (request) => {
