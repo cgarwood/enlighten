@@ -430,6 +430,7 @@ watch(
           :rows="page.rows"
           :gap="page.gap"
           :default-columns="12"
+          :container="page"
         />
       </main>
     </div>

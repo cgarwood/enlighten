@@ -11,6 +11,7 @@ import AppDialog from '../components/ui/AppDialog.vue';
 import { subscribe } from '../lib/live.ts';
 import { EDITOR } from './context.ts';
 import EditorCanvas from './EditorCanvas.vue';
+import NameDialog from './NameDialog.vue';
 import PropertySheet from './PropertySheet.vue';
 import OutlinePanel from './OutlinePanel.vue';
 import PalettePanel from './PalettePanel.vue';
@@ -69,15 +70,27 @@ async function published() {
   await editor.load();
 }
 
-function makeShared() {
-  const key = editor.selected.value;
-  if (!key) return;
-  const name = window.prompt(
-    'Name for the shared file (lowercase). Other dashboards can then include it.',
-    'shared-piece',
-  );
-  if (name && /^[a-z0-9][a-z0-9_-]*$/.test(name)) void editor.makeShared(key, name);
+/** Asking for a name: to make the selection a shared piece, or a template. */
+const naming = ref<'shared' | 'template'>();
+const namingKey = ref<string>();
+function askName(kind: 'shared' | 'template') {
+  namingKey.value = editor.selected.value;
+  naming.value = kind;
 }
+function named(name: string) {
+  const key = namingKey.value;
+  if (!key) return;
+  if (naming.value === 'shared') void editor.makeShared(key, name);
+  else void editor.saveAsTemplate(key, name);
+}
+const selectedIsWidget = computed(() => {
+  const v = editor.selection.value?.value as { type?: unknown } | undefined;
+  return typeof v?.type === 'string';
+});
+const selectedIsItem = computed(() => {
+  const key = editor.selected.value;
+  return !!key && !key.startsWith('templates/');
+});
 
 // ---------- Keyboard ----------
 
@@ -266,12 +279,25 @@ watch(
 
       <!-- Right -->
       <aside class="w-[22rem] shrink-0 overflow-y-auto border-l border-ink-800">
-        <PropertySheet />
-        <div v-if="editor.selected.value" class="px-4 pb-6">
-          <button type="button" class="ed-btn small" @click="makeShared">Make shared…</button>
-          <p class="ed-hint">
-            Moves it into its own file under shared/, so other dashboards can include it.
-          </p>
+        <PropertySheet :key="editor.revision.value" />
+        <div v-if="selectedIsItem" class="space-y-3 px-4 pb-6">
+          <div>
+            <button type="button" class="ed-btn small" @click="askName('shared')">
+              Make shared…
+            </button>
+            <p class="ed-hint">
+              Moves it into its own file under shared/, so other dashboards can include it.
+            </p>
+          </div>
+          <div v-if="selectedIsWidget">
+            <button type="button" class="ed-btn small" @click="askName('template')">
+              Save as template…
+            </button>
+            <p class="ed-hint">
+              Its settings become a template others can add from the Add tab; this one becomes a use
+              of it.
+            </p>
+          </div>
         </div>
       </aside>
     </div>
@@ -315,6 +341,26 @@ watch(
         <button type="button" class="ed-btn primary" @click="discard">Discard</button>
       </div>
     </AppDialog>
+
+    <NameDialog
+      :open="!!naming"
+      :title="naming === 'template' ? 'Save as template' : 'Make shared'"
+      :description="
+        naming === 'template'
+          ? 'Templates take parameters: write ${name} in its settings, then list the names under params.'
+          : 'Other dashboards can then add it from the Add tab.'
+      "
+      :file="naming === 'template' ? 'templates/${name}.yaml' : 'shared/${name}.yaml'"
+      :initial="naming === 'template' ? 'my-widget' : 'shared-piece'"
+      :action="naming === 'template' ? 'Save' : 'Make shared'"
+      :taken="
+        (n) =>
+          editor.files.value[naming === 'template' ? `templates/${n}.yaml` : `shared/${n}.yaml`] !==
+          undefined
+      "
+      @update:open="(o) => !o && (naming = undefined)"
+      @submit="named"
+    />
 
     <PublishDialog v-if="publishing" v-model:open="publishing" @published="published" />
 

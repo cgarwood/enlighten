@@ -1,9 +1,11 @@
 <script setup lang="ts">
 /**
  * What can be added: each widget type, each template, and shared pieces (files other dashboards
- * include). Added to the selected group, else the page or standby screen shown.
+ * include). A click adds to the selected group, else the page or standby screen shown; dragging
+ * a widget or template onto the canvas puts it where it is dropped.
  */
-import { computed } from 'vue';
+import { computed, onBeforeUnmount, ref } from 'vue';
+import { dropTargetAt, type DropTarget, type Spot } from '../dashboard/editing.ts';
 import { WIDGETS, includePath, type WidgetSpec } from '@enlighten/core/dashboard';
 import { useEditor } from './context.ts';
 import { humanize } from './fields.ts';
@@ -59,21 +61,89 @@ const container = computed<{ loc: Loc; label: string } | undefined>(() => {
   return loc ? { loc, label: 'this page' } : undefined;
 });
 
-function addType(type: string) {
-  if (!container.value) return;
+function newWidget(type: string): Record<string, unknown> {
   const widget: Record<string, unknown> = { type };
   if (type === 'label') widget.text = 'Label';
   else if (type === 'group') {
     widget.title = 'Group';
     widget.widgets = [];
   } else widget.title = humanize(type);
+  return widget;
+}
+const newUse = (name: string) => ({ use: name, with: {} });
+
+function add(widget: Record<string, unknown>) {
+  if (suppressClick || !container.value) return;
   void editor.addWidget(container.value.loc, widget as never);
 }
 
-function addTemplate(name: string) {
-  if (!container.value) return;
-  void editor.addWidget(container.value.loc, { use: name, with: {} } as never);
+// ---------- Dragging onto the canvas ----------
+
+interface PaletteDrag {
+  widget: Record<string, unknown>;
+  label: string;
+  pointer: number;
+  start: { x: number; y: number };
+  moved: boolean;
+  over?: DropTarget | undefined;
+  spot?: Spot | undefined;
 }
+let drag: PaletteDrag | undefined;
+let suppressClick = false;
+const chip = ref<{ label: string; x: number; y: number }>();
+
+function startDrag(event: PointerEvent, widget: Record<string, unknown>, label: string) {
+  if (event.button !== 0) return;
+  drag = {
+    widget,
+    label,
+    pointer: event.pointerId,
+    start: { x: event.clientX, y: event.clientY },
+    moved: false,
+  };
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+  window.addEventListener('pointercancel', stop);
+}
+function onMove(event: PointerEvent) {
+  const d = drag;
+  if (!d || event.pointerId !== d.pointer) return;
+  if (!d.moved && Math.hypot(event.clientX - d.start.x, event.clientY - d.start.y) < 6) return;
+  d.moved = true;
+  chip.value = { label: d.label, x: event.clientX, y: event.clientY };
+  const over = dropTargetAt(event.clientX, event.clientY);
+  if (d.over && d.over !== over) d.over.clear();
+  d.over = over?.container() ? over : undefined;
+  d.spot = d.over?.preview(event.clientX, event.clientY, editor.sizeOf(d.widget as never));
+}
+function onUp(event: PointerEvent) {
+  const d = drag;
+  if (!d || event.pointerId !== d.pointer) return;
+  const container = d.over?.container();
+  stop();
+  if (!d.moved) return;
+  // The click that follows a drag released over the palette isn't an add.
+  suppressClick = true;
+  window.setTimeout(() => (suppressClick = false));
+  if (container && d.spot)
+    void editor.addWidget(editor.locOf(container), d.widget as never, d.spot);
+}
+function stop() {
+  drag?.over?.clear();
+  drag = undefined;
+  chip.value = undefined;
+  window.removeEventListener('pointermove', onMove);
+  window.removeEventListener('pointerup', onUp);
+  window.removeEventListener('pointercancel', stop);
+}
+onBeforeUnmount(stop);
+
+const editTemplate = (name: string) => {
+  const file = Object.keys(editor.files.value).find(
+    (f) => f.replace(/\.ya?ml$/, '') === `templates/${name}`,
+  );
+  if (file) editor.selected.value = locKey({ file, path: [] });
+};
 
 async function addPiece(file: string, kind: string) {
   if (kind === 'page') {
@@ -98,9 +168,18 @@ async function addPiece(file: string, kind: string) {
 <template>
   <div class="space-y-5 p-3 text-sm">
     <p class="px-1 text-xs text-ink-400">
-      <template v-if="container">Adds to {{ container.label }}.</template>
+      <template v-if="container"
+        >Click to add to {{ container.label }}, or drag onto the canvas.</template
+      >
       <template v-else>Choose a page or standby to add widgets.</template>
     </p>
+    <div
+      v-if="chip"
+      class="pointer-events-none fixed z-50 rounded-lg border border-accent bg-ink-850 px-2.5 py-1 text-xs shadow-lg"
+      :style="{ left: `${chip.x + 12}px`, top: `${chip.y + 12}px` }"
+    >
+      {{ chip.label }}
+    </div>
     <section>
       <h3 class="mb-1.5 px-1 text-xs font-bold uppercase tracking-wider text-ink-400">Widgets</h3>
       <ul class="space-y-1">
@@ -110,7 +189,8 @@ async function addPiece(file: string, kind: string) {
             class="w-full rounded-lg border border-ink-700 bg-ink-900 px-2.5 py-1.5 text-left hover:border-ink-600 disabled:opacity-50"
             :disabled="!container"
             :title="t.description"
-            @click="addType(t.type)"
+            @pointerdown="startDrag($event, newWidget(t.type), humanize(t.type))"
+            @click="add(newWidget(t.type))"
           >
             <div class="font-medium">{{ humanize(t.type) }}</div>
             <div class="line-clamp-2 text-[11px] text-ink-400">{{ t.description }}</div>
@@ -121,17 +201,26 @@ async function addPiece(file: string, kind: string) {
     <section v-if="templates.length">
       <h3 class="mb-1.5 px-1 text-xs font-bold uppercase tracking-wider text-ink-400">Templates</h3>
       <ul class="space-y-1">
-        <li v-for="t in templates" :key="t.name">
+        <li v-for="t in templates" :key="t.name" class="relative">
           <button
             type="button"
-            class="w-full rounded-lg border border-ink-700 bg-ink-900 px-2.5 py-1.5 text-left hover:border-ink-600 disabled:opacity-50"
+            class="w-full rounded-lg border border-ink-700 bg-ink-900 px-2.5 py-1.5 pr-12 text-left hover:border-ink-600 disabled:opacity-50"
             :disabled="!container"
-            @click="addTemplate(t.name)"
+            @pointerdown="startDrag($event, newUse(t.name), humanize(t.name))"
+            @click="add(newUse(t.name))"
           >
             <div class="font-medium">{{ humanize(t.name) }}</div>
             <div v-if="t.description" class="line-clamp-2 text-[11px] text-ink-400">
               {{ t.description }}
             </div>
+          </button>
+          <button
+            type="button"
+            class="absolute right-1.5 top-1.5 rounded px-1.5 py-0.5 text-[11px] text-ink-400 hover:bg-ink-800 hover:text-ink-100"
+            title="Change the template itself"
+            @click="editTemplate(t.name)"
+          >
+            Edit
           </button>
         </li>
       </ul>

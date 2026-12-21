@@ -52,6 +52,7 @@ const ctx = useWidget(() => props.widget);
 
 const bridge = useEditBridge();
 const editKey = computed(() => bridge?.keyOf(props.widget));
+const overlaps = computed(() => (editKey.value ? bridge?.overlaps(editKey.value) : undefined));
 const selected = computed(
   () => editKey.value !== undefined && bridge?.selected() === editKey.value,
 );
@@ -117,11 +118,13 @@ const innerClass = computed(() => ctx.text('class'));
         'edit-selected': selected,
         'edit-hidden': bridge && hiddenNow,
         'edit-locked': editKey && bridge?.readonly(editKey),
+        'edit-overlap': overlaps?.length,
       },
     ]"
     :style="hostStyle"
     :data-widget="widget.id"
     :data-edit-key="editKey"
+    :title="overlaps?.length ? `Overlaps ${overlaps.join(', ')}` : undefined"
   >
     <component
       :is="COMPONENTS[widget.type]"

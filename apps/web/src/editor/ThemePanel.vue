@@ -1,8 +1,9 @@
 <script setup lang="ts">
 /** The dashboard's theme: tokens, colour scheme, stylesheets and widget defaults. Live on the canvas. */
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { ThemeFile } from '@enlighten/core/dashboard';
 import { useEditor } from './context.ts';
+import NameDialog from './NameDialog.vue';
 import SchemaForm from './fields/SchemaForm.vue';
 import TextInput from './fields/TextInput.vue';
 
@@ -43,15 +44,13 @@ function set(key: string, v: unknown) {
 function create() {
   editor.writeFile(file.value, { title: themeId.value, tokens: {} });
 }
-function copyAs() {
-  const name = window.prompt(
-    'Name for the new theme (lowercase, e.g. "kids-summer")',
-    `${themeId.value}-copy`,
-  );
-  if (!name || !/^[a-z0-9][a-z0-9_-]*$/.test(name)) return;
-  editor.writeFile(`themes/${name}.yaml`, { ...(value.value ?? {}), title: name } as never);
-  void editor.edit({ file: editor.dashboardFile.value, path: [] }, (r) => {
-    (r as RawMap).theme = name;
+const copying = ref(false);
+function copyAs(name: string) {
+  void editor.batch(async () => {
+    editor.writeFile(`themes/${name}.yaml`, { ...(value.value ?? {}), title: name } as never);
+    await editor.edit({ file: editor.dashboardFile.value, path: [] }, (r) => {
+      (r as RawMap).theme = name;
+    });
   });
 }
 const shape = ThemeFile.shape;
@@ -61,7 +60,19 @@ const shape = ThemeFile.shape;
   <div class="space-y-4 p-4 text-sm">
     <div class="flex items-center justify-between">
       <h2 class="text-base font-semibold">Theme: {{ themeId }}</h2>
-      <button v-if="value" type="button" class="ed-btn small" @click="copyAs">Copy as new…</button>
+      <button v-if="value" type="button" class="ed-btn small" @click="copying = true">
+        Copy as new…
+      </button>
+      <NameDialog
+        v-model:open="copying"
+        title="Copy as a new theme"
+        description="This dashboard switches to the copy; others keep this theme."
+        file="themes/${name}.yaml"
+        :initial="`${themeId}-copy`"
+        action="Copy"
+        :taken="(n) => editor.files.value[`themes/${n}.yaml`] !== undefined"
+        @submit="copyAs"
+      />
     </div>
     <p class="ed-hint">
       <span class="font-mono">{{ file }}</span>

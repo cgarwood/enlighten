@@ -99,6 +99,7 @@ const style = computed(() => {
           :rows="standby.rows"
           :gap="standby.gap"
           :default-columns="1"
+          :container="standby"
         />
       </section>
     </div>

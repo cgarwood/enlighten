@@ -209,3 +209,18 @@ textarea.ed-input {
 .ed-section[open] > summary::before {
   content: '▾ ';
 }
+
+/* Placed over another widget at this size. */
+.dash.editing .w.edit-overlap {
+  outline: 2px solid #f87171;
+  outline-offset: 3px;
+}
+.dash.editing .w.edit-overlap.edit-selected {
+  outline-color: #60a5fa;
+  box-shadow: 0 0 0 5px rgba(248, 113, 113, 0.6);
+}
+/* A grid something can be dropped into, while it is over it. */
+.dash.editing .edit-grid.edit-drop {
+  outline: 2px dashed rgba(96, 165, 250, 0.7);
+  outline-offset: 2px;
+}

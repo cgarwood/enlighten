@@ -511,9 +511,11 @@ Theme CSS can restyle all three screens: `.screen`, `.wall`, `.glass`, `.standby
 
 _Admin › Dashboards › Edit_ opens a dashboard in the editor: the real dashboard, with live
 state, in a phone, tablet or desktop frame. Click a widget to select it, drag it to move it,
-drag its corner to resize it; the property sheet on the right has every key it accepts. The
-left side has the outline (pages, standby and lock screens, the widgets on each), the widgets
-and templates to add, the dashboard's settings and its theme.
+drag its corner to resize it; the property sheet on the right has every key it accepts. Drag
+a widget onto a group to put it in the group, or out of one onto the page. The left side has
+the outline (pages, standby and lock screens, the widgets on each), the widgets and templates
+to add (click to add, or drag onto the canvas), the dashboard's settings and its theme.
+Widgets placed over each other at the size shown are outlined in red.
 
 **Drafts.** Changes go to a draft (`.drafts/<dashboard>.json` in the dashboards folder) that
 panels never see, saved as you go. **Publish** writes the files. Publishing:
@@ -543,7 +545,10 @@ the next publish puts them back in that style. Specifically:
   dashboards it changes). _Make shared…_ moves a widget or page into `shared/<name>.yaml`
   and includes it where it was; _Add › Shared pieces_ includes one.
 - **Templates** are added from _Add › Templates_; the property sheet shows their parameters,
-  and any other key you set overrides the template's.
+  and any other key you set overrides the template's. _Edit_ next to a template changes the
+  template itself (its description, parameters and widget) for every widget that uses it.
+  _Save as template…_ turns the selected widget into `templates/<name>.yaml` and leaves a use
+  of it in its place.
 
 ```yaml
 notes: Why this widget is set up this way. Panels never show notes.

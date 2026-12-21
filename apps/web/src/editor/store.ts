@@ -16,6 +16,7 @@ import {
   includePath,
   isInclude,
   moveIncludes,
+  pickBreakpoint,
   resolveDashboards,
   valueAt,
   type Breakpoint,
@@ -28,8 +29,10 @@ import {
   type RawValue,
   type ResolvedDashboard,
   type SourceMap,
+  type WidgetConfig,
   type WidgetSpec,
 } from '@enlighten/core/dashboard';
+import type { Spot } from '../dashboard/editing.ts';
 import { editorApi, type DraftFile, type EntityInfo, type Workspace } from './api.ts';
 
 export type Loc = FileLocation;
@@ -90,6 +93,10 @@ export function createEditor(dashboardId: Ref<string>) {
   const redoStack: typeof undoStack = [];
   const undoCount = ref(0);
   const redoCount = ref(0);
+  /** Inside {@link batch}: one undo step for several edits. */
+  let batching = false;
+  /** Bumped when an edit is called off, so fields showing what was typed go back. */
+  const revision = ref(0);
 
   // ---------- Loading ----------
 
@@ -241,6 +248,7 @@ export function createEditor(dashboardId: Ref<string>) {
   // ---------- Editing ----------
 
   function snapshot() {
+    if (batching) return;
     undoStack.push({ draft: draft.value, selected: selected.value });
     if (undoStack.length > 200) undoStack.shift();
     redoStack.length = 0;
@@ -320,7 +328,7 @@ export function createEditor(dashboardId: Ref<string>) {
    */
   async function edit(
     loc: Loc,
-    mutate: (target: unknown, root: RawValue) => unknown,
+    mutate: (target: unknown, root: RawValue, at: Loc) => unknown,
   ): Promise<Loc | undefined> {
     let at = loc;
     if (!editable(at.file)) {
@@ -335,9 +343,12 @@ export function createEditor(dashboardId: Ref<string>) {
     if (others.length > 0) {
       const choice = await askShared(at.file, others);
       if (choice === 'cancel') {
+        // Called off: back to before this edit (or the batch it is part of).
+        batching = false;
         undo();
         redoStack.length = 0;
         redoCount.value = 0;
+        revision.value++;
         return undefined;
       }
       if (choice === 'here') at = unlink(at);
@@ -346,17 +357,33 @@ export function createEditor(dashboardId: Ref<string>) {
     if (value === undefined) return undefined;
     const root = clone(value);
     if (at.path.length === 0) {
-      const out = mutate(root, root);
+      const out = mutate(root, root, at);
       setFile(at.file, (out === undefined ? root : out) as RawValue);
       return at;
     }
     const holder = valueAt(root, at.path.slice(0, -1)) as Record<string | number, unknown>;
     if (holder === undefined || holder === null) return undefined;
     const key = at.path.at(-1)!;
-    const out = mutate(holder[key], root);
+    const out = mutate(holder[key], root, at);
     if (out !== undefined) holder[key] = out;
     setFile(at.file, root);
     return at;
+  }
+
+  /**
+   * Run several edits as one undo step. If one is called off (the shared-file question), the
+   * ones before it are undone too and the rest don't run: `run` should stop when an edit
+   * returns undefined.
+   */
+  async function batch<T>(run: () => Promise<T>): Promise<T> {
+    if (batching) return run();
+    snapshot();
+    batching = true;
+    try {
+      return await run();
+    } finally {
+      batching = false;
+    }
   }
 
   /** Write `file` whole (a theme, a new dashboard), or remove it with null. */
@@ -519,36 +546,133 @@ export function createEditor(dashboardId: Ref<string>) {
     return typeof v === 'number' ? v : fallback;
   };
 
-  /** Add a widget (or template use) to a page or group, at a free spot, and select it. */
-  async function addWidget(container: Loc, widget: RawMap) {
-    // A template's size is its widget type's.
+  /** A widget's size as added: its type's, or its template's widget's. */
+  function sizeOf(widget: RawMap): [number, number] {
     let type = widget.type;
     if (typeof widget.use === 'string') {
-      const template =
-        files.value[`templates/${widget.use}.yaml`] ?? files.value[`templates/${widget.use}.yml`];
+      const template = templateValue(widget.use);
       type = isMap(template) && isMap(template.widget) ? template.widget.type : undefined;
     }
     const spec =
       typeof type === 'string' ? (WIDGETS as Record<string, WidgetSpec>)[type] : undefined;
-    const [w, size] = spec?.size ?? [2, 2];
+    return spec?.size ?? [2, 2];
+  }
+
+  /** A placed widget's size as written for the canvas's size (or tablet), else its type's. */
+  function sizeOfItem(key: string): [number, number] | undefined {
+    const value = valueAt(files.value[parseKey(key).file], parseKey(key).path);
+    if (!isMap(value)) return undefined;
+    let at = value.at;
+    if (isMap(at)) at = (at[breakpoint.value] ?? at.tablet ?? at.desktop) as RawValue;
+    if (Array.isArray(at) && at.length === 4) return [at[2] as number, at[3] as number];
+    return sizeOf(value);
+  }
+
+  const templateValue = (name: string) =>
+    files.value[`templates/${name}.yaml`] ?? files.value[`templates/${name}.yml`];
+
+  /**
+   * Put `item` in a page's or group's widget list: at the spot dropped on (for the canvas's
+   * size), else at a free spot. Grids that flow in order (one-column groups whose widgets have
+   * no `at`) get it at the list position instead. Returns its index.
+   */
+  function putIn(container: Loc, target: RawMap, item: RawValue, spot?: Spot): number {
+    const list = (Array.isArray(target.widgets) ? target.widgets : []) as RawValue[];
+    target.widgets = list;
+    const isPage =
+      container.path.at(-2) === 'pages' ||
+      container.path.at(-1) === 'standby' ||
+      ('id' in target && !('type' in target));
+    const columns = tabletNumber(target.columns, isPage ? 12 : 1);
+    const placed = isPage || columns > 1 || list.some((w) => isMap(w) && w.at !== undefined);
+    if (!isMap(item) || !placed) {
+      if (isMap(item)) delete item.at;
+      const index = spot ? Math.min(spot.index, list.length) : list.length;
+      list.splice(index, 0, item);
+      return index;
+    }
+    const [w, size] = spot ? [spot.cell[2], spot.cell[3]] : sizeOf(item);
+    // Not taller than a page whose rows are fixed.
+    const rows = tabletNumber(target.rows, 0);
+    const h = rows > 0 ? Math.min(size, rows) : size;
+    delete item.at;
+    if (spot && breakpoint.value === 'tablet') item.at = [...spot.cell];
+    else {
+      item.at = freeCell(list, columns, w, h);
+      if (spot) setAt(item, breakpoint.value, spot.cell);
+    }
+    list.push(item);
+    return list.length - 1;
+  }
+
+  /** Add a widget (or template use) to a page or group, at `spot` or a free one, and select it. */
+  async function addWidget(container: Loc, widget: RawMap, spot?: Spot) {
     let index = -1;
     const at = await edit(container, (target) => {
       if (!isMap(target)) return;
-      const list = (Array.isArray(target.widgets) ? target.widgets : []) as RawValue[];
-      const isPage = container.path.at(-2) === 'pages' || 'id' in target;
-      const columns = tabletNumber(target.columns, isPage ? 12 : 1);
-      // Not taller than a page whose rows are fixed.
-      const rows = tabletNumber(target.rows, 0);
-      const h = rows > 0 ? Math.min(size, rows) : size;
-      const item = { ...widget };
-      if (columns > 1 || isPage) item.at = freeCell(list, columns, w, h);
-      list.push(item);
-      target.widgets = list;
-      index = list.length - 1;
+      index = putIn(container, target, { ...widget }, spot);
     });
     if (at && index >= 0) {
       selected.value = locKey({ file: at.file, path: [...at.path, 'widgets', index] });
     }
+  }
+
+  /** `path` with the list item index under `list` moved by `delta` if it is at `from` or later. */
+  function shifted(path: Path, file: string, list: Loc, from: number, delta: number): Path {
+    if (file !== list.file || path.length <= list.path.length) return path;
+    if (!list.path.every((p, i) => path[i] === p)) return path;
+    const index = path[list.path.length];
+    if (typeof index !== 'number' || index < from) return path;
+    const out = [...path];
+    out[list.path.length] = index + delta;
+    return out;
+  }
+
+  /** Move a widget into another page or group, at the spot it was dropped on. */
+  async function moveTo(key: string, containerKey: string, spot: Spot) {
+    const source = itemLoc(locOf(key));
+    const from = source.path.at(-1);
+    if (typeof from !== 'number') return;
+    const container = locOf(containerKey);
+    // Not into itself, or into a group inside it.
+    for (let c: Loc | undefined = container; c; c = c.via) {
+      const inside = c.file === source.file && source.path.every((p, i) => c!.path[i] === p);
+      if (inside) return;
+    }
+    const value = valueAt(files.value[source.file], source.path) as RawValue | undefined;
+    if (value === undefined) return;
+
+    await batch(async () => {
+      let index = -1;
+      const at = await edit(container, (target, _root, loc) => {
+        if (!isMap(target)) return;
+        const item = moveIncludes(clone(value), source.file, loc.file);
+        index = putIn(loc, target, item, spot);
+      });
+      if (!at || index < 0) return;
+      const list: Loc = { file: at.file, path: [...at.path, 'widgets'] };
+      // Copying the container's shared file into this dashboard moves the source with it.
+      let src: Loc = source;
+      if (at.file !== container.file && source.file === container.file) {
+        const prefix = at.path.slice(0, at.path.length - container.path.length);
+        src = { file: at.file, path: [...prefix, ...source.path], via: at.via };
+      }
+      // Putting it in the list can push the source along, when the source is inside that list.
+      src = { ...src, path: shifted(src.path, src.file, list, index, 1) };
+      const srcIndex = src.path.at(-1) as number;
+      const removed = await edit(
+        { file: src.file, path: src.path.slice(0, -1), via: src.via },
+        (l) => {
+          if (Array.isArray(l)) l.splice(srcIndex, 1);
+        },
+      );
+      if (!removed) return;
+      const srcList: Loc = { file: src.file, path: src.path.slice(0, -1) };
+      selected.value = locKey({
+        file: at.file,
+        path: shifted([...list.path, index], at.file, srcList, srcIndex + 1, -1),
+      });
+    });
   }
 
   /** Remove the widget or page at `key`. */
@@ -656,6 +780,88 @@ export function createEditor(dashboardId: Ref<string>) {
     return file;
   }
 
+  /**
+   * Turn a widget into a template: its settings go to `templates/<name>.yaml`, and it becomes a
+   * use of the template where it was, keeping its place.
+   */
+  async function saveAsTemplate(key: string, name: string): Promise<boolean> {
+    const loc = itemLoc(locOf(key));
+    if (typeof loc.path.at(-1) !== 'number') return false;
+    const file = `templates/${name}.yaml`;
+    if (templateValue(name) !== undefined) {
+      notice.value = { kind: 'error', text: `${file} already exists; choose another name.` };
+      return false;
+    }
+    const value = valueAt(files.value[loc.file], loc.path);
+    if (!isMap(value) || typeof value.type !== 'string') return false;
+    const widget = moveIncludes(clone(value), loc.file, file) as RawMap;
+    const keep: RawMap = { use: name };
+    for (const k of ['at', 'id', 'notes'] as const) {
+      if (widget[k] !== undefined) keep[k] = widget[k];
+      delete widget[k];
+    }
+    return batch(async () => {
+      const at = await edit(loc, () => keep);
+      if (!at) return false;
+      setFile(file, { widget });
+      return true;
+    });
+  }
+
+  /** Dashboards (by title) with a widget that uses template `name`. */
+  function templateUsers(name: string): string[] {
+    const uses = (value: unknown): boolean =>
+      Array.isArray(value)
+        ? value.some(uses)
+        : isMap(value) && (value.use === name || Object.values(value).some(uses));
+    return Object.entries(dashboardFiles.value)
+      .filter(([, own]) => [own, ...includedBy(files.value, own)].some((f) => uses(files.value[f])))
+      .map(([id]) => titleOf(id));
+  }
+
+  // ---------- Overlaps ----------
+
+  /** Widgets placed over others at the canvas's size: key → the others' names. */
+  const overlaps = computed(() => {
+    const out = new Map<string, string[]>();
+    const bp = breakpoint.value;
+    const cellOf = (w: WidgetConfig) => {
+      const at = w.at as unknown;
+      const value =
+        bp === 'phone'
+          ? isMap(at as RawValue)
+            ? (at as Record<string, unknown>).phone
+            : undefined
+          : pickBreakpoint(w.at, bp);
+      return Array.isArray(value) && value.length === 4 ? (value as number[]) : undefined;
+    };
+    const name = (w: WidgetConfig) =>
+      String(typeof w.title === 'string' ? w.title : (w.text ?? w.type));
+    const grid = (widgets: WidgetConfig[] | undefined) => {
+      const placed = (widgets ?? [])
+        .map((w) => ({ w, cell: cellOf(w), loc: locate(w) }))
+        .filter((p) => p.cell && p.loc);
+      for (let i = 0; i < placed.length; i++) {
+        for (let j = i + 1; j < placed.length; j++) {
+          const [ax, ay, aw, ah] = placed[i]!.cell!;
+          const [bx, by, bw, bh] = placed[j]!.cell!;
+          if (ax! < bx! + bw! && bx! < ax! + aw! && ay! < by! + bh! && by! < ay! + ah!) {
+            const a = locKey(placed[i]!.loc!);
+            const b = locKey(placed[j]!.loc!);
+            out.set(a, [...(out.get(a) ?? []), name(placed[j]!.w)]);
+            out.set(b, [...(out.get(b) ?? []), name(placed[i]!.w)]);
+          }
+        }
+      }
+      for (const w of widgets ?? []) {
+        if (w.type === 'group' && w.tabs !== true) grid(w.widgets as WidgetConfig[] | undefined);
+      }
+    };
+    if (screen.value === 'standby') grid(dashboard.value?.standby?.widgets);
+    else if (screen.value === 'page') grid(currentPage.value?.widgets);
+    return out;
+  });
+
   /** Add a page after the current one and show it. */
   async function addPage() {
     const root = files.value[dashboardFile.value];
@@ -693,6 +899,8 @@ export function createEditor(dashboardId: Ref<string>) {
     notice,
     undoCount,
     redoCount,
+    revision,
+    overlaps,
     dashboardFile,
     files,
     changedFiles,
@@ -706,6 +914,7 @@ export function createEditor(dashboardId: Ref<string>) {
     usedBy,
     editable,
     edit,
+    batch,
     writeFile,
     undo,
     redo,
@@ -713,6 +922,9 @@ export function createEditor(dashboardId: Ref<string>) {
     discard,
     place,
     addWidget,
+    sizeOf,
+    sizeOfItem,
+    moveTo,
     remove,
     reorder,
     duplicate,
@@ -720,6 +932,8 @@ export function createEditor(dashboardId: Ref<string>) {
     replace,
     addPage,
     makeShared,
+    saveAsTemplate,
+    templateUsers,
     titleOf,
   };
 }

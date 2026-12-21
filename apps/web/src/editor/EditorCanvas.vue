@@ -19,6 +19,9 @@ const bridge: EditBridge = {
   selected: () => editor.selected.value,
   select: (key) => (editor.selected.value = key),
   place: (key, cell, bp) => void editor.place(key, cell, bp),
+  move: (key, container, spot) => void editor.moveTo(key, container, spot),
+  sizeOf: (key) => editor.sizeOfItem(key),
+  overlaps: (key) => editor.overlaps.value.get(key),
   readonly: (key) => !editor.editable(parseKey(key).file),
 };
 provide(EDIT_BRIDGE, bridge);

@@ -9,6 +9,7 @@ import {
   Lock,
   Page,
   Standby,
+  TemplateFile,
   WIDGETS,
   pickBreakpoint,
   widgetBase,
@@ -18,6 +19,7 @@ import { useEditor } from './context.ts';
 import { humanize } from './fields.ts';
 import { locKey } from './store.ts';
 import EntityField from './fields/EntityField.vue';
+import ParamsField from './fields/ParamsField.vue';
 import SchemaForm from './fields/SchemaForm.vue';
 import TextInput from './fields/TextInput.vue';
 import YamlField from './fields/YamlField.vue';
@@ -32,6 +34,9 @@ const target = computed(() => {
   const sel = editor.selection.value;
   if (sel && isMap(sel.value)) {
     const v = sel.value;
+    if (/^templates\/[^/]+\.ya?ml$/.test(sel.loc.file) && sel.loc.path.length === 0) {
+      return { key: sel.key, loc: sel.loc, value: v, what: 'template' } as const;
+    }
     const isPage =
       sel.loc.path.at(-2) === 'pages' ||
       (sel.loc.path.length === 0 && 'widgets' in v && 'id' in v && !('type' in v));
@@ -169,6 +174,16 @@ const COMMON = ['title', 'subtitle', 'icon', 'color'];
 const BEHAVIOUR = ['tap', 'confirm', 'lock', 'visibility', 'disabled'];
 const ADVANCED = ['background', 'style', 'class', 'tokens', 'id', 'size'];
 
+/** In a template file: its name, and the dashboards using it. */
+const templateFile = computed(() => {
+  const file = target.value?.loc.file;
+  const m = file?.match(/^templates\/([^/]+)\.ya?ml$/);
+  return m ? { file: file!, name: m[1]!, usedBy: editor.templateUsers(m[1]!) } : undefined;
+});
+const selectTemplate = (file: string, path: (string | number)[] = []) =>
+  (editor.selected.value = locKey({ file, path }));
+
+const templateShape = TemplateFile.shape;
 const pageShape = Page.shape;
 const standbyShape = Standby.shape;
 const lockShape = Lock.shape;
@@ -185,6 +200,9 @@ const lockShape = Lock.shape;
           </template>
           <template v-else-if="target.what === 'page'"
             >Page: {{ target.value.title ?? target.value.id }}</template
+          >
+          <template v-else-if="target.what === 'template'"
+            >Template: {{ templateFile?.name }}</template
           >
           <template v-else-if="target.what === 'standby'">Standby screen</template>
           <template v-else>Lock screen</template>
@@ -204,8 +222,28 @@ const lockShape = Lock.shape;
       >
         {{ template?.description ?? spec?.description }}
       </p>
+      <div v-if="template" class="mt-2">
+        <button type="button" class="ed-btn small" @click="selectTemplate(template.file)">
+          Edit the template
+        </button>
+      </div>
+      <div v-if="templateFile && target.what === 'widget'" class="mt-2">
+        <button type="button" class="ed-btn small" @click="selectTemplate(templateFile.file)">
+          ← Template settings
+        </button>
+      </div>
       <p
-        v-if="shared"
+        v-if="templateFile"
+        class="mt-2 rounded-lg border border-pending/40 bg-pending/10 px-2.5 py-1.5 text-xs"
+      >
+        <template v-if="templateFile.usedBy.length"
+          >Used by {{ templateFile.usedBy.join(', ') }}: changes show on every widget that uses
+          it.</template
+        >
+        <template v-else>No dashboard uses this template yet.</template>
+      </p>
+      <p
+        v-else-if="shared"
         class="mt-2 rounded-lg border border-pending/40 bg-pending/10 px-2.5 py-1.5 text-xs"
       >
         From <span class="font-mono">{{ shared.file }}</span>
@@ -221,7 +259,10 @@ const lockShape = Lock.shape;
     </div>
 
     <!-- Item actions -->
-    <div v-if="target.what === 'widget' || target.what === 'page'" class="flex flex-wrap gap-1.5">
+    <div
+      v-if="(target.what === 'widget' || target.what === 'page') && !templateFile"
+      class="flex flex-wrap gap-1.5"
+    >
       <button
         type="button"
         class="ed-btn small"
@@ -399,6 +440,34 @@ const lockShape = Lock.shape;
           <summary>Advanced</summary>
           <SchemaForm :shape="widgetBase" :value="target.value" :only="ADVANCED" @set="set" />
         </details>
+      </template>
+
+      <!-- ---------- A template file ---------- -->
+      <template v-else-if="target.what === 'template'">
+        <SchemaForm
+          :shape="templateShape"
+          :value="target.value"
+          :only="['description']"
+          @set="set"
+        />
+        <div>
+          <span class="ed-label">Parameters</span>
+          <ParamsField
+            :model-value="target.value.params"
+            @update:model-value="set('params', $event)"
+          />
+          <p class="ed-hint">
+            What each use of it fills in. Write <span class="font-mono">${name}</span> anywhere in
+            its widget to use one.
+          </p>
+        </div>
+        <button
+          type="button"
+          class="ed-btn small"
+          @click="selectTemplate(target.loc.file, ['widget'])"
+        >
+          Edit its widget
+        </button>
       </template>
 
       <!-- ---------- A page ---------- -->

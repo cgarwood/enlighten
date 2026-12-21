@@ -63,6 +63,7 @@ const current = computed(() => {
       :rows="rows"
       :gap="gap"
       :default-columns="1"
+      :container="widget"
     />
   </section>
 </template>

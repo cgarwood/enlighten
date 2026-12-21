@@ -15,6 +15,7 @@ const props = defineProps<{
   multiline?: boolean | undefined;
   /** Text that reads as a number is saved as one. */
   numeric?: boolean | undefined;
+  placeholder?: string | undefined;
 }>();
 const emit = defineEmits<{ 'update:modelValue': [value: unknown] }>();
 const editor = useEditor();
@@ -79,6 +80,7 @@ function update(raw: string) {
       v-if="multiline"
       class="ed-input"
       rows="3"
+      :placeholder="placeholder"
       :value="text"
       @change="update(($event.target as HTMLTextAreaElement).value)"
     />
@@ -87,6 +89,7 @@ function update(raw: string) {
       class="ed-input"
       :class="{ mono: isColor }"
       :list="options.length ? listId : undefined"
+      :placeholder="placeholder"
       :value="text"
       @change="update(($event.target as HTMLInputElement).value)"
     />
