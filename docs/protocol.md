@@ -69,6 +69,14 @@ Otherwise the server sends `welcome` straight away:
 }
 ```
 
+A panel then gets `lock`, and again whenever it changes: whether the room's service lock holds
+it (see [automations](automations.md#the-service-lock)). While `locked`, the server refuses the
+panel's commands except for allowed entities. `since` is the server time it was turned on.
+
+```json
+{ "type": "lock", "locked": true, "since": 1797550000000 }
+```
+
 A client may send `{ "type": "hello", "protocol": 1 }`. If the server speaks a different
 protocol version it replies with an `unsupported_protocol` error and closes the connection.
 
@@ -129,7 +137,8 @@ result arrives as a `state` message. A panel should:
    to the device's real state and show the error.
 
 Error codes: `unknown_entity`, `unsupported`, `invalid_params`, `not_found`, `unavailable`,
-`device_error`, `timeout` (the server waits up to 5 s for a device).
+`device_error`, `timeout` (the server waits up to 5 s for a device), `locked` (the service lock
+holds this panel), `busy` (e.g. a script that is already running).
 
 While a fader is dragged, send at most about 20 commands a second. The server also coalesces
 `level.set` commands per entity: while one is on its way to the device, newer ones replace each
@@ -273,3 +282,4 @@ All admin-only, except `GET /api/settings`, which any signed-in person or panel 
 | `DELETE /api/devices/:id`                      | `204`.                                                                                                                                                                                           |
 | `GET /api/config/export?includeSecrets=true`   | The whole configuration as one JSON file. Secrets are left out unless asked for.                                                                                                                 |
 | `POST /api/config/import?restoreSettings=true` | Replace every device with those in an export, keeping their ids. Without `restoreSettings`, the receiving server keeps its own site and room, so a room's setup can be cloned into another room. |
+| `GET /api/automations`                         | Automations, scripts and scenes (`key`, `kind`, `name`, `entityId`…), the service lock's `lockEntityId`, and config `issues`. Their live state comes over the WebSocket like any entity's.       |

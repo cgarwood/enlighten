@@ -9,6 +9,9 @@ import fastifyWebsocket from '@fastify/websocket';
 import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { WEBSOCKET_PATH } from '@enlighten/core';
+import { AutomationService } from './automation/service.ts';
+import { ServiceLock } from './automation/service-lock.ts';
+import { SYSTEM_DEVICE_ID, SYSTEM_DEVICE_LABEL, SystemDevice } from './automation/system-device.ts';
 import { AuthStore } from './auth/auth-store.ts';
 import { registerAuth } from './auth/http.ts';
 import { PairingManager } from './auth/pairing.ts';
@@ -37,7 +40,10 @@ export interface ServerOptions {
   drivers?: DriverRegistry;
   commandTimeoutMs?: number;
   processOptions?: Partial<DeviceProcessOptions>;
-  /** Folder of dashboard YAML (see dashboards/service.ts). Without it there are no dashboards. */
+  /**
+   * The room's config folder: dashboards (see dashboards/service.ts) and automations, scripts,
+   * scenes and the service-lock rules (see automation/service.ts). Without it there are none.
+   */
   dashboardsDir?: string;
   /** Add any missing simulator devices (one per profile), for demos and development. */
   seedSimulator?: boolean;
@@ -65,6 +71,8 @@ export interface EnlightenServer {
   router: CommandRouter;
   auth: AuthStore;
   dashboards: DashboardService | undefined;
+  automations: AutomationService | undefined;
+  lock: ServiceLock;
   /** Stops drivers, closes connections and the database. */
   close(): Promise<void>;
 }
@@ -129,23 +137,58 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     log: log.child({ component: 'devices' }),
     ...(options.processOptions ? { processOptions: options.processOptions } : {}),
   });
+  // The server's own entities: the service lock, automations, scripts and scenes.
+  const system = new SystemDevice(state);
+  const lock: ServiceLock = new ServiceLock({
+    device: system,
+    log: log.child({ component: 'lock' }),
+    load: () => config.getValue('service-lock'),
+    save: (value) => config.setValue('service-lock', value),
+    // Only called for commands, by which time `dashboards` (below) exists.
+    emergencyEntities: (panel) => dashboards?.emergencyEntities(panel) ?? new Set(),
+  });
+  const targetFor = (deviceId: string) =>
+    deviceId === SYSTEM_DEVICE_ID ? system : devices.targetFor(deviceId);
   const router = new CommandRouter({
     store: state,
-    targetFor: devices.targetFor,
+    targetFor,
+    guard: lock.check,
     log: log.child({ component: 'commands' }),
     ...(options.commandTimeoutMs ? { timeoutMs: options.commandTimeoutMs } : {}),
   });
 
   const assets = new AssetCache({ targetFor: devices.targetFor });
 
-  const dashboards = options.dashboardsDir
+  // References name the Enlighten device like any other, as `enlighten/<key>`.
+  const deviceList = () => [
+    ...config.listDevices(),
+    { id: SYSTEM_DEVICE_ID, label: SYSTEM_DEVICE_LABEL },
+  ];
+  const automations: AutomationService | undefined = options.dashboardsDir
+    ? new AutomationService({
+        root: options.dashboardsDir,
+        store: state,
+        device: system,
+        lock,
+        execute: (command, origin) => router.execute(command, origin),
+        room: () => config.getSettings(),
+        devices: () => config.listDevices(),
+        loadEnabled: () => config.getValue('automations-enabled'),
+        saveEnabled: (enabled) => config.setValue('automations-enabled', enabled),
+        log: log.child({ component: 'automations' }),
+      })
+    : undefined;
+  const dashboards: DashboardService | undefined = options.dashboardsDir
     ? new DashboardService({
         root: options.dashboardsDir,
         room: () => config.getSettings(),
-        devices: () => config.listDevices(),
+        devices: deviceList,
+        aliases: () => automations?.aliases() ?? {},
         log: log.child({ component: 'dashboards' }),
       })
     : undefined;
+  // New or removed automations change what `script.x` and friends name on dashboards.
+  automations?.on('changed', () => dashboards?.devicesChanged());
 
   // --- access -------------------------------------------------------------------------------
 
@@ -241,6 +284,9 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
       }
       unlockLimiter.reset(key);
       log.info(`Dashboard ${request.params.id} unlocked by ${actorOf(request.principal!).name}`);
+      // The PIN also lets this panel off the service lock until the lock next turns off.
+      const principal = request.principal!;
+      if (principal.kind === 'panel') lock.exempt(principal.panel.id);
       return reply.code(204).send();
     },
   );
@@ -262,9 +308,18 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
   // Devices added, removed or renamed change which entities `device/key` references name.
   app.addHook('onResponse', async (request) => {
     if (request.method !== 'GET' && /^\/api\/(devices|settings|config\/import)/.test(request.url)) {
+      automations?.devicesChanged();
       dashboards?.devicesChanged();
     }
   });
+
+  // --- automations --------------------------------------------------------------------------
+
+  app.get('/api/automations', async () => ({
+    items: automations?.list() ?? [],
+    lockEntityId: system.entityId('service-lock'),
+    ...(automations?.issues() ?? { issues: [], loadedAt: 0 }),
+  }));
 
   app.get('/api/drivers', async () => drivers.list().map((d) => d.manifest));
 
@@ -382,6 +437,14 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
   dashboards?.on('changed', () => {
     for (const session of sessions) session.push({ type: 'dashboards-changed' });
   });
+  // The automations page refetches when automation files change, as dashboards do.
+  automations?.on('changed', () => {
+    for (const session of sessions) session.push({ type: 'dashboards-changed' });
+  });
+  // Panels learn at once when the service lock starts or stops holding them.
+  lock.on('changed', () => {
+    for (const session of sessions) session.refreshLock();
+  });
 
   // Public at the HTTP level so that a client that isn't signed in gets a close code it can act
   // on (4401) rather than a failed upgrade it can't tell from a network error.
@@ -401,6 +464,7 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
       actor,
       log: log.child({ client: id, [actor.kind]: actor.name }),
       room: () => config.getSettings(),
+      lockState: (who) => lock.stateFor(who),
     });
     sessions.add(session);
     const untrack = connections.add({
@@ -454,6 +518,7 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     }
   }
 
+  automations?.start();
   dashboards?.start();
 
   return {
@@ -464,8 +529,11 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     router,
     auth,
     dashboards,
+    automations,
+    lock,
     async close() {
       clearInterval(revalidateTimer);
+      automations?.stop();
       dashboards?.stop();
       await app.close();
       await devices.stopAll();

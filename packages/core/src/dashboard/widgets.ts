@@ -227,12 +227,17 @@ export const WIDGETS = {
   },
   preset: {
     description:
-      'A large button that starts the room: runs its steps in order, showing their progress, ' +
-      'then opens a page.',
-    slots: {},
+      'A large button that starts the room: starts a script on the server (`entity`) or runs ' +
+      'its own steps in order, showing their progress, then opens a page.',
+    slots: {
+      run: slot(['run'], 'A script or automation to start and follow, e.g. `script.room_on`'),
+    },
     size: [4, 1],
     props: {
-      /** Run in order; each waits for its commands (or `until`) before the next. */
+      /**
+       * Run in order in the panel; each waits for its commands (or `until`) before the next.
+       * A script (`entity`) is better: it keeps going if the panel sleeps or reloads.
+       */
       steps: z.array(Step).optional(),
       /** The page to open when the steps are done, or straight away without steps. */
       page: z.string().optional(),

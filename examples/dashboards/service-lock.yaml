@@ -1,0 +1,10 @@
+# The service lock: while it is on (the "Lock stage panels" switch on the Power page, or
+# automations/service_lock.yaml), the server refuses commands from these panels. People who
+# sign in are never locked, and each dashboard's emergency button keeps working.
+
+# Adopted panels by name (or id), or `all`. A booth panel should not be in this list.
+panels: all
+# panels: [Stage left, Stage right, Kids door]
+
+# Entities locked panels may still control, besides the emergency buttons'.
+allow: []

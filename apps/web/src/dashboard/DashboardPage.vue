@@ -104,6 +104,7 @@ const runtime: DashboardRuntime = {
   lock: () => screens.lock(),
   help: (topic) => openHelp(topic),
   startSequence: (request) => void sequencer.start(request),
+  followSequence: (request) => sequencer.follow(request),
   confirm: (message) =>
     new Promise((done) => {
       confirmRequest.value?.done(false);
@@ -450,9 +451,9 @@ watch(
       @close="helpTopic = undefined"
     />
     <LockScreen
-      v-if="dashboard.lock && screens.locked.value"
+      v-if="screens.locked.value"
       :dashboard-id="dashboard.id"
-      :lock="dashboard.lock"
+      :lock="screens.lockScreen.value"
       :locked-at="screens.lockedAt.value"
       :logo="logoUrl"
       :name="brandName"

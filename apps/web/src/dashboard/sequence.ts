@@ -1,16 +1,21 @@
 /**
- * Runs a preset's steps one after another for the progress screen: each step's actions, then
- * a wait for its `until` condition or, without one, for its commands to be confirmed. A step
- * that times out or whose command fails is marked failed and the next one starts anyway, so
- * one projector that won't wake doesn't stop the rest of the room.
+ * A preset's progress screen, for one of two kinds of preset:
  *
- * It runs in the panel while the dashboard is open, so leaving the progress screen (or the
- * standby screen) doesn't stop it; closing the dashboard does.
+ * - **A script on the server** (`entity: script.room_on`): the server runs it, and this follows
+ *   the script's `run` state. It keeps going whatever happens to the panel.
+ * - **Steps in the dashboard**: runs them here one after another: each step's actions, then a
+ *   wait for its `until` condition or, without one, for its commands to be confirmed. It runs
+ *   while the dashboard is open, so leaving the progress screen (or the standby screen)
+ *   doesn't stop it; closing the dashboard does.
+ *
+ * Either way, a step that times out or fails is marked failed and the next one starts anyway,
+ * so one projector that won't wake doesn't stop the rest of the room.
  */
 import { reactive, ref, watch } from 'vue';
+import type { EntityId, RunState } from '@enlighten/core';
 import { durationMs, evaluateBoolean, type WidgetScope } from '@enlighten/core/dashboard';
-import { failureFor, pendingFor } from '../lib/live.ts';
-import type { DashboardRuntime, SentCommand, SequenceRequest } from './runtime.ts';
+import { failureFor, live, pendingFor, sendCommand, serverNow } from '../lib/live.ts';
+import type { DashboardRuntime, FollowRequest, SentCommand, SequenceRequest } from './runtime.ts';
 
 export type StepStatus = 'waiting' | 'doing' | 'done' | 'failed';
 
@@ -23,6 +28,10 @@ export interface Sequence {
   color: string | undefined;
   steps: { title: string; status: StepStatus }[];
   state: 'running' | 'done' | 'failed' | 'cancelled';
+  /** Why it failed, when the server says. */
+  message?: string | undefined;
+  /** The script being followed, which Cancel stops. */
+  entityId?: EntityId | undefined;
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -107,8 +116,77 @@ export function useSequencer(
     if (run === id && visible.value) open();
   }
 
+  /** Start a script on the server and follow its progress. */
+  function follow(request: FollowRequest) {
+    const id = ++run;
+    const sequence = reactive<Sequence>({
+      title: request.title,
+      note: request.note,
+      openLabel: request.openLabel ?? 'Open dashboard',
+      page: request.page,
+      color: request.color,
+      steps: [],
+      state: 'running',
+      entityId: request.entityId,
+    });
+    current.value = sequence;
+    visible.value = true;
+    // A run that started after this (with some slack for clocks) is the one asked for.
+    const after = serverNow() - 2_000;
+    let ours = false;
+    const runState = () => live.entities.get(request.entityId)?.state.run as RunState | undefined;
+    sendCommand({ entityId: request.entityId, capability: 'run', action: 'start', params: {} });
+
+    // `immediate` can finish before `watch` returns, so stopping is deferred until it has.
+    const watching: { stop?: () => void } = {};
+    let finished = false;
+    const stop = () => {
+      finished = true;
+      watching.stop?.();
+    };
+    watching.stop = watch(
+      () => [runState(), failureFor(request.entityId, 'run')] as const,
+      ([state, failure]) => {
+        if (run !== id) return stop();
+        if (!state) return;
+        // Already running (e.g. started from another panel): follow that run.
+        if (state.state === 'running' || (state.startedAt ?? 0) >= after) ours = true;
+        sequence.steps = state.steps.map((step) => ({
+          title: step.title,
+          status: !ours ? 'waiting' : step.status === 'skipped' ? 'done' : step.status,
+        }));
+        if (!ours) {
+          if (failure) {
+            sequence.state = 'failed';
+            sequence.message = failure.message;
+            stop();
+          }
+          return;
+        }
+        if (state.state === 'running' || state.state === 'idle') return;
+        sequence.state = state.state;
+        sequence.message = state.message;
+        stop();
+        if (state.state === 'done') {
+          void sleep(FINISHED_PAUSE_MS).then(() => {
+            if (run === id && visible.value) open();
+          });
+        }
+      },
+      { immediate: true, deep: true },
+    );
+    if (finished) watching.stop();
+  }
+
   function cancel() {
-    if (current.value?.state === 'running') current.value.state = 'cancelled';
+    const sequence = current.value;
+    if (sequence?.state === 'running') {
+      // A script keeps running on the server unless it is told to stop.
+      if (sequence.entityId) {
+        sendCommand({ entityId: sequence.entityId, capability: 'run', action: 'stop', params: {} });
+      }
+      sequence.state = 'cancelled';
+    }
     visible.value = false;
   }
 
@@ -119,7 +197,7 @@ export function useSequencer(
     if (page) runtime.navigate(page);
   }
 
-  return { current, visible, start, cancel, open, show: () => (visible.value = true) };
+  return { current, visible, start, follow, cancel, open, show: () => (visible.value = true) };
 }
 
 export type Sequencer = ReturnType<typeof useSequencer>;

@@ -13,8 +13,11 @@ const heading = computed(() =>
     : `Starting: ${props.sequence.title}`,
 );
 const sub = computed(() => {
-  if (props.sequence.state === 'failed')
-    return 'Some steps didn’t finish. The rest of the room is ready.';
+  if (props.sequence.state === 'failed') {
+    return props.sequence.steps.some((s) => s.status === 'done')
+      ? 'Some steps didn’t finish. The rest of the room is ready.'
+      : (props.sequence.message ?? 'It didn’t start.');
+  }
   return props.sequence.note ?? 'You can leave this screen; it keeps going.';
 });
 </script>

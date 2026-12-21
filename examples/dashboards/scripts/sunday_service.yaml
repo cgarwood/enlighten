@@ -1,0 +1,44 @@
+# Sunday service: power the room up in order. The "Sunday service" preset on the standby
+# screen starts it and shows its progress; it runs on the server, so it keeps going if the
+# tablet sleeps. Each step's `alias` is what the progress screen shows.
+#
+# Written like a Home Assistant script: `action` is capability.action, `target.entity` an
+# alias from entities.yaml (or `device/key`), `data` the action's parameters.
+alias: Sunday service
+description: Full audio, stage lights, projector and ProPresenter, then walk-in.
+sequence:
+  - alias: Powering audio rack
+    action: switch.set
+    target: { entity: amp-rack }
+    data: { on: true }
+
+  - alias: Powering lighting rig
+    action: switch.set
+    target: { entity: [stage-rack, nx-wing] }
+    data: { on: true }
+    # The NX-Wing's smart plug is optional; go on if it doesn't answer.
+    continue_on_error: true
+
+  - alias: Starting the projector
+    sequence:
+      - action: power.set
+        target: { entity: projector }
+        data: { state: 'on' }
+      # Wait for the projector itself, not just the command. A projector that won't warm up
+      # is marked failed and the rest of the room still starts.
+      - wait_template: "{{ state('projector') == 'on' }}"
+        timeout: 90s
+
+  - alias: Waking ProPresenter
+    action: power.set
+    target: { entity: pp-audience }
+    data: { state: 'on' }
+
+  - alias: Walk-in scene and lights
+    parallel:
+      - action: source-select.select
+        target: { entity: scenes }
+        data: { option: scene-2 }
+      - action: switch.set
+        target: { entity: walk-in }
+        data: { on: true }

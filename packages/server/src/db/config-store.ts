@@ -124,6 +124,24 @@ export class ConfigStore {
     return next;
   }
 
+  /**
+   * Small runtime state that must survive a restart (whether the service lock is on, which
+   * automations are turned off), by key. Not part of the config export.
+   */
+  getValue(key: string): unknown {
+    if (key === ROOM_SETTINGS_KEY) throw new Error(`"${key}" is reserved`);
+    return this.#db.select().from(settings).where(eq(settings.key, key)).get()?.value;
+  }
+
+  setValue(key: string, value: unknown): void {
+    if (key === ROOM_SETTINGS_KEY) throw new Error(`"${key}" is reserved`);
+    this.#db
+      .insert(settings)
+      .values({ key, value })
+      .onConflictDoUpdate({ target: settings.key, set: { value } })
+      .run();
+  }
+
   // --- devices ----------------------------------------------------------------------------
 
   listDevices(): DeviceRecord[] {

@@ -115,18 +115,18 @@ otherwise; see the comments in [docker-compose.yml](docker-compose.yml).
 
 ## Repository layout
 
-| Path                    | Contents                                                                                                         |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `packages/core`         | Shared types: entities, capabilities, commands, the WS protocol                                                  |
-| `packages/server`       | Fastify server: state store, command routing, driver processes                                                   |
-| `drivers/simulator`     | Fake devices for development, mirroring the real drivers' entities                                               |
-| `drivers/videohub`      | Blackmagic Videohub routers (TCP 9990)                                                                           |
-| `drivers/atem`          | Blackmagic ATEM switchers (via `atem-connection`)                                                                |
-| `drivers/propresenter`  | ProPresenter 7 over its network API ([setup and entities](drivers/propresenter/README.md))                       |
-| `drivers/dlive`         | Allen & Heath dLive over MIDI/TCP ([setup](drivers/dlive/README.md), [hardware tests](drivers/dlive/TESTING.md)) |
-| `drivers/homeassistant` | Home Assistant over its WebSocket API ([setup and entities](drivers/homeassistant/README.md))                    |
-| `apps/web`              | Browser UI: operator panel and admin pages (Vue 3, Tailwind)                                                     |
-| `docs/`                 | [Driver interface](docs/driver-interface.md), [client protocol](docs/protocol.md)                                |
+| Path                    | Contents                                                                                                                                                |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/core`         | Shared types: entities, capabilities, commands, the WS protocol                                                                                         |
+| `packages/server`       | Fastify server: state store, command routing, driver processes                                                                                          |
+| `drivers/simulator`     | Fake devices for development, mirroring the real drivers' entities                                                                                      |
+| `drivers/videohub`      | Blackmagic Videohub routers (TCP 9990)                                                                                                                  |
+| `drivers/atem`          | Blackmagic ATEM switchers (via `atem-connection`)                                                                                                       |
+| `drivers/propresenter`  | ProPresenter 7 over its network API ([setup and entities](drivers/propresenter/README.md))                                                              |
+| `drivers/dlive`         | Allen & Heath dLive over MIDI/TCP ([setup](drivers/dlive/README.md), [hardware tests](drivers/dlive/TESTING.md))                                        |
+| `drivers/homeassistant` | Home Assistant over its WebSocket API ([setup and entities](drivers/homeassistant/README.md))                                                           |
+| `apps/web`              | Browser UI: operator panel and admin pages (Vue 3, Tailwind)                                                                                            |
+| `docs/`                 | [Driver interface](docs/driver-interface.md), [client protocol](docs/protocol.md), [dashboards](docs/dashboards.md), [automations](docs/automations.md) |
 
 Each configured device runs its driver in a separate process, so a crashing or hung driver
 takes only its own device offline. See [docs/driver-interface.md](docs/driver-interface.md)

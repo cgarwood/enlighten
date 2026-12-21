@@ -3,7 +3,11 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AuthPrincipal } from '../auth/principal.ts';
+import { AutomationService } from '../automation/service.ts';
+import { ServiceLock } from '../automation/service-lock.ts';
+import { SystemDevice } from '../automation/system-device.ts';
 import { silentLogger } from '../logger.ts';
+import { StateStore } from '../state/store.ts';
 import { DashboardService } from './service.ts';
 
 let root: string;
@@ -264,7 +268,7 @@ describe('help topics', () => {
 });
 
 describe('example dashboards', () => {
-  it('load against the demo devices without problems', () => {
+  it('load against the demo devices without problems, with their automations', () => {
     const labels = [
       'dLive (sim)',
       'ONYX (sim)',
@@ -276,13 +280,42 @@ describe('example dashboards', () => {
       'Music (sim)',
       'Power (sim)',
     ];
+    const root = path.join(import.meta.dirname, '../../../../examples/dashboards');
+    const room = () => ({ site: { id: 'demo' }, room: { id: 'main' } });
+    const devices = () => labels.map((label, i) => ({ id: `d${i}`, label }));
+    // As the server does: automations give dashboards `service-lock`, `script.x`…
+    const store = new StateStore({ site: 'demo', room: 'main' });
+    const system = new SystemDevice(store);
+    const lock = new ServiceLock({
+      device: system,
+      log: silentLogger,
+      load: () => undefined,
+      save: () => {},
+    });
+    const automations = new AutomationService({
+      root,
+      store,
+      device: system,
+      lock,
+      execute: async () => ({ ok: true }),
+      room,
+      devices,
+      loadEnabled: () => undefined,
+      saveEnabled: () => {},
+      log: silentLogger,
+    });
+    automations.reload();
+    expect(automations.issues().issues).toEqual([]);
+    expect(automations.list().length).toBeGreaterThan(0);
     const dashboards = new DashboardService({
-      root: path.join(import.meta.dirname, '../../../../examples/dashboards'),
-      room: () => ({ site: { id: 'demo' }, room: { id: 'main' } }),
-      devices: () => labels.map((label, i) => ({ id: `d${i}`, label })),
+      root,
+      room,
+      devices: () => [...devices(), { id: 'enlighten', label: 'Enlighten' }],
+      aliases: () => automations.aliases(),
       log: silentLogger,
     });
     dashboards.reload();
+    automations.stop();
     expect(dashboards.issues().issues).toEqual([]);
     expect(dashboards.list(admin).map((d) => d.id)).toEqual(['kids-theater', 'main-auditorium']);
     const kids = dashboards.get('kids-theater', admin)!;

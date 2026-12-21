@@ -1,0 +1,14 @@
+# Service defaults: where every mic and the house lights should be before a service. Recall it
+# from a panel (a button with `entity: scene.service_defaults`), a script (`scene:`) or the
+# admin Automations page.
+#
+# Each capability takes its main value (`mute: false`, `level: 0.75`, `power: on`) or its full
+# state (`mute: { muted: false }`).
+name: Service defaults
+entities:
+  vip1: { mute: true, level: 0.75 }
+  vip2: { mute: true, level: 0.75 }
+  headset: { mute: true, level: 0.75 }
+  video-audio: { mute: false, level: 0.7 }
+  music-input: { mute: false, level: 0.6 }
+  house-lights: { power: 'on', level: 0.8 }

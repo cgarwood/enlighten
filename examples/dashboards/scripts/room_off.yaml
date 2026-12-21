@@ -1,0 +1,21 @@
+# Room off: the "All off" button on the standby screen. Lights and projector first, then the
+# racks after a pause, so the amplifiers go off last.
+alias: Room off
+# Pressing All off again while it runs starts it over.
+mode: restart
+sequence:
+  - alias: Releasing lighting looks
+    action: trigger.fire
+    target: { entity: release-all }
+    continue_on_error: true
+  - alias: Projector off
+    action: power.set
+    target: { entity: projector }
+    data: { state: 'off' }
+    continue_on_error: true
+  - alias: Letting things settle
+    delay: 5s
+  - alias: Racks off
+    action: switch.set
+    target: { entity: [stage-rack, nx-wing, amp-rack] }
+    data: { on: false }

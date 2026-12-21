@@ -100,8 +100,13 @@ export type ServerMessage =
   | { type: 'browse-result'; id: string; ok: true; result: BrowseResult }
   | { type: 'browse-result'; id: string; ok: false; error: CommandError }
   | { type: 'pong'; id: string; serverTime: number }
-  /** Dashboard config changed: refetch the dashboard being shown. */
+  /** Config in the config folder (dashboards, automations) changed: refetch what is shown. */
   | { type: 'dashboards-changed' }
+  /**
+   * Whether the service lock applies to this connection: sent to panels after `welcome` and
+   * whenever it changes. A locked panel's commands are refused, except for allowed entities.
+   */
+  | { type: 'lock'; locked: boolean; since?: number }
   | { type: 'error'; code: 'bad_message' | 'unsupported_protocol'; message: string };
 
 export type ServerMessageType = ServerMessage['type'];

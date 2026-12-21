@@ -32,11 +32,12 @@ error, panels keep showing its last good version until it is fixed.
 
 Config never needs full entity ids. Anywhere an entity is expected, write one of:
 
-| Form         | Example                                          | Meaning                                                  |
-| ------------ | ------------------------------------------------ | -------------------------------------------------------- |
-| alias        | `vip1`                                           | from `entities.yaml`, or the dashboard's own `entities:` |
-| `device/key` | `dlive-sim/ip-1`                                 | the device's label as a slug ("dLive (sim)"), or its id  |
-| full id      | `example-church/main-auditorium/k3x9/ip-1` | as the server names it                                   |
+| Form         | Example                                          | Meaning                                                                                  |
+| ------------ | ------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| alias        | `vip1`                                           | from `entities.yaml`, or the dashboard's own `entities:`                                 |
+| `device/key` | `dlive-sim/ip-1`                                 | the device's label as a slug ("dLive (sim)"), or its id                                  |
+| full id      | `example-church/main-auditorium/k3x9/ip-1` | as the server names it                                                                   |
+| built in     | `service-lock`, `script.room_off`                | the service lock, and every automation, script and scene ([automations](automations.md)) |
 
 Point aliases at devices once in `entities.yaml` and use only aliases on dashboards: moving a
 room from the simulator to real gear, or swapping a device, then means editing one file.
@@ -136,7 +137,7 @@ shows its error on the widget for a few seconds.
 | `status`        | `target` (status, sensor, power, switch, transport)                                | `text`, `severity` (ok/warning/error)                                            |
 | `clock`         | `clock`                                                                            | `format` (auto/mm:ss/h:mm:ss), `controls`, `compact`                             |
 | `light`         | `level`, `power` (power or switch)                                                 | `label`, `levels` (% list, `{value, label}` items, or `false`)                   |
-| `preset`        | —                                                                                  | `steps`, `page`, `note`, `open_label`                                            |
+| `preset`        | `run` (run)                                                                        | `steps`, `page`, `note`, `open_label`                                            |
 | `now-playing`   | `track` (now-playing), `transport`, `clock` (playhead), `playlist` (source-select) | `playlists`                                                                      |
 | `slide-grid`    | `sequence` (sequence)                                                              | `columns`, `show` (image/text/both), `controls`, `sections`, `follow`            |
 | `cue-list`      | `sequence` (sequence)                                                              | `controls`, `numbers`, `search`, `follow`                                        |
@@ -166,7 +167,8 @@ a group.
 words, an on/off switch and level buttons (default Off, 25%, 50%, 75%, Full). Without a power
 or switch capability the switch sets the level to 0 or full.
 
-`preset` is a large "start the room" button. Its `steps` run one after another while a progress
+`preset` is a large "start the room" button. It starts a script on the server (`entity`), or
+its own `steps` run one after another, while a progress
 screen shows each one; then `page` opens (default: the home page). Without `steps` it runs `tap`
 and opens `page`. See [Presets](#presets).
 
@@ -371,12 +373,24 @@ the remaining steps (what was sent stays sent).
 The steps run in the panel, so leaving the progress screen doesn't stop them (the title bar
 shows a chip to reopen it), but closing the dashboard does.
 
+**A script instead of steps.** Bound to a script, the preset starts it on the server and the
+progress screen follows it, step by step (each step's `alias`); it keeps going whatever happens
+to the panel, and other panels can watch it too. Cancel stops the script. If it is already
+running, the panel follows that run. Prefer this for anything that powers a room up or down.
+
+```yaml
+- type: preset
+  entity: script.sunday_service # scripts/sunday_service.yaml
+  title: Sunday service
+  page: audio
+```
+
 ## Lock screen
 
 ```yaml
 lock:
   pin: '1234' # 4–8 digits, in quotes
-  when: { entity: panel-lock, state: true } # locked while true: the booth flips an entity
+  when: { entity: stage-rack, state: false } # also lock the screen while this is true
   idle: 30m # also lock after this long untouched
   button: true # Lock in the rail (default: true when there is a PIN)
   title: Controls are locked
@@ -392,8 +406,14 @@ lock:
     tap: { action: call, entity: house-lights, call: level.set, params: { value: 1 } }
 ```
 
-A panel locks while `when` is true, from the rail's Lock button or a `lock` action, or after
-`idle`. The PIN unlocks it; a lock that came from `when` stays open until `when` turns false
+The lock screen shows while the room's **service lock** holds this panel: the server then
+refuses the panel's commands, except those of the `emergency` button, and the PIN lets the
+panel off until the lock is next turned off. Which panels the service lock holds and how it is
+switched are in [automations: the service lock](automations.md#the-service-lock). A dashboard
+without `lock:` still shows a plain lock screen, without a keypad, while it is locked.
+
+A panel's screen also locks while `when` is true, from the rail's Lock button or a `lock`
+action, or after `idle`. The PIN unlocks it; a lock that came from `when` stays open until `when` turns false
 and true again. A lock from the button or `idle` is remembered by the browser, so reloading the
 tablet doesn't open it. `{time}` in `message` is when this panel locked; `title`, `message`,
 `hint` and `status.text` are dynamic.
@@ -404,8 +424,8 @@ minutes. Without a PIN only `when` turning false unlocks, and there is no Lock b
 Its top shows the same logo, site and room as the standby screen (standby's `logo`, `name` and
 `room`, or the shell's logo and the server's names).
 
-The lock screen keeps hands off the controls; it is not a security boundary. A locked panel's
-commands are not refused by the server.
+Only the service lock is enforced by the server. A screen locked by `when`, the Lock button or
+`idle` keeps hands off the controls, but the server doesn't refuse that panel's commands.
 
 ## Help
 

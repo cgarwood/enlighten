@@ -24,7 +24,8 @@ import type { StateStore } from '../state/store.ts';
 
 /** Anything that can carry a command to a device; in practice, a driver process. */
 export interface CommandTarget {
-  sendCommand(command: LocalCommand): Promise<CommandResult>;
+  /** `origin` is for targets inside the server (the system device); drivers never see it. */
+  sendCommand(command: LocalCommand, origin?: CommandOrigin): Promise<CommandResult>;
   browse?: ((request: LocalBrowseRequest) => Promise<BrowseReply>) | undefined;
   fetchAsset?: ((path: string) => Promise<AssetReply>) | undefined;
 }
@@ -56,6 +57,11 @@ export interface CommandRouterOptions {
   targetFor: (deviceId: string) => CommandTarget | undefined;
   timeoutMs?: number;
   log?: Logger;
+  /**
+   * Called for every valid command before it is sent; a failure refuses it. The service lock
+   * uses this to refuse locked panels.
+   */
+  guard?: (command: RawCommand, origin: CommandOrigin) => CommandFailure | undefined;
 }
 
 /**
@@ -72,7 +78,7 @@ interface Lane {
 
 export const DEFAULT_COMMAND_TIMEOUT_MS = 5_000;
 
-type CommandFailure = Extract<CommandResult, { ok: false }>;
+export type CommandFailure = Extract<CommandResult, { ok: false }>;
 
 const fail = (code: CommandErrorCode, message: string): CommandFailure => ({
   ok: false,
@@ -85,8 +91,10 @@ export class CommandRouter {
   readonly #timeoutMs: number;
   readonly #log: Logger;
   readonly #lanes = new Map<string, Lane>();
+  readonly #guard: CommandRouterOptions['guard'];
 
   constructor(options: CommandRouterOptions) {
+    this.#guard = options.guard;
     this.#store = options.store;
     this.#targetFor = options.targetFor;
     this.#timeoutMs = options.timeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS;
@@ -102,14 +110,21 @@ export class CommandRouter {
       return prepared.error;
     }
     const { deviceId, command } = prepared;
+    const refused = this.#guard?.(raw, origin);
+    if (refused) {
+      this.#log.info(
+        `Refused ${describe(raw)} from ${originLabel(origin)}: ${refused.error.message}`,
+      );
+      return refused;
+    }
     this.#log.debug(`${describe(raw)} from ${originLabel(origin)}`);
 
     const target = this.#targetFor(deviceId);
     if (!target) return fail('unavailable', 'The device is not running');
 
     const coalesce = COALESCED_ACTIONS.has(`${command.capability}.${command.action}`);
-    if (!coalesce) return this.#send(target, command);
-    return this.#sendCoalesced(target, `${raw.entityId}#${command.capability}`, command);
+    if (!coalesce) return this.#send(target, command, origin);
+    return this.#sendCoalesced(target, `${raw.entityId}#${command.capability}`, command, origin);
   }
 
   /** Read one level of a `browse` entity's tree, checking the driver's answer. */
@@ -199,14 +214,19 @@ export class CommandRouter {
     return { deviceId: parts.device, command };
   }
 
-  #send(target: CommandTarget, command: LocalCommand): Promise<CommandResult> {
-    return this.#withTimeout(target.sendCommand(command), this.#timeoutMs);
+  #send(
+    target: CommandTarget,
+    command: LocalCommand,
+    origin: CommandOrigin,
+  ): Promise<CommandResult> {
+    return this.#withTimeout(target.sendCommand(command, origin), this.#timeoutMs);
   }
 
   #sendCoalesced(
     target: CommandTarget,
     laneKey: string,
     command: LocalCommand,
+    origin: CommandOrigin,
   ): Promise<CommandResult> {
     let lane = this.#lanes.get(laneKey);
     if (!lane) {
@@ -225,7 +245,7 @@ export class CommandRouter {
 
     const run = async (current: LocalCommand): Promise<CommandResult> => {
       lane.busy = true;
-      const result = await this.#send(target, current);
+      const result = await this.#send(target, current, origin);
       const next = lane.queued;
       lane.queued = undefined;
       if (next) {
@@ -244,7 +264,7 @@ function describe(raw: RawCommand): string {
   return `${raw.entityId} ${raw.capability}.${raw.action}`;
 }
 
-function originLabel(origin: CommandOrigin): string {
+export function originLabel(origin: CommandOrigin): string {
   switch (origin.kind) {
     case 'client':
       return origin.actor

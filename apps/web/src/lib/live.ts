@@ -59,6 +59,8 @@ interface LiveState {
   failures: Map<string, CommandFailure>;
   /** Goes up each time the server says dashboard config changed. */
   dashboardsVersion: number;
+  /** Whether the service lock holds this panel (people are never held). */
+  serviceLock: { locked: boolean; since: number | undefined };
 }
 
 const state = reactive<LiveState>({
@@ -70,6 +72,7 @@ const state = reactive<LiveState>({
   pending: new Map(),
   failures: new Map(),
   dashboardsVersion: 0,
+  serviceLock: { locked: false, since: undefined },
 });
 
 /**
@@ -172,6 +175,7 @@ function reset(): void {
   state.devices.clear();
   state.pending.clear();
   state.failures.clear();
+  state.serviceLock = { locked: false, since: undefined };
   telemetry.clear();
 }
 
@@ -260,6 +264,9 @@ function receive(message: ServerMessage): void {
       return;
     case 'dashboards-changed':
       state.dashboardsVersion++;
+      return;
+    case 'lock':
+      state.serviceLock = { locked: message.locked, since: message.since };
       return;
     case 'error':
       console.warn(`Server: ${message.message}`);

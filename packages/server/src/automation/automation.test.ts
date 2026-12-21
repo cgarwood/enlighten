@@ -1,0 +1,626 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Actor, CommandOrigin, CommandResult, LocalCommand, RunState } from '@enlighten/core';
+import { CommandRouter, type CommandTarget } from '../commands/router.ts';
+import { silentLogger } from '../logger.ts';
+import { StateStore } from '../state/store.ts';
+import { AutomationService } from './service.ts';
+import { ServiceLock } from './service-lock.ts';
+import { SystemDevice } from './system-device.ts';
+import { nextTime } from './triggers.ts';
+
+const MIXER = 'demo/main/mixer';
+const id = (key: string) => `${MIXER}/${key}`;
+const sys = (key: string) => `demo/main/enlighten/${key}`;
+
+/** A device that does what it is told at once, so state follows commands. */
+class FakeDevice implements CommandTarget {
+  sent: LocalCommand[] = [];
+  failing = new Set<string>();
+  readonly store: StateStore;
+  constructor(store: StateStore) {
+    this.store = store;
+  }
+
+  async sendCommand(command: LocalCommand): Promise<CommandResult> {
+    this.sent.push(command);
+    if (this.failing.has(command.entity)) {
+      return { ok: false, error: { code: 'device_error', message: 'Broken' } };
+    }
+    const params = command.params as Record<string, unknown>;
+    const set = (capability: string, state: unknown) =>
+      this.store.updateState('mixer', command.entity, capability, state);
+    switch (`${command.capability}.${command.action}`) {
+      case 'switch.set':
+        set('switch', { on: params.on });
+        break;
+      case 'mute.set':
+        set('mute', { muted: params.muted });
+        break;
+      case 'level.set':
+        set('level', { value: params.value });
+        break;
+      case 'power.set':
+        // A projector that warms up: it reports on later (see `warm`).
+        set('power', { state: params.state === 'on' ? 'turning-on' : params.state });
+        break;
+    }
+    return { ok: true };
+  }
+
+  warm(key: string) {
+    this.store.updateState('mixer', key, 'power', { state: 'on' });
+  }
+}
+
+let root: string;
+let store: StateStore;
+let device: FakeDevice;
+let router: CommandRouter;
+let lock: ServiceLock;
+let service: AutomationService;
+let enabled: Record<string, boolean> | undefined;
+let lockSaved: unknown;
+
+const write = (file: string, text: string) => {
+  mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+  writeFileSync(path.join(root, file), text);
+};
+const lines = (...l: string[]) => `${l.join('\n')}\n`;
+
+const panelOrigin = (name = 'Stage left'): CommandOrigin => ({
+  kind: 'client',
+  connectionId: 'c1',
+  actor: { kind: 'panel', id: `p-${name}`, name },
+});
+const userOrigin: CommandOrigin = {
+  kind: 'client',
+  connectionId: 'c2',
+  actor: { kind: 'user', id: 'u1', name: 'tom' },
+};
+
+function setup(options: { emergency?: Set<string> } = {}) {
+  store = new StateStore({ site: 'demo', room: 'main' }, silentLogger);
+  store.setDeviceEntities('mixer', [
+    { key: 'amp', name: 'Amp rack', capabilities: { switch: {} } },
+    { key: 'vip1', name: 'VIP 1', capabilities: { mute: {}, level: {} } },
+    { key: 'house', name: 'House lights', capabilities: { switch: {}, level: {} } },
+    { key: 'projector', name: 'Projector', capabilities: { power: {} } },
+  ]);
+  store.setDeviceStatus('mixer', 'ok');
+  store.updateState('mixer', 'amp', 'switch', { on: false });
+  store.updateState('mixer', 'vip1', 'mute', { muted: false });
+  store.updateState('mixer', 'vip1', 'level', { value: 0.5 });
+  store.updateState('mixer', 'house', 'switch', { on: false });
+  store.updateState('mixer', 'projector', 'power', { state: 'off' });
+  device = new FakeDevice(store);
+  const system = new SystemDevice(store);
+  lock = new ServiceLock({
+    device: system,
+    log: silentLogger,
+    load: () => lockSaved,
+    save: (value) => (lockSaved = value),
+    emergencyEntities: () => (options.emergency ?? new Set()) as never,
+  });
+  router = new CommandRouter({
+    store,
+    targetFor: (d) => (d === 'mixer' ? device : d === 'enlighten' ? system : undefined),
+    guard: lock.check,
+    timeoutMs: 60_000,
+  });
+  service = new AutomationService({
+    root,
+    store,
+    device: system,
+    lock,
+    execute: (command, origin) => router.execute(command, origin),
+    room: () => ({ site: { id: 'demo' }, room: { id: 'main' } }),
+    devices: () => [{ id: 'mixer', label: 'Mixer' }],
+    loadEnabled: () => enabled,
+    saveEnabled: (value) => (enabled = { ...value }),
+    log: silentLogger,
+  });
+  service.start();
+}
+
+const run = (key: string) => store.get(sys(key))?.state.run as RunState | undefined;
+const on = (key: string) => (store.get(id(key))?.state.switch as { on: boolean }).on;
+const start = (key: string, origin: CommandOrigin = userOrigin) =>
+  router.execute({ entityId: sys(key), capability: 'run', action: 'start' }, origin);
+/** Let promise chains (commands, run bookkeeping) settle. */
+const settle = () => vi.advanceTimersByTimeAsync(0);
+
+beforeEach(() => {
+  root = mkdtempSync(path.join(tmpdir(), 'enlighten-auto-'));
+  enabled = undefined;
+  lockSaved = undefined;
+  write(
+    'entities.yaml',
+    'amp: mixer/amp\nvip1: mixer/vip1\nhouse: mixer/house\nprojector: mixer/projector\n',
+  );
+  vi.useFakeTimers({
+    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+  });
+  vi.setSystemTime(new Date(2026, 11, 20, 6, 0, 0)); // a Sunday, 06:00
+});
+afterEach(() => {
+  service?.stop();
+  vi.useRealTimers();
+  rmSync(root, { recursive: true, force: true });
+});
+
+describe('scripts', () => {
+  it('run their actions in order and publish progress', async () => {
+    write(
+      'scripts/room_on.yaml',
+      lines(
+        'alias: Room on',
+        'sequence:',
+        '  - alias: Amplifiers',
+        '    action: switch.set',
+        '    target: { entity: amp }',
+        '    data: { on: true }',
+        '  - delay: 2s',
+        '  - action: mute.set',
+        '    target: { entity: [vip1] }',
+        '    data: { muted: true }',
+      ),
+    );
+    setup();
+    expect(store.get(sys('script.room_on'))?.definition.name).toBe('Room on');
+    expect(run('script.room_on')?.state).toBe('idle');
+
+    await expect(start('script.room_on')).resolves.toEqual({ ok: true });
+    await settle();
+    expect(on('amp')).toBe(true);
+    expect(run('script.room_on')).toMatchObject({
+      state: 'running',
+      steps: [
+        { title: 'Amplifiers', status: 'done' },
+        { title: 'Wait 2 s', status: 'doing' },
+        { title: 'mute.set vip1', status: 'waiting' },
+      ],
+    });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(store.get(id('vip1'))?.state.mute).toEqual({ muted: true });
+    expect(run('script.room_on')?.state).toBe('done');
+  });
+
+  it('stop at a failing action unless it says continue_on_error', async () => {
+    write(
+      'scripts/a.yaml',
+      lines(
+        'sequence:',
+        '  - { action: switch.set, target: { entity: amp }, data: { on: true }, continue_on_error: true }',
+        '  - { action: switch.set, target: { entity: house }, data: { on: true } }',
+        '  - { action: mute.set, target: { entity: vip1 }, data: { muted: true } }',
+      ),
+    );
+    setup();
+    device.failing.add('amp');
+    device.failing.add('house');
+    await start('script.a');
+    await settle();
+    const state = run('script.a')!;
+    expect(state.state).toBe('failed');
+    expect(state.steps.map((s) => s.status)).toEqual(['failed', 'failed', 'waiting']);
+    expect(device.sent.map((c) => c.entity)).toEqual(['amp', 'house']);
+  });
+
+  it('wait for a template, going on or stopping when it times out', async () => {
+    write(
+      'scripts/projector.yaml',
+      lines(
+        'sequence:',
+        '  - { action: power.set, target: { entity: projector }, data: { state: "on" } }',
+        "  - wait_template: \"{{ state('projector') == 'on' }}\"",
+        '    timeout: 90s',
+        '  - { action: switch.set, target: { entity: house }, data: { on: true } }',
+      ),
+    );
+    write(
+      'scripts/strict.yaml',
+      lines(
+        'sequence:',
+        "  - wait_template: \"{{ state('projector') == 'standby' }}\"",
+        '    timeout: 5s',
+        '    continue_on_timeout: false',
+        '  - { action: switch.set, target: { entity: amp }, data: { on: true } }',
+      ),
+    );
+    setup();
+    await start('script.projector');
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(on('house')).toBe(false);
+    device.warm('projector');
+    await settle();
+    expect(on('house')).toBe(true);
+    expect(run('script.projector')?.state).toBe('done');
+
+    await start('script.strict');
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(run('script.strict')).toMatchObject({ state: 'failed', message: 'Timed out waiting' });
+    expect(on('amp')).toBe(false);
+  });
+
+  it('branch and loop', async () => {
+    write(
+      'scripts/b.yaml',
+      lines(
+        'sequence:',
+        '  - if: { condition: state, entity: amp, state: "off" }',
+        '    then: { action: switch.set, target: { entity: amp }, data: { on: true } }',
+        '  - choose:',
+        '      - conditions: "{{ state(\'house\') }}"',
+        '        sequence: { action: level.set, target: { entity: vip1 }, data: { value: 0.1 } }',
+        '    default: { action: level.set, target: { entity: vip1 }, data: { value: 0.9 } }',
+        '  - repeat:',
+        '      count: 3',
+        '      sequence: { action: mute.set, target: { entity: vip1 }, data: { muted: true } }',
+        '  - condition: state',
+        '    entity: amp',
+        '    state: "off"',
+        '  - { action: switch.set, target: { entity: house }, data: { on: true } }',
+      ),
+    );
+    setup();
+    await start('script.b');
+    await settle();
+    expect(on('amp')).toBe(true);
+    expect(store.get(id('vip1'))?.state.level).toEqual({ value: 0.9 });
+    expect(device.sent.filter((c) => c.capability === 'mute')).toHaveLength(3);
+    // The inline condition was false: the run stops quietly.
+    expect(on('house')).toBe(false);
+    expect(run('script.b')).toMatchObject({ state: 'done', message: 'A condition was not met' });
+  });
+
+  it('follow their run mode', async () => {
+    const body = lines(
+      'sequence:',
+      '  - delay: 10s',
+      '  - { action: switch.set, target: { entity: amp }, data: { on: true } }',
+    );
+    write('scripts/single.yaml', body);
+    write('scripts/queued.yaml', `mode: queued\n${body}`);
+    write('scripts/restart.yaml', `mode: restart\n${body}`);
+    setup();
+
+    await start('script.single');
+    expect(await start('script.single')).toMatchObject({ ok: false, error: { code: 'busy' } });
+
+    await start('script.queued');
+    await start('script.queued');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(run('script.queued')?.state).toBe('running');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(run('script.queued')?.state).toBe('done');
+
+    device.sent = [];
+    await start('script.restart');
+    await vi.advanceTimersByTimeAsync(5_000);
+    await start('script.restart');
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(device.sent).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(device.sent).toHaveLength(1);
+  });
+
+  it('can be stopped mid-run', async () => {
+    write(
+      'scripts/s.yaml',
+      lines(
+        'sequence:',
+        '  - delay: 1m',
+        '  - { action: switch.set, target: { entity: amp }, data: { on: true } }',
+      ),
+    );
+    setup();
+    await start('script.s');
+    await router.execute(
+      { entityId: sys('script.s'), capability: 'run', action: 'stop' },
+      userOrigin,
+    );
+    await settle();
+    expect(run('script.s')?.state).toBe('cancelled');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(on('amp')).toBe(false);
+  });
+});
+
+describe('automations', () => {
+  it('run when a state trigger fires and their conditions hold', async () => {
+    write(
+      'automations/lights.yaml',
+      lines(
+        'triggers:',
+        '  - trigger: state',
+        '    entity: amp',
+        '    from: "off"',
+        '    to: "on"',
+        'conditions:',
+        '  - condition: state',
+        '    entity: vip1',
+        '    value: mute.muted',
+        '    state: false',
+        'actions:',
+        '  - { action: switch.set, target: { entity: house }, data: { on: true } }',
+      ),
+    );
+    setup();
+    store.updateState('mixer', 'vip1', 'mute', { muted: true });
+    store.updateState('mixer', 'amp', 'switch', { on: true });
+    await settle();
+    expect(on('house')).toBe(false); // condition failed
+
+    store.updateState('mixer', 'amp', 'switch', { on: false });
+    store.updateState('mixer', 'vip1', 'mute', { muted: false });
+    store.updateState('mixer', 'amp', 'switch', { on: true });
+    await settle();
+    expect(on('house')).toBe(true);
+    expect(store.get(sys('automation.lights'))?.state.switch).toEqual({ on: true });
+  });
+
+  it("don't fire for an entity's first value, and wait out `for`", async () => {
+    write(
+      'automations/held.yaml',
+      lines(
+        'triggers: { trigger: state, entity: mixer/late, to: true, for: 30s }',
+        'actions: { action: switch.set, target: { entity: house }, data: { on: true } }',
+      ),
+    );
+    setup();
+    store.setDeviceEntities('mixer', [
+      ...store
+        .snapshot('*')
+        .filter((s) => s.definition.deviceId === 'mixer')
+        .map((s) => ({
+          key: s.definition.id.split('/').pop()!,
+          name: s.definition.name,
+          capabilities: s.definition.capabilities,
+        })),
+      { key: 'late', name: 'Late', capabilities: { switch: {} } },
+    ]);
+    store.updateState('mixer', 'late', 'switch', { on: true });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(on('house')).toBe(false);
+
+    store.updateState('mixer', 'late', 'switch', { on: false });
+    store.updateState('mixer', 'late', 'switch', { on: true });
+    await vi.advanceTimersByTimeAsync(20_000);
+    store.updateState('mixer', 'late', 'switch', { on: false });
+    store.updateState('mixer', 'late', 'switch', { on: true });
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(on('house')).toBe(false);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(on('house')).toBe(true);
+  });
+
+  it('run on a schedule, on chosen weekdays', async () => {
+    write(
+      'automations/lock.yaml',
+      lines(
+        'triggers: { trigger: time, at: "09:55", weekday: sun }',
+        'actions: { action: switch.set, target: { entity: service-lock }, data: { on: true } }',
+      ),
+    );
+    setup();
+    await vi.advanceTimersByTimeAsync(3 * 3600_000 + 54 * 60_000);
+    expect(lock.isOn).toBe(false);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(lock.isOn).toBe(true);
+  });
+
+  it('can be turned off, and remember it', async () => {
+    write(
+      'automations/x.yaml',
+      lines(
+        'triggers: { trigger: state, entity: amp }',
+        'actions: { action: switch.set, target: { entity: house }, data: { on: true } }',
+      ),
+    );
+    setup();
+    await router.execute(
+      { entityId: sys('automation.x'), capability: 'switch', action: 'set', params: { on: false } },
+      userOrigin,
+    );
+    expect(enabled).toEqual({ 'automation.x': false });
+    store.updateState('mixer', 'amp', 'switch', { on: true });
+    await settle();
+    expect(on('house')).toBe(false);
+
+    service.stop();
+    setup();
+    expect(store.get(sys('automation.x'))?.state.switch).toEqual({ on: false });
+  });
+
+  it('fire on startup and when a device connects', async () => {
+    write(
+      'automations/boot.yaml',
+      lines(
+        'triggers:',
+        '  - trigger: startup',
+        '  - { trigger: device, device: mixer, to: connected }',
+        'mode: queued',
+        'actions: { action: level.set, target: { entity: vip1 }, data: { value: 0.25 } }',
+      ),
+    );
+    setup();
+    await settle();
+    expect(device.sent).toHaveLength(1);
+    store.setDeviceStatus('mixer', 'disconnected');
+    store.setDeviceStatus('mixer', 'ok');
+    await settle();
+    expect(device.sent).toHaveLength(2);
+  });
+});
+
+describe('scenes', () => {
+  it('bring entities to their states, from a panel or a script', async () => {
+    write(
+      'scenes/service.yaml',
+      lines(
+        'name: Service defaults',
+        'entities:',
+        '  vip1: { mute: false, level: 0.75 }',
+        '  house: { switch: on }',
+      ),
+    );
+    write('scripts/reset.yaml', 'sequence: [{ scene: scene.service }]\n');
+    setup();
+    store.updateState('mixer', 'vip1', 'mute', { muted: true });
+    await router.execute(
+      { entityId: sys('scene.service'), capability: 'trigger', action: 'fire' },
+      userOrigin,
+    );
+    expect(store.get(id('vip1'))?.state).toEqual({
+      mute: { muted: false },
+      level: { value: 0.75 },
+    });
+    expect(on('house')).toBe(true);
+
+    device.sent = [];
+    await start('script.reset');
+    await settle();
+    expect(device.sent).toHaveLength(3);
+  });
+});
+
+describe('config problems', () => {
+  it('are reported with lines, and a broken item keeps its last good version', async () => {
+    write(
+      'scripts/a.yaml',
+      'sequence: [{ action: switch.set, target: { entity: amp }, data: { on: true } }]\n',
+    );
+    setup();
+    expect(service.issues().issues).toEqual([]);
+
+    write(
+      'scripts/a.yaml',
+      lines(
+        'sequence:',
+        '  - action: switch.set',
+        '    target: { entity: amp }',
+        '    data: { onn: true }',
+      ),
+    );
+    write(
+      'scripts/b.yaml',
+      lines('sequence:', '  - action: mute.explode', '    target: { entity: nobody }'),
+    );
+    write('automations/c.yaml', lines('triggers: []', 'actions:', '  - frobnicate: 1'));
+    service.reload();
+    const { issues } = service.issues();
+    expect(issues).toContainEqual(
+      expect.objectContaining({ severity: 'error', file: 'scripts/a.yaml', line: 4 }),
+    );
+    expect(issues).toContainEqual(
+      expect.objectContaining({
+        file: 'scripts/b.yaml',
+        line: 2,
+        message: 'mute has no action "explode"',
+      }),
+    );
+    expect(issues).toContainEqual(expect.objectContaining({ file: 'automations/c.yaml', line: 3 }));
+    expect(issues).toContainEqual(
+      expect.objectContaining({
+        severity: 'warning',
+        message: expect.stringContaining('script.a keeps'),
+      }),
+    );
+    // script.a still works as it was.
+    await start('script.a');
+    await settle();
+    expect(on('amp')).toBe(true);
+  });
+
+  it('warn about entities that do not resolve', () => {
+    write(
+      'scripts/a.yaml',
+      lines(
+        'sequence:',
+        '  - action: switch.set',
+        '    target: { entity: nobody }',
+        '    data: { on: true }',
+      ),
+    );
+    setup();
+    expect(service.issues().issues).toEqual([
+      expect.objectContaining({
+        severity: 'warning',
+        message: 'No entity alias "nobody"',
+        line: 3,
+      }),
+    ]);
+  });
+});
+
+describe('service lock', () => {
+  const mute = (origin: CommandOrigin) =>
+    router.execute(
+      { entityId: id('vip1'), capability: 'mute', action: 'set', params: { muted: true } },
+      origin,
+    );
+  const panel = (name: string): Actor => ({ kind: 'panel', id: `p-${name}`, name });
+
+  it('refuses locked panels but never people', async () => {
+    setup();
+    await router.execute(
+      { entityId: sys('service-lock'), capability: 'switch', action: 'set', params: { on: true } },
+      userOrigin,
+    );
+    expect(lockSaved).toMatchObject({ on: true });
+    expect(await mute(panelOrigin())).toMatchObject({ ok: false, error: { code: 'locked' } });
+    expect(await mute(userOrigin)).toEqual({ ok: true });
+    // Automations are never locked either.
+    expect(await mute({ kind: 'automation', automationId: 'script.x' })).toEqual({ ok: true });
+    expect(lock.stateFor(panel('Stage left'))).toMatchObject({ locked: true });
+  });
+
+  it('applies to chosen panels and allows chosen entities', async () => {
+    write('service-lock.yaml', 'panels: [Stage left]\nallow: [house]\n');
+    setup({ emergency: new Set([id('amp')]) });
+    lock.set(true);
+    expect(await mute(panelOrigin('Booth'))).toEqual({ ok: true });
+    expect(await mute(panelOrigin('Stage left'))).toMatchObject({ ok: false });
+    const set = (key: string) =>
+      router.execute(
+        { entityId: id(key), capability: 'switch', action: 'set', params: { on: true } },
+        panelOrigin('Stage left'),
+      );
+    expect(await set('house')).toEqual({ ok: true });
+    expect(await set('amp')).toEqual({ ok: true }); // the emergency button's entity
+  });
+
+  it('lets a panel off with the PIN until the lock next turns off', async () => {
+    setup();
+    lock.set(true);
+    lock.exempt('p-Stage left');
+    expect(await mute(panelOrigin())).toEqual({ ok: true });
+    lock.set(false);
+    lock.set(true);
+    expect(await mute(panelOrigin())).toMatchObject({ ok: false });
+  });
+
+  it('stays on across a restart', () => {
+    setup();
+    lock.set(true);
+    service.stop();
+    setup();
+    expect(lock.isOn).toBe(true);
+    expect(store.get(sys('service-lock'))?.state.switch).toEqual({ on: true });
+  });
+});
+
+describe('nextTime', () => {
+  it('finds the next allowed day and time', () => {
+    const sunday6am = new Date(2026, 11, 20, 6, 0, 0);
+    expect(nextTime(sunday6am, ['07:00']).getHours()).toBe(7);
+    expect(nextTime(sunday6am, ['05:00']).getDate()).toBe(21);
+    expect(nextTime(sunday6am, ['05:00'], 'sun').getDate()).toBe(27);
+    expect(nextTime(sunday6am, ['09:00', '07:30:15'], ['sun'])).toEqual(
+      new Date(2026, 11, 20, 7, 30, 15),
+    );
+  });
+});

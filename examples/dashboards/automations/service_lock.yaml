@@ -1,0 +1,23 @@
+# Lock the stage panels for the Sunday service and unlock them afterwards. A file can hold a
+# list of automations, each with an id.
+- id: service_lock_on
+  alias: Lock panels for the service
+  triggers:
+    - trigger: time
+      at: '09:55'
+      weekday: sun
+  actions:
+    - action: switch.set
+      target: { entity: service-lock }
+      data: { on: true }
+
+- id: service_lock_off
+  alias: Unlock panels after the service
+  triggers:
+    - trigger: time
+      at: '11:30'
+      weekday: sun
+  actions:
+    - action: switch.set
+      target: { entity: service-lock }
+      data: { on: false }

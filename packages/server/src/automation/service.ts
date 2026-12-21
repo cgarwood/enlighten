@@ -1,0 +1,867 @@
+/**
+ * Loads automations, scripts, scenes and the service-lock rules from the config folder, keeps
+ * them current as files change, and runs them.
+ *
+ * ```
+ * entities.yaml           entity aliases, shared with dashboards
+ * automations/<id>.yaml   automations (triggers → conditions → actions)
+ * scripts/<id>.yaml       scripts (actions, run on request)
+ * scenes/<id>.yaml        scenes (target states)
+ * service-lock.yaml       which panels the service lock applies to
+ * ```
+ *
+ * Each one becomes an entity of the built-in Enlighten device: `automation.<id>` (a switch that
+ * turns it on and off, and a `run` to start or stop it), `script.<id>` (`run`) and
+ * `scene.<id>` (`trigger`). Like dashboards, an item whose new version has errors keeps its
+ * last good version, so a typo saved on a Sunday morning doesn't cancel the 9:55 lock.
+ */
+import { existsSync, readdirSync, statSync, watch, type FSWatcher } from 'node:fs';
+import path from 'node:path';
+import { EventEmitter } from 'node:events';
+import type { z } from 'zod';
+import {
+  CAPABILITIES,
+  isCapabilityType,
+  slugify,
+  validateActionParams,
+  type CommandOrigin,
+  type CommandResult,
+  type EntityId,
+  type LocalEntityDefinition,
+  type RunState,
+} from '@enlighten/core';
+import {
+  AutomationConfig,
+  SceneConfig,
+  ScriptConfig,
+  ServiceLockFile,
+  sceneCommands,
+  type Action,
+  type SceneCommand,
+} from '@enlighten/core/automation';
+import {
+  checkTemplate,
+  EntitiesFile,
+  expressionRefs,
+  refResolver,
+  resolveRef,
+  type Issue,
+  type RefTable,
+} from '@enlighten/core/dashboard';
+import type { RawCommand } from '../commands/router.ts';
+import { loadYaml, SourceRegistry, YamlError } from '../dashboards/yaml.ts';
+import type { Logger } from '../logger.ts';
+import type { StateStore } from '../state/store.ts';
+import { checkConditions } from './conditions.ts';
+import { asList, type EngineContext } from './context.ts';
+import { Routine } from './routine.ts';
+import type { ServiceLock } from './service-lock.ts';
+import {
+  SYSTEM_DEVICE_ID,
+  SYSTEM_DEVICE_LABEL,
+  type SystemDevice,
+  type SystemEntity,
+  type SystemEntitySource,
+} from './system-device.ts';
+import { armTrigger, type Disarm } from './triggers.ts';
+
+export const KINDS = ['automation', 'script', 'scene'] as const;
+export type ItemKind = (typeof KINDS)[number];
+const FOLDERS: Record<ItemKind, string> = {
+  automation: 'automations',
+  script: 'scripts',
+  scene: 'scenes',
+};
+const LOCK_FILE = 'service-lock.yaml';
+/** Folders and files this service reads; changes elsewhere are the dashboards' business. */
+const WATCHED = [...Object.values(FOLDERS), LOCK_FILE, 'entities.yaml', 'entities.yml'];
+
+type Parsed =
+  | { kind: 'automation'; config: AutomationConfig }
+  | { kind: 'script'; config: z.infer<typeof ScriptConfig> }
+  | { kind: 'scene'; config: SceneConfig; commands: [ref: string, SceneCommand[]][] };
+
+interface Item {
+  /** The entity key, e.g. `script.room_on`. */
+  key: string;
+  id: string;
+  file: string;
+  name: string;
+  description: string | undefined;
+  parsed: Parsed;
+  /** The config as JSON, to tell whether a reload changed it. */
+  json: string;
+}
+
+/** What the API lists. Live state comes from the entities. */
+export interface AutomationSummary {
+  key: string;
+  kind: ItemKind;
+  id: string;
+  name: string;
+  description?: string | undefined;
+  file: string;
+  entityId: string;
+}
+
+interface Live {
+  item: Item;
+  routine?: Routine;
+  disarms: Disarm[];
+}
+
+export interface AutomationServiceOptions {
+  root: string;
+  store: StateStore;
+  device: SystemDevice;
+  lock: ServiceLock;
+  execute: (command: RawCommand, origin: CommandOrigin) => Promise<CommandResult>;
+  room: () => { site: { id: string }; room: { id: string } };
+  devices: () => { id: string; label: string }[];
+  /** Which automations are turned on, remembered across restarts. */
+  loadEnabled: () => unknown;
+  saveEnabled: (enabled: Record<string, boolean>) => void;
+  log: Logger;
+  debounceMs?: number;
+}
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const ID_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
+
+export class AutomationService extends EventEmitter<{ changed: [] }> implements SystemEntitySource {
+  readonly root: string;
+  readonly #options: AutomationServiceOptions;
+  readonly #log: Logger;
+  readonly #ctx: EngineContext;
+  #live = new Map<string, Live>();
+  /** Item keys each file gave last time it loaded, to keep them if the file breaks. */
+  #fileKeys = new Map<string, string[]>();
+  #issues: Issue[] = [];
+  #loadedAt = 0;
+  #aliases: Record<string, string> = {};
+  /** Aliases from `entities.yaml`. */
+  #userAliases: Record<string, string> = {};
+  #table: RefTable | undefined;
+  #resolve: (ref: string) => EntityId | undefined = () => undefined;
+  #lockConfig: z.infer<typeof ServiceLockFile> = {};
+  #enabled: Record<string, boolean>;
+  #startupListeners = new Set<() => void>();
+  #started = false;
+  #watcher: FSWatcher | undefined;
+  #timer: NodeJS.Timeout | undefined;
+
+  constructor(options: AutomationServiceOptions) {
+    super();
+    this.root = path.resolve(options.root);
+    this.#options = options;
+    this.#log = options.log;
+    const saved = options.loadEnabled();
+    this.#enabled = isPlainObject(saved)
+      ? (Object.fromEntries(
+          Object.entries(saved).filter(([, v]) => typeof v === 'boolean'),
+        ) as Record<string, boolean>)
+      : {};
+    this.#ctx = {
+      store: options.store,
+      resolve: (ref) => this.#resolve(ref),
+      resolveDevice: (ref) => this.#table?.devices[ref],
+      execute: options.execute,
+      onStartup: (listener) => {
+        this.#startupListeners.add(listener);
+        return () => this.#startupListeners.delete(listener);
+      },
+      log: options.log,
+    };
+    options.device.addSource(this);
+  }
+
+  /** Load everything, start watching, and fire `startup` triggers once. */
+  start(): void {
+    this.reload();
+    if (existsSync(this.root)) {
+      try {
+        this.#watcher = watch(this.root, { recursive: true }, (_event, file) => {
+          const rel = String(file ?? '')
+            .split(path.sep)
+            .join('/');
+          if (!file || WATCHED.some((w) => rel === w || rel.startsWith(`${w}/`))) {
+            this.#scheduleReload();
+          }
+        });
+        this.#watcher.on('error', (error) =>
+          this.#log.warn(`Automation watcher failed: ${String(error)}`),
+        );
+      } catch (error) {
+        this.#log.warn(
+          `Cannot watch for automation changes; they need a restart (${String(error)})`,
+        );
+      }
+    }
+    if (!this.#started) {
+      this.#started = true;
+      for (const listener of [...this.#startupListeners]) listener();
+    }
+  }
+
+  stop(): void {
+    clearTimeout(this.#timer);
+    this.#watcher?.close();
+    this.#watcher = undefined;
+    for (const live of this.#live.values()) this.#dispose(live);
+    this.#live.clear();
+  }
+
+  #scheduleReload(): void {
+    clearTimeout(this.#timer);
+    this.#timer = setTimeout(() => this.reload(), this.#options.debounceMs ?? 200);
+  }
+
+  // ---------- Entities ----------
+
+  entities(): SystemEntity[] {
+    return [...this.#live.values()].map((live) => this.#entity(live));
+  }
+
+  #entity(live: Live): SystemEntity {
+    const { item } = live;
+    const definition: LocalEntityDefinition = {
+      key: item.key,
+      name: item.name,
+      capabilities:
+        item.parsed.kind === 'scene'
+          ? { trigger: {} }
+          : item.parsed.kind === 'automation'
+            ? { switch: {}, run: {} }
+            : { run: {} },
+    };
+    return {
+      definition,
+      handle: async (command, origin) => {
+        const by = origin ?? { kind: 'system' as const };
+        if (command.capability === 'trigger') return this.#recall(item, by);
+        if (command.capability === 'switch') {
+          this.setEnabled(
+            item.key,
+            command.action === 'toggle' ? !this.#isEnabled(item) : command.params.on,
+          );
+          return { ok: true };
+        }
+        if (command.capability === 'run' && live.routine) {
+          if (command.action === 'stop') {
+            live.routine.stop();
+            return { ok: true };
+          }
+          // Starting by hand skips the automation's conditions, as in Home Assistant.
+          return live.routine.start(by, 'started by hand');
+        }
+        return { ok: false, error: { code: 'unsupported', message: 'Not supported' } };
+      },
+    };
+  }
+
+  /** Aliases dashboards and automations get for free: `service-lock`, `script.room_on`… */
+  aliases(): Record<string, string> {
+    return this.#aliases;
+  }
+
+  list(): AutomationSummary[] {
+    return [...this.#live.values()]
+      .map(({ item }) => ({
+        key: item.key,
+        kind: item.parsed.kind,
+        id: item.id,
+        name: item.name,
+        description: item.description,
+        file: item.file,
+        entityId: this.#options.device.entityId(item.key),
+      }))
+      .sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
+  }
+
+  issues(): { issues: Issue[]; loadedAt: number } {
+    return { issues: this.#issues, loadedAt: this.#loadedAt };
+  }
+
+  /** The routine behind a script or automation, for tests. */
+  routine(key: string): Routine | undefined {
+    return this.#live.get(key)?.routine;
+  }
+
+  #isEnabled(item: Item): boolean {
+    if (item.parsed.kind !== 'automation') return true;
+    return this.#enabled[item.key] ?? item.parsed.config.initial_state ?? true;
+  }
+
+  /** Turn an automation on or off. Off stops its triggers and any run in progress. */
+  setEnabled(key: string, on: boolean): void {
+    const live = this.#live.get(key);
+    if (!live || live.item.parsed.kind !== 'automation') return;
+    const was = this.#isEnabled(live.item);
+    this.#enabled[key] = on;
+    this.#options.saveEnabled(this.#enabled);
+    if (was === on) return;
+    this.#log.info(`${key} turned ${on ? 'on' : 'off'}`);
+    if (on) this.#arm(live);
+    else {
+      this.#disarm(live);
+      live.routine?.stop();
+    }
+    this.#options.device.setState(key, 'switch', { on });
+  }
+
+  // ---------- Loading ----------
+
+  /** Read every file again and apply the differences. */
+  reload(): void {
+    const registry = new SourceRegistry();
+    const issues: Issue[] = [];
+    const issue = (
+      severity: Issue['severity'],
+      message: string,
+      file: string,
+      node?: object,
+      key?: string | number,
+    ) => {
+      const at = node ? registry.locate(node, key) : undefined;
+      issues.push({ severity, message, file: at?.file ?? file, line: at?.line });
+    };
+    const load = (file: string): unknown => {
+      try {
+        return loadYaml(this.root, file, registry).value;
+      } catch (error) {
+        const yaml = error instanceof YamlError ? error : undefined;
+        issues.push({
+          severity: 'error',
+          message: error instanceof Error ? error.message : String(error),
+          file: yaml?.file ?? file,
+          line: yaml?.line,
+        });
+        return undefined;
+      }
+    };
+    const zodIssues = (
+      error: z.ZodError,
+      raw: unknown,
+      file: string,
+      prefix: (string | number)[] = [],
+    ) => {
+      for (const zi of error.issues) {
+        const { node, key } = locateNode(raw, zi.path as (string | number)[]);
+        const where = [...prefix, ...zi.path].map(String).join('.');
+        issue('error', `${where ? `${where}: ` : ''}${zi.message}`, file, node, key);
+      }
+    };
+
+    // Aliases and devices, for checking references.
+    let aliases: Record<string, string> = {};
+    for (const file of ['entities.yaml', 'entities.yml']) {
+      if (!this.#isFile(file)) continue;
+      const parsed = EntitiesFile.safeParse(load(file) ?? {});
+      if (parsed.success) aliases = parsed.data;
+    }
+
+    const raws = new Map<string, unknown>();
+    const items = new Map<string, Item>();
+    const brokenFiles = new Set<string>();
+    const brokenKeys = new Set<string>();
+    const fileKeys = new Map<string, string[]>();
+    for (const kind of KINDS) {
+      for (const file of this.#yamlIn(FOLDERS[kind])) {
+        const raw = load(file);
+        if (raw === undefined) {
+          brokenFiles.add(file);
+          continue;
+        }
+        raws.set(file, raw);
+        const base = path.basename(file).replace(/\.ya?ml$/, '');
+        const entries: { raw: unknown; prefix: (string | number)[] }[] = Array.isArray(raw)
+          ? raw.map((r, i) => ({ raw: r, prefix: [i] }))
+          : raw === null
+            ? []
+            : [{ raw, prefix: [] }];
+        const keys: string[] = [];
+        for (const { raw: entry, prefix } of entries) {
+          const declared =
+            isPlainObject(entry) && typeof entry.id === 'string' ? entry.id : undefined;
+          const id =
+            declared ??
+            (Array.isArray(raw) ? undefined : ID_PATTERN.test(base) ? base : slugify(base));
+          if (!id) {
+            issue(
+              'error',
+              `${prefix.join('.')}: give each item in a list an id`,
+              file,
+              isPlainObject(entry) ? entry : undefined,
+            );
+            brokenFiles.add(file);
+            continue;
+          }
+          const key = `${kind}.${id}`;
+          keys.push(key);
+          if (items.has(key)) {
+            issue(
+              'error',
+              `Another file already defines ${key} (${items.get(key)!.file})`,
+              file,
+              isPlainObject(entry) ? entry : undefined,
+            );
+            continue;
+          }
+          const parsed = this.#parse(kind, entry, file, prefix, zodIssues, issue);
+          if (!parsed) {
+            brokenKeys.add(key);
+            continue;
+          }
+          const config = parsed.config as { alias?: string; name?: string; description?: string };
+          items.set(key, {
+            key,
+            id,
+            file,
+            name: config.alias ?? config.name ?? id,
+            description: config.description,
+            parsed,
+            json: JSON.stringify(parsed),
+          });
+        }
+        fileKeys.set(file, keys);
+      }
+    }
+
+    // A broken file or item keeps its last good version.
+    const kept = new Set<string>();
+    for (const file of brokenFiles) {
+      for (const key of this.#fileKeys.get(file) ?? []) kept.add(key);
+      if (!fileKeys.has(file) && this.#fileKeys.has(file))
+        fileKeys.set(file, this.#fileKeys.get(file)!);
+    }
+    for (const key of brokenKeys) kept.add(key);
+    for (const key of kept) {
+      const previous = this.#live.get(key)?.item;
+      if (!previous || items.has(key)) continue;
+      items.set(key, previous);
+      issues.push({
+        severity: 'warning',
+        message: `${key} keeps running its last version without errors until these are fixed`,
+        file: previous.file,
+      });
+    }
+
+    // The service lock's rules.
+    let lockConfig: z.infer<typeof ServiceLockFile> = {};
+    if (this.#isFile(LOCK_FILE)) {
+      const raw = load(LOCK_FILE);
+      const parsed = ServiceLockFile.safeParse(raw ?? {});
+      if (raw !== undefined) raws.set(LOCK_FILE, raw);
+      if (parsed.success) lockConfig = parsed.data;
+      else if (raw !== undefined) zodIssues(parsed.error, raw, LOCK_FILE);
+    }
+
+    this.#fileKeys = fileKeys;
+    this.#lockConfig = lockConfig;
+    this.#aliases = builtInAliases([...items.keys()]);
+    this.#userAliases = aliases;
+    this.#buildTable();
+    this.#checkRefs(raws, registry, issues);
+    this.#issues = issues;
+    this.#loadedAt = Date.now();
+    for (const i of issues) {
+      this.#log[i.severity === 'error' ? 'error' : 'warn'](
+        `Automation config: ${i.file ?? ''}${i.line ? `:${i.line}` : ''}: ${i.message}`,
+      );
+    }
+    this.#apply(items);
+    this.#log.info(
+      `Loaded ${items.size} automation${items.size === 1 ? '' : 's'}, scripts and scenes from ${this.root}`,
+    );
+  }
+
+  #parse(
+    kind: ItemKind,
+    raw: unknown,
+    file: string,
+    prefix: (string | number)[],
+    zodIssues: (
+      error: z.ZodError,
+      raw: unknown,
+      file: string,
+      prefix?: (string | number)[],
+    ) => void,
+    issue: (
+      severity: Issue['severity'],
+      message: string,
+      file: string,
+      node?: object,
+      key?: string | number,
+    ) => void,
+  ): Parsed | undefined {
+    const schema =
+      kind === 'automation' ? AutomationConfig : kind === 'script' ? ScriptConfig : SceneConfig;
+    const result = schema.safeParse(raw);
+    if (!result.success) {
+      zodIssues(result.error, raw, file, prefix);
+      return undefined;
+    }
+    let ok = true;
+    // Actions name real capabilities and actions, with parameters that fit.
+    const checkActions = (node: unknown, rawNode: unknown) => {
+      if (Array.isArray(node)) {
+        node.forEach((n, i) => checkActions(n, Array.isArray(rawNode) ? rawNode[i] : undefined));
+        return;
+      }
+      if (!isPlainObject(node)) return;
+      if (typeof node.action === 'string' && isPlainObject(node.target)) {
+        const [capability, action] = node.action.split('.') as [string, string];
+        const at = isPlainObject(rawNode) ? rawNode : undefined;
+        if (!isCapabilityType(capability)) {
+          issue('error', `"${capability}" is not a capability`, file, at, 'action');
+          ok = false;
+        } else if (!Object.hasOwn(CAPABILITIES[capability].actions, action)) {
+          issue('error', `${capability} has no action "${action}"`, file, at, 'action');
+          ok = false;
+        } else if (!JSON.stringify(node.data ?? {}).includes('{{')) {
+          const checked = validateActionParams(capability, action, node.data ?? {});
+          if (!checked.ok) {
+            issue('error', `${node.action} data: ${checked.error}`, file, at, 'data');
+            ok = false;
+          }
+        }
+      }
+      for (const [key, value] of Object.entries(node)) {
+        if (key === 'target' || key === 'data') continue;
+        checkActions(value, isPlainObject(rawNode) ? rawNode[key] : undefined);
+      }
+    };
+    if (kind === 'scene') {
+      const config = result.data as SceneConfig;
+      const commands: [string, SceneCommand[]][] = [];
+      for (const [ref, states] of Object.entries(config.entities)) {
+        const converted = sceneCommands(states);
+        const rawEntities =
+          isPlainObject(raw) && isPlainObject(raw.entities) ? raw.entities : undefined;
+        if (!converted.ok) {
+          issue('error', `${ref}: ${converted.error}`, file, rawEntities, ref);
+          ok = false;
+        } else commands.push([ref, converted.value]);
+      }
+      return ok ? { kind, config, commands } : undefined;
+    }
+    checkActions(result.data, raw);
+    if (!ok) return undefined;
+    return kind === 'automation'
+      ? { kind, config: result.data as AutomationConfig }
+      : { kind: 'script', config: result.data as z.infer<typeof ScriptConfig> };
+  }
+
+  /** Entity references that don't resolve, and templates that don't compile. */
+  #checkRefs(raws: Map<string, unknown>, registry: SourceRegistry, issues: Issue[]): void {
+    const table = this.#table!;
+    const check = (ref: string, file: string, node: object, key: string | number) => {
+      const result = resolveRef(ref, table);
+      if (!result.ok) {
+        const at = registry.locate(node, key);
+        issues.push({
+          severity: 'warning',
+          message: result.error,
+          file: at?.file ?? file,
+          line: at?.line,
+        });
+      }
+    };
+    // Walk what was read from each file: the parsed copies have no line numbers.
+    for (const [file, raw] of raws) {
+      walk(
+        raw,
+        (ref, node, key) => check(ref, file, node, key),
+        (text, node, key) => {
+          const error = checkTemplate(text);
+          if (error) {
+            const at = registry.locate(node, key);
+            issues.push({
+              severity: 'error',
+              message: error,
+              file: at?.file ?? file,
+              line: at?.line,
+            });
+          } else for (const ref of expressionRefs(text)) check(ref, file, node, key);
+        },
+        (device, node, key) => {
+          if (table.devices[device] === undefined) {
+            const at = registry.locate(node, key);
+            issues.push({
+              severity: 'warning',
+              message: `No device "${device}"`,
+              file: at?.file ?? file,
+              line: at?.line,
+            });
+          }
+        },
+      );
+    }
+  }
+
+  #buildTable(): void {
+    const { site, room } = this.#options.room();
+    const devices: Record<string, string> = { [SYSTEM_DEVICE_ID]: SYSTEM_DEVICE_ID };
+    const taken = new Set<string>([slugify(SYSTEM_DEVICE_LABEL)]);
+    for (const device of this.#options.devices()) {
+      devices[device.id] = device.id;
+      const slug = slugify(device.label);
+      if (taken.has(slug)) delete devices[slug];
+      else if (!Object.hasOwn(devices, slug)) devices[slug] = device.id;
+      taken.add(slug);
+    }
+    this.#table = {
+      site: site.id,
+      room: room.id,
+      aliases: { ...this.#aliases, ...this.#userAliases },
+      devices,
+    };
+    this.#resolve = refResolver(this.#table);
+    const allow = new Set<string>();
+    for (const ref of this.#lockConfig.allow ?? []) {
+      const id = this.#resolve(ref);
+      if (id) allow.add(id);
+    }
+    this.#options.lock.setRules({ panels: this.#lockConfig.panels ?? 'all', allow });
+  }
+
+  /** Devices were added, removed or renamed: references may point elsewhere now. */
+  devicesChanged(): void {
+    const before = JSON.stringify(this.#table);
+    this.#buildTable();
+    if (JSON.stringify(this.#table) === before) return;
+    for (const live of this.#live.values()) {
+      if (live.disarms.length > 0) {
+        this.#disarm(live);
+        this.#arm(live);
+      }
+    }
+  }
+
+  // ---------- Applying ----------
+
+  #apply(items: Map<string, Item>): void {
+    const next = new Map<string, Live>();
+    let entitiesChanged = false;
+    for (const [key, item] of items) {
+      const current = this.#live.get(key);
+      if (current && current.item.json === item.json && current.item.name === item.name) {
+        current.item = item;
+        next.set(key, current);
+        continue;
+      }
+      if (current) this.#dispose(current);
+      entitiesChanged = true;
+      next.set(key, this.#create(item, current?.routine?.state));
+    }
+    for (const [key, live] of this.#live) {
+      if (!next.has(key)) {
+        this.#dispose(live);
+        entitiesChanged = true;
+      }
+    }
+    this.#live = next;
+    if (entitiesChanged) {
+      this.#options.device.refresh();
+      // A new entity starts without state; publish it.
+      for (const live of next.values()) this.#publish(live);
+    }
+    this.emit('changed');
+  }
+
+  #create(item: Item, previous: RunState | undefined): Live {
+    const live: Live = { item, disarms: [] };
+    if (item.parsed.kind !== 'scene') {
+      const config = item.parsed.config;
+      const actions = asList(
+        item.parsed.kind === 'automation'
+          ? item.parsed.config.actions
+          : item.parsed.config.sequence,
+      ) as Action[];
+      live.routine = new Routine(
+        {
+          key: item.key,
+          name: item.key,
+          mode: config.mode ?? 'single',
+          max: config.max ?? 10,
+          actions,
+          ctx: this.#ctx,
+          publish: (state) => this.#options.device.setState(item.key, 'run', state),
+        },
+        previous,
+      );
+    }
+    if (this.#isEnabled(item)) this.#arm(live);
+    return live;
+  }
+
+  #publish(live: Live): void {
+    const { item, routine } = live;
+    if (routine) this.#options.device.setState(item.key, 'run', routine.state);
+    if (item.parsed.kind === 'automation') {
+      this.#options.device.setState(item.key, 'switch', { on: this.#isEnabled(item) });
+    }
+  }
+
+  #arm(live: Live): void {
+    const { item } = live;
+    if (item.parsed.kind !== 'automation' || live.disarms.length > 0) return;
+    const config = item.parsed.config;
+    live.disarms = asList(config.triggers).map((trigger) =>
+      armTrigger(this.#ctx, trigger, (description) => {
+        // After the store has finished the update that fired it (a device that reconnects
+        // reports its status before its entities come back online).
+        queueMicrotask(() => {
+          if (live.disarms.length === 0) return;
+          if (!checkConditions(this.#ctx, config.conditions)) {
+            this.#log.debug(
+              `${item.key}: triggered (${description}) but its conditions don't hold`,
+            );
+            return;
+          }
+          live.routine?.start({ kind: 'automation', automationId: item.key }, description);
+        });
+      }),
+    );
+  }
+
+  #disarm(live: Live): void {
+    for (const disarm of live.disarms) disarm();
+    live.disarms = [];
+  }
+
+  #dispose(live: Live): void {
+    this.#disarm(live);
+    live.routine?.stop();
+  }
+
+  /** Bring every entity of a scene to its states, each entity's commands in order. */
+  async #recall(item: Item, origin: CommandOrigin): Promise<CommandResult> {
+    if (item.parsed.kind !== 'scene') {
+      return { ok: false, error: { code: 'unsupported', message: 'Not a scene' } };
+    }
+    this.#log.info(`${item.key}: recalled (${origin.kind})`);
+    const failures: string[] = [];
+    const sceneOrigin: CommandOrigin = { kind: 'automation', automationId: item.key };
+    await Promise.all(
+      item.parsed.commands.map(async ([ref, commands]) => {
+        const entityId = this.#resolve(ref);
+        if (!entityId) {
+          failures.push(`no entity "${ref}"`);
+          return;
+        }
+        for (const command of commands) {
+          const result = await this.#options.execute({ entityId, ...command }, sceneOrigin);
+          if (!result.ok) {
+            failures.push(`${ref}: ${result.error.message}`);
+            return;
+          }
+        }
+      }),
+    );
+    if (failures.length === 0) return { ok: true };
+    this.#log.warn(`${item.key}: ${failures.join('; ')}`);
+    return { ok: false, error: { code: 'device_error', message: failures.join('; ') } };
+  }
+
+  // ---------- Files ----------
+
+  #yamlIn(dir: string): string[] {
+    const out: string[] = [];
+    const visit = (rel: string) => {
+      let names: string[];
+      try {
+        names = readdirSync(path.join(this.root, rel)).sort();
+      } catch {
+        return;
+      }
+      for (const name of names) {
+        const child = `${rel}/${name}`;
+        if (name.startsWith('_') || name.startsWith('.')) continue; // pieces for !include
+        if (this.#isDir(child)) visit(child);
+        else if (/\.ya?ml$/.test(name)) out.push(child);
+      }
+    };
+    visit(dir);
+    return out;
+  }
+
+  #isFile(rel: string): boolean {
+    try {
+      return statSync(path.join(this.root, rel)).isFile();
+    } catch {
+      return false;
+    }
+  }
+
+  #isDir(rel: string): boolean {
+    try {
+      return statSync(path.join(this.root, rel)).isDirectory();
+    } catch {
+      return false;
+    }
+  }
+}
+
+/** `service-lock` and every item's key, pointing at the Enlighten device. */
+function builtInAliases(keys: string[]): Record<string, string> {
+  const aliases: Record<string, string> = { 'service-lock': `${SYSTEM_DEVICE_ID}/service-lock` };
+  for (const key of keys) aliases[key] = `${SYSTEM_DEVICE_ID}/${key}`;
+  return aliases;
+}
+
+/** The deepest object along a Zod issue's path, and the key in it, for a line number. */
+function locateNode(
+  raw: unknown,
+  issuePath: (string | number)[],
+): { node?: object; key?: string | number } {
+  let node: unknown = raw;
+  let found: { node?: object; key?: string | number } =
+    isPlainObject(raw) || Array.isArray(raw) ? { node: raw as object } : {};
+  for (const part of issuePath) {
+    if (!(isPlainObject(node) || Array.isArray(node))) break;
+    found = { node: node as object, key: part };
+    node = (node as Record<string | number, unknown>)[part];
+  }
+  return found;
+}
+
+/** Visit entity references, templates and device names in config as written. */
+function walk(
+  node: unknown,
+  onRef: (ref: string, node: object, key: string | number) => void,
+  onTemplate: (text: string, node: object, key: string | number) => void,
+  onDevice: (device: string, node: object, key: string | number) => void,
+): void {
+  if (Array.isArray(node)) {
+    node.forEach((item, i) => {
+      if (typeof item === 'string' && item.includes('{{')) onTemplate(item, node, i);
+      else walk(item, onRef, onTemplate, onDevice);
+    });
+    return;
+  }
+  if (!isPlainObject(node)) return;
+  for (const [key, value] of Object.entries(node)) {
+    if (key === 'entity') {
+      if (typeof value === 'string') onRef(value, node, key);
+      else if (Array.isArray(value)) {
+        value.forEach((ref, i) => typeof ref === 'string' && onRef(ref, value, i));
+      }
+    } else if (key === 'scene' && typeof value === 'string') {
+      onRef(value, node, key);
+    } else if (key === 'device' && node.trigger === 'device' && typeof value === 'string') {
+      onDevice(value, node, key);
+    } else if (key === 'entities' && isPlainObject(value)) {
+      // A scene's entities.
+      for (const ref of Object.keys(value)) onRef(ref, value, ref);
+    } else if (key === 'allow' && Array.isArray(value)) {
+      value.forEach((ref, i) => typeof ref === 'string' && onRef(ref, value, i));
+    } else if (typeof value === 'string' && value.includes('{{')) {
+      onTemplate(value, node, key);
+    } else {
+      walk(value, onRef, onTemplate, onDevice);
+    }
+  }
+}

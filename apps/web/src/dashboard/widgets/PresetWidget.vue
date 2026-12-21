@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
- * A large "start the room" button. With `steps` it runs them in order and shows their
- * progress, then opens `page`; without, it runs `tap` and opens `page`.
+ * A large "start the room" button. Bound to a script (`entity`), it starts it on the server
+ * and shows its progress; with `steps` it runs them in order here and shows their progress;
+ * either way it then opens `page`. With neither, it runs `tap` and opens `page`.
  */
 import type { Step, WidgetConfig } from '@enlighten/core/dashboard';
 import DashIcon from '../DashIcon.vue';
@@ -15,6 +16,18 @@ async function tap() {
   const { runtime } = props.ctx;
   const page = (props.widget.page as string | undefined) ?? runtime.dashboard.value.home;
   const steps = (props.widget.steps as Step[] | undefined) ?? [];
+  const script = props.ctx.slot('run');
+  if (script.id.value && script.has('run')) {
+    runtime.followSequence({
+      title: props.ctx.text('title', script.snapshot.value?.definition.name ?? 'Preset'),
+      note: props.widget.note as string | undefined,
+      openLabel: props.widget.open_label as string | undefined,
+      page,
+      color: css(props.ctx.value('color')),
+      entityId: script.id.value,
+    });
+    return;
+  }
   if (steps.length === 0) {
     // A preset that only runs `tap` stays put unless it names a page.
     if (props.widget.page !== undefined || props.widget.tap === undefined) runtime.navigate(page);

@@ -379,6 +379,30 @@ const MessageActions = {
   hide: NoParams,
 };
 
+// --- run: something that runs steps, such as an automation or a script --------------------------
+
+export const RunStates = ['idle', 'running', 'done', 'failed', 'cancelled'] as const;
+export const RunStepStatuses = ['waiting', 'doing', 'done', 'failed', 'skipped'] as const;
+/**
+ * A routine's progress. While it isn't running, `state` says how the last run ended (`idle`
+ * before the first run) and `steps` keep that run's outcome, so a panel can show what happened.
+ */
+const RunState = z.strictObject({
+  state: z.enum(RunStates),
+  /** Why the last run failed or was stopped. */
+  message: z.string().max(1_000).optional(),
+  startedAt: z.number().optional(),
+  endedAt: z.number().optional(),
+  /** The top-level steps of the current (or last) run, for a progress screen. */
+  steps: z
+    .array(z.strictObject({ title: z.string().max(200), status: z.enum(RunStepStatuses) }))
+    .max(200),
+});
+const RunActions = {
+  start: NoParams,
+  stop: NoParams,
+};
+
 // --- catalog ----------------------------------------------------------------------------------
 
 type ActionSchemas = Record<string, z.ZodType>;
@@ -426,6 +450,7 @@ export const CAPABILITIES = {
   },
   browse: { kind: 'momentary', meta: NoMeta, state: null, actions: BrowseActions },
   message: { kind: 'state', meta: NoMeta, state: MessageState, actions: MessageActions },
+  run: { kind: 'state', meta: NoMeta, state: RunState, actions: RunActions },
 } as const satisfies Record<string, CapabilityDefinition>;
 
 type Catalog = typeof CAPABILITIES;
@@ -457,6 +482,9 @@ export type ClockState = CapabilityState<'clock'>;
 export type SequenceState = CapabilityState<'sequence'>;
 export type SequenceItem = z.infer<typeof SequenceItem>;
 export type MessageState = CapabilityState<'message'>;
+export type RunState = CapabilityState<'run'>;
+export type RunStateValue = (typeof RunStates)[number];
+export type RunStepStatus = (typeof RunStepStatuses)[number];
 
 export function isCapabilityType(value: string): value is CapabilityType {
   return Object.hasOwn(CAPABILITIES, value);

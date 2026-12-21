@@ -127,7 +127,26 @@ export const api = {
     request<void>('POST', `/api/dashboards/${encodeURIComponent(id)}/unlock`, { pin }),
   dashboardIssues: () =>
     request<{ issues: Issue[]; loadedAt: number }>('GET', '/api/dashboards/issues'),
+  automations: () => request<AutomationList>('GET', '/api/automations'),
 };
+
+export interface AutomationSummary {
+  key: string;
+  kind: 'automation' | 'script' | 'scene';
+  id: string;
+  name: string;
+  description?: string;
+  file: string;
+  entityId: string;
+}
+
+export interface AutomationList {
+  items: AutomationSummary[];
+  /** The service lock's entity. */
+  lockEntityId: string;
+  issues: Issue[];
+  loadedAt: number;
+}
 
 export interface DashboardSummary {
   id: string;

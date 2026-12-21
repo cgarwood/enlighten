@@ -1,0 +1,17 @@
+# Warn the booth when the rack runs hot: put a message on the stage screen, once the
+# temperature has stayed above 35 °C for five minutes, but only while the racks are on.
+alias: Rack too hot
+triggers:
+  - trigger: numeric_state
+    entity: rack-temperature
+    above: 35
+    for: 5m
+conditions:
+  - condition: state
+    entity: amp-rack
+    state: 'on'
+actions:
+  - action: text.set
+    target: { entity: stage-message }
+    data:
+      value: "Rack is at {{ state('rack-temperature') | round(1) }} °C. Check the fans."

@@ -155,6 +155,7 @@ the widget's accent and icon unless the dashboard sets its own.
 | `sequence`      | `{ index, count, title?, items?[] }`                                       | `next`, `previous`, `go { index, id? }`        | Slides, a playlist, a cue list. `goTo: false` in metadata if it only steps. |
 | `message`       | `{ visible, text, fields[] }`                                              | `show { fields? }`, `hide`                     | An audience message with fields to fill in (`{name}` in `text`).            |
 | `browse`        | none                                                                       | `fire { path }`                                | A tree read on demand; see [Browsing](#browsing-and-pictures).              |
+| `run`           | `{ state, message?, startedAt?, endedAt?, steps[] }`                       | `start`, `stop`                                | A routine's progress. The server's automations and scripts use it.          |
 
 The catalog, with full schemas, is in
 [`packages/core/src/capabilities.ts`](../packages/core/src/capabilities.ts).

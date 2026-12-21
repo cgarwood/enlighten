@@ -37,6 +37,7 @@ const links = computed(() => [
   ...(isAdmin.value
     ? [
         { to: '/admin/dashboards', label: 'Dashboard config' },
+        { to: '/admin/automations', label: 'Automations' },
         { to: '/admin/devices', label: 'Devices' },
         { to: '/admin/panels', label: 'Panels' },
         { to: '/admin/users', label: 'Users' },

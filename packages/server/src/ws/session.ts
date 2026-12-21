@@ -38,6 +38,8 @@ export interface SessionOptions {
   actor?: Actor;
   /** Site and room names for the welcome message. */
   room: () => { site: { id: string; name: string }; room: { id: string; name: string } };
+  /** Whether the service lock holds this connection; panels are told after `welcome`. */
+  lockState?: (actor: Actor | undefined) => { locked: boolean; since?: number };
 }
 
 /** Skip telemetry when this much data is still waiting to go out on the socket. */
@@ -53,6 +55,8 @@ export class ClientSession {
   readonly #router: CommandRouter;
   readonly #log: Logger;
   readonly #actor: Actor | undefined;
+  readonly #lockState: SessionOptions['lockState'];
+  #lockSent: string | undefined;
 
   #entities: Selection = new Set();
   #telemetry: Selection = new Set();
@@ -71,8 +75,21 @@ export class ClientSession {
     this.#actor = options.actor;
     this.#unsubscribe = this.#store.subscribe((event) => this.#onStoreEvent(event));
 
+    this.#lockState = options.lockState;
+
     const { site, room } = options.room();
     this.#send({ type: 'welcome', protocol: PROTOCOL_VERSION, serverTime: Date.now(), site, room });
+    this.refreshLock();
+  }
+
+  /** Tell a panel whether the service lock holds it, if that changed. */
+  refreshLock(): void {
+    if (!this.#lockState || this.#actor?.kind !== 'panel') return;
+    const state = this.#lockState(this.#actor);
+    const key = JSON.stringify(state);
+    if (key === this.#lockSent) return;
+    this.#lockSent = key;
+    this.#send({ type: 'lock', ...state });
   }
 
   close(): void {

@@ -94,6 +94,8 @@ export interface DashboardRuntime {
   help(topic?: string): void;
   /** Start a preset's steps, showing their progress. */
   startSequence(sequence: SequenceRequest): void;
+  /** Start a script on the server, showing its progress. */
+  followSequence(request: FollowRequest): void;
 }
 
 export interface SentCommand {
@@ -101,13 +103,21 @@ export interface SentCommand {
   capability: CapabilityType;
 }
 
-export interface SequenceRequest {
+interface ProgressScreen {
   title: string;
   note?: string | undefined;
   openLabel?: string | undefined;
   page?: string | undefined;
   color?: string | undefined;
+}
+
+export interface SequenceRequest extends ProgressScreen {
   steps: Step[];
+}
+
+export interface FollowRequest extends ProgressScreen {
+  /** A script or automation: an entity with a `run` capability. */
+  entityId: EntityId;
 }
 
 export const RUNTIME: InjectionKey<DashboardRuntime> = Symbol('dashboard');

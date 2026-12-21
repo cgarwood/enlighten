@@ -6,7 +6,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./dashboard": "./src/dashboard/index.ts"
+    "./dashboard": "./src/dashboard/index.ts",
+    "./automation": "./src/automation/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

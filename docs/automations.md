@@ -1,0 +1,275 @@
+# Automations, scripts, scenes and the service lock
+
+Automations make the room do things by itself: power up at 7:00 on Sundays, lock the stage
+panels at 9:55, warn the booth when the rack runs hot. Scripts are sequences a panel button
+starts ("Sunday service", "Room off"). Scenes are target states recalled together ("Service
+defaults"). All three are YAML files in the room's config folder, next to the dashboards, and
+the format follows Home Assistant's automation and script YAML, so it will look familiar if
+you have written those.
+
+```
+data/dashboards/              the config folder (ENLIGHTEN_DASHBOARDS)
+  entities.yaml               aliases, shared by dashboards and automations
+  automations/<id>.yaml       automations
+  scripts/<id>.yaml           scripts
+  scenes/<id>.yaml            scenes
+  service-lock.yaml           which panels the service lock applies to
+```
+
+A file holds one item, whose id is the file name (`scripts/room_off.yaml` is `room_off`), or a
+list of items that each give an `id`. Files and folders whose names start with `_` are skipped,
+for pieces other files pull in with `!include`. The server reloads when you save. The admin
+**Automations** page lists what loaded, its live state and every problem with its file and
+line. Like a dashboard, an item whose new version has errors keeps running its last good
+version until they are fixed, so a typo saved on a Sunday morning doesn't cancel the 9:55 lock.
+
+The [examples](../examples/dashboards) folder has a working set for the simulated devices:
+`pnpm dev` loads it.
+
+## Everything is an entity
+
+Each item is an entity of the built-in **Enlighten** device, so panels and other automations
+use it like any other entity, by name:
+
+| Entity            | Capabilities    | Use                                                                                |
+| ----------------- | --------------- | ---------------------------------------------------------------------------------- |
+| `service-lock`    | `switch`        | The room's service lock (see [below](#the-service-lock)).                          |
+| `automation.<id>` | `switch`, `run` | `switch`: whether it is on. `run.start` runs its actions now; `run.stop` stops it. |
+| `script.<id>`     | `run`           | `run.start`, `run.stop`.                                                           |
+| `scene.<id>`      | `trigger`       | `trigger.fire` recalls it.                                                         |
+
+These names work everywhere an entity reference does, with no alias needed: in dashboards
+(`entity: script.room_off`), in templates (`state('service-lock')`) and in automations. The
+long form is `enlighten/script.room_off`.
+
+A `run` state says how the routine is doing: `state` is `idle` (never run), `running`, `done`,
+`failed` or `cancelled`, with `message`, `startedAt`, `endedAt`, and `steps`, the top-level
+actions with their status (`waiting`, `doing`, `done`, `failed`, `skipped`). After a run, the
+state shows how it ended until the next run starts. An automation's main value is its switch
+(on or off); a script's is its run state, so `state('script.room_off') == 'running'` works.
+
+From a dashboard:
+
+```yaml
+- type: preset # the standby screen's big button: starts it and shows its progress
+  entity: script.sunday_service
+  title: Sunday service
+  page: audio
+- type: button
+  title: Room off
+  tap: { action: call, entity: script.room_off, call: run.start }
+- type: button
+  entity: scene.service_defaults # a button on a trigger fires it
+  title: Service defaults
+  confirm: true
+- type: toggle
+  entity: service-lock
+  title: Lock stage panels
+```
+
+## Automations
+
+```yaml
+alias: Rack too hot # its name in panels and logs (default: the id)
+description: Warn the booth when the rack runs hot.
+mode: single # see Run modes
+triggers:
+  - trigger: numeric_state
+    entity: rack-temperature
+    above: 35
+    for: 5m
+conditions:
+  - condition: state
+    entity: amp-rack
+    state: 'on'
+actions:
+  - action: text.set
+    target: { entity: stage-message }
+    data: { value: "Rack is at {{ state('rack-temperature') | round(1) }} °C" }
+```
+
+When any trigger fires and every condition holds, the actions run. `initial_state: false`
+loads it turned off; after that the server remembers whether each automation is on.
+
+Turning an automation off (its switch) stops its triggers and any run in progress. `run.start`
+runs its actions straight away and **skips its conditions**, as Home Assistant's "run actions"
+does.
+
+## Scripts
+
+```yaml
+alias: Room off
+mode: restart
+sequence:
+  - alias: Releasing lighting looks # shown on the progress screen
+    action: trigger.fire
+    target: { entity: release-all }
+  - delay: 5s
+  - action: switch.set
+    target: { entity: [stage-rack, amp-rack] }
+    data: { on: false }
+```
+
+`sequence` is a list of [actions](#actions). Scripts also take `description`, `icon`, `mode`
+and `max`.
+
+## Triggers
+
+Every trigger takes `enabled: false` to switch it off without deleting it. Entities are written
+as in dashboards: an alias, `device/key`, or a full id; most triggers take one or a list.
+
+| Trigger         | Keys                                                             | Fires when                                                             |
+| --------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `state`         | `entity`, `value`, `from`, `to`, `not_from`, `not_to`, `for`     | The value changes (matching `from`/`to` if given).                     |
+| `numeric_state` | `entity`, `value`, `above`, `below`, `for`                       | The value goes into the range.                                         |
+| `time`          | `at` (`HH:MM[:SS]`, one or a list), `weekday`                    | The server's clock reaches `at`, on `weekday`s (`sun`…`sat`) if given. |
+| `template`      | `value_template`, `for`                                          | The template turns true.                                               |
+| `device`        | `device` (id or label slug), `to: connected/disconnected`, `for` | The device connects or disconnects.                                    |
+| `startup`       |                                                                  | The server has started.                                                |
+
+`value` is a path into the entity, such as `mute.muted` or `level.value`; without it, the
+entity's main value is used (power state, switch on, mute muted, selected source, a sensor's
+reading…). `from`, `to` and the rest take one value or a list. `for` waits until the new value
+has held that long.
+
+A state trigger doesn't fire for an entity's first value after the server starts or the
+device connects: that is where the entity starts, not a change. Going offline doesn't change
+an entity's value either.
+
+## Conditions
+
+| Condition          | Keys                                                         | Holds when                                                               |
+| ------------------ | ------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| `state`            | `entity`, `value`, `state` (one or a list), `match: all/any` | The value is one of `state`. `unavailable` matches an offline entity.    |
+| `numeric_state`    | `entity`, `value`, `above`, `below`                          | The value is in the range.                                               |
+| `time`             | `after`, `before`, `weekday`                                 | Now is in the window (`after: '22:00', before: '06:00'` spans midnight). |
+| `template`         | `value_template`                                             | The template is true.                                                    |
+| `and`, `or`, `not` | `conditions`                                                 | All, any, or none of them hold.                                          |
+
+A template on its own is a template condition: `- "{{ state('amp-rack') }}"`. `on` and `off`
+match switches that are true and false, as Home Assistant writes them. Every condition takes
+`alias`, and `enabled: false` (a disabled condition always holds).
+
+## Actions
+
+Every action takes `alias` (its name on the progress screen and in logs), `enabled: false` (skip
+it) and `continue_on_error: true` (go on with the next action if this one fails).
+
+| Action              | Example                                                                                               |
+| ------------------- | ----------------------------------------------------------------------------------------------------- |
+| Call an entity      | `action: mute.set`, `target: { entity: [vip1, vip2] }`, `data: { muted: true }`                       |
+| Wait                | `delay: 5s` (or `90`, `00:01:30`, `{ minutes: 1, seconds: 30 }`)                                      |
+| Wait for a template | `wait_template: "{{ state('projector') == 'on' }}"`, `timeout: 90s`, `continue_on_timeout`            |
+| Wait for a trigger  | `wait_for_trigger: { trigger: state, entity: projector, to: 'on' }`, `timeout`, `continue_on_timeout` |
+| Stop unless         | `condition: state`, `entity: amp-rack`, `state: 'on'` (any condition)                                 |
+| If                  | `if: <conditions>`, `then: <actions>`, `else: <actions>`                                              |
+| Choose              | `choose: [{ conditions, sequence }, …]`, `default: <actions>`                                         |
+| Repeat              | `repeat: { count: 3 \| while: … \| until: …, sequence: <actions> }`                                   |
+| In parallel         | `parallel: [<action>, { sequence: <actions> }, …]`                                                    |
+| A group             | `sequence: <actions>` (one step on the progress screen)                                               |
+| Recall a scene      | `scene: scene.service_defaults`                                                                       |
+| Stop                | `stop: Nothing to do`, `error: true` to mark the run failed                                           |
+
+**Calling an entity** sends `capability.action` with `data` as its parameters, as a panel
+would: `switch.set { on }`, `level.set { value }`, `power.set { state }`,
+`source-select.select { option }`, `run.start`, `trigger.fire`… (see the capability table in
+the [driver interface](driver-interface.md#entities-and-capabilities)). With several entities
+the commands go out together. Templates in `data` are filled in when the action runs. The step
+is done when every device has accepted its command; to wait for the device to actually get
+there (a projector warming up), follow it with `wait_template`.
+
+**When something fails.** A failing action stops the run, which ends `failed`, unless it has
+`continue_on_error: true`. A wait that times out goes on to the next action, as in Home
+Assistant, unless it has `continue_on_timeout: false`. Either way the progress screen marks
+that step with a cross. A run in which a step failed but the rest went on ends `failed`, saying
+how many steps didn't finish, so the panel shows that something needs attention. A false
+inline condition and `stop` end the run quietly (`done`).
+
+To retry, repeat until it worked:
+
+```yaml
+- repeat:
+    sequence:
+      - { action: power.set, target: { entity: projector }, data: { state: 'on' } }
+      - wait_template: "{{ state('projector') == 'on' }}"
+        timeout: 60s
+    until: "{{ state('projector') == 'on' }}"
+```
+
+## Run modes
+
+What happens when a routine is started while it is still running, as in Home Assistant:
+
+| `mode`             | A new start…                                     |
+| ------------------ | ------------------------------------------------ |
+| `single` (default) | is refused ("already running").                  |
+| `restart`          | stops the running one and starts again.          |
+| `queued`           | runs after the running one; up to `max` waiting. |
+| `parallel`         | runs alongside; up to `max` at once.             |
+
+`max` defaults to 10. A running routine can be stopped with `run.stop`: from a panel (the
+progress screen's Cancel), the Automations page, or another automation.
+
+## Scenes
+
+```yaml
+name: Service defaults
+entities:
+  vip1: { mute: true, level: 0.75 }
+  program: { source-select: in-2 }
+  house-lights: { power: 'on', level: 0.8 }
+  stage-message: { text: '' }
+```
+
+Each capability takes its main value (`mute: true`, `level: 0.75`, `power: 'on'`,
+`switch: on`, `source-select: in-2`, `transport: playing`, `sequence: 0`) or its full state
+(`mute: { muted: true }`, `color: { kelvin: 3000 }`, `climate: { mode: heat, target: 20 }`).
+Recalling the scene sends every entity's commands together, each entity's in the order
+written. The recall fails, listing which, if any device refuses.
+
+## The service lock
+
+While the service lock is on, the panels it applies to can't change anything: the server
+refuses their commands (error `locked`) and they show their lock screen. Each dashboard's
+emergency button (the lock screen's press-and-hold) keeps working, and so do the entities in
+`allow`. People who sign in, technicians and admins, are never locked: they can change
+anything, including turning the lock off. Automations aren't locked either.
+
+```yaml
+# service-lock.yaml
+panels: [Stage left, Stage right] # adopted panels by name or id, or `all` (default)
+allow: [house-lights] # entities locked panels may still control
+```
+
+Turn it on and off with the `service-lock` entity: a toggle on a panel, the Automations page,
+or an automation:
+
+```yaml
+triggers: { trigger: time, at: '09:55', weekday: sun }
+actions: { action: switch.set, target: { entity: service-lock }, data: { on: true } }
+```
+
+On a locked panel, entering its dashboard's `lock.pin` lets that panel off until the lock is
+next turned off. A dashboard without a `lock:` section still shows a plain lock screen while
+locked, with no keypad. The lock stays on across a server restart. See also the dashboard
+[lock screen](dashboards.md#lock-screen), which can also lock a panel's screen by itself
+(the rail's Lock button, `idle`, `when`); those locks only cover the screen.
+
+## Templates
+
+Templates are Enlighten's expression language, as in dashboards, not Jinja:
+`{{ state('rack-temperature') | round(1) }}`, `{{ entity('vip1').mute.muted }}`,
+`{{ state('projector') == 'on' && !state('service-lock') }}`. See
+[dashboards: dynamic values](dashboards.md#dynamic-values). There are no trigger variables yet.
+
+## Coming from Home Assistant
+
+- Entities are named with `entity`, not `entity_id`, and target only entities (`target:
+{ entity: … }`).
+- An action is `capability.action` (`switch.set`, `level.set`) with `data`, not
+  `domain.service`. Starting a script is `action: run.start, target: { entity: script.x }`,
+  which doesn't wait for it to finish.
+- `startup` replaces `trigger: homeassistant, event: start`; `device` triggers on a device
+  connecting or disconnecting.
+- Not (yet) supported: trigger ids and variables, `variables`, `for_each`, `event` triggers and
+  actions, `time_pattern`, `sun` and `zone`.

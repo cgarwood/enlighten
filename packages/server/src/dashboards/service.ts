@@ -19,9 +19,10 @@ import { existsSync, mkdirSync, readdirSync, statSync, watch, type FSWatcher } f
 import path from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { slugify } from '@enlighten/core';
+import { slugify, type EntityId } from '@enlighten/core';
 import {
   publicDashboard,
+  refResolver,
   resolveDashboards,
   type DashboardSources,
   type Issue,
@@ -37,6 +38,8 @@ export interface DashboardServiceOptions {
   root: string;
   room: () => { site: { id: string }; room: { id: string } };
   devices: () => { id: string; label: string }[];
+  /** Built-in aliases (`service-lock`, `script.room_on`…), which `entities.yaml` overrides. */
+  aliases?: () => Record<string, string>;
   log: Logger;
   /** Wait this long after a file changes before reloading, to catch a burst of saves. */
   debounceMs?: number;
@@ -60,6 +63,9 @@ const ASSET_TYPES: Record<string, string> = {
   '.woff2': 'font/woff2',
   '.woff': 'font/woff',
 };
+
+/** Folders that are never dashboards: shared files, and automations (see automation/service.ts). */
+const RESERVED_DIRS = ['themes', 'templates', HELP_DIR, 'automations', 'scripts', 'scenes'];
 
 export class DashboardService extends EventEmitter<{ changed: [] }> {
   readonly root: string;
@@ -147,7 +153,7 @@ export class DashboardService extends EventEmitter<{ changed: [] }> {
     sources.help = help.topics;
     issues.push(...help.issues);
     for (const dir of this.#list('.')) {
-      if (['themes', 'templates', HELP_DIR].includes(dir) || !this.#isDir(dir)) continue;
+      if (RESERVED_DIRS.includes(dir) || !this.#isDir(dir)) continue;
       const file = ['dashboard.yaml', 'dashboard.yml']
         .map((f) => `${dir}/${f}`)
         .find((f) => this.#isFile(f));
@@ -208,7 +214,8 @@ export class DashboardService extends EventEmitter<{ changed: [] }> {
   #resolve(filesChanged = false): void {
     const { site, room } = this.#options.room();
     const devices = this.#deviceTable();
-    const key = JSON.stringify([this.#filesVersion, site.id, room.id, devices]);
+    const aliases = this.#options.aliases?.() ?? {};
+    const key = JSON.stringify([this.#filesVersion, site.id, room.id, devices, aliases]);
     if (key === this.#resolvedFor) return;
     this.#resolvedFor = key;
 
@@ -219,7 +226,7 @@ export class DashboardService extends EventEmitter<{ changed: [] }> {
           Object.entries(this.#sources.dashboards).filter(([, d]) => d.value !== undefined),
         ),
       },
-      { site: site.id, room: room.id, devices, sources: this.#registry },
+      { site: site.id, room: room.id, devices, aliases, sources: this.#registry },
     );
     const issues = [...this.#loadIssues, ...result.issues];
     const fresh = new Map(result.dashboards.map((d) => [d.id, d]));
@@ -277,7 +284,10 @@ export class DashboardService extends EventEmitter<{ changed: [] }> {
     );
   }
 
-  /** Call when devices are added, removed or renamed: references by label may change. */
+  /**
+   * Call when devices are added, removed or renamed, or automations change: what references
+   * name may change.
+   */
   devicesChanged(): void {
     this.#resolve();
   }
@@ -330,6 +340,26 @@ export class DashboardService extends EventEmitter<{ changed: [] }> {
     const expected = Buffer.from(dashboard.lock.pin);
     const given = Buffer.from(pin);
     return expected.length === given.length && timingSafeEqual(expected, given);
+  }
+
+  /**
+   * Entities the lock screens' emergency buttons use, on the dashboards this panel shows. They
+   * stay usable while the service lock holds the panel.
+   */
+  emergencyEntities(panel: { id: string; name: string }): Set<EntityId> {
+    this.#resolve();
+    const principal = { kind: 'panel', panel } as AuthPrincipal;
+    const ids = new Set<EntityId>();
+    for (const dashboard of this.#dashboards.values()) {
+      const tap = dashboard.lock?.emergency?.tap;
+      if (!tap || !this.#allowed(dashboard, principal)) continue;
+      const resolve = refResolver(dashboard.refs);
+      for (const action of Array.isArray(tap) ? tap : [tap]) {
+        const id = action.action === 'call' && action.entity ? resolve(action.entity) : undefined;
+        if (id) ids.add(id);
+      }
+    }
+    return ids;
   }
 
   /** The absolute path and content type of an asset panels may load, or undefined. */

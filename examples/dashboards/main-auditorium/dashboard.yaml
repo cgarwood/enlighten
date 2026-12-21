@@ -32,17 +32,13 @@ standby:
   links:
     - { title: Advanced controls, icon_end: right, tap: { action: navigate, page: power } }
     - { title: Help, icon: help, tap: { action: help, topic: main/getting-started } }
-  # The rail button: turn the room off, then show standby.
+  # The rail button: start the Room off script (scripts/room_off.yaml), then show standby.
   button:
     title: All off
     icon: power
     color: $danger
     confirm: Turn the room off?
-    tap:
-      - { action: call, entity: release-all, call: trigger.fire }
-      - { action: call, entity: projector, call: power.set, params: { state: 'off' } }
-      - { action: call, entity: stage-rack, call: switch.set, params: { on: false } }
-      - { action: call, entity: amp-rack, call: switch.set, params: { on: false } }
+    tap: { action: call, entity: script.room_off, call: run.start }
   widgets:
     - type: light
       entity: house-lights
@@ -53,36 +49,16 @@ standby:
       defaults:
         preset: { note: This takes about a minute. You can leave this screen. }
       widgets:
+        # Runs on the server (scripts/sunday_service.yaml), so it keeps going if this tablet
+        # sleeps; the progress screen follows it. The two presets below run their own steps
+        # in the panel instead.
         - type: preset
+          entity: script.sunday_service
           title: Sunday service
           subtitle: Full audio, stage lights, cameras, ProPresenter
           icon: music
           color: $c-video
           page: audio
-          steps:
-            - title: Powering audio rack
-              do: { action: call, entity: amp-rack, call: switch.set, params: { on: true } }
-            - title: Powering lighting rig
-              do:
-                - { action: call, entity: stage-rack, call: switch.set, params: { on: true } }
-                - { action: call, entity: nx-wing, call: switch.set, params: { on: true } }
-            - title: Starting the projector
-              do: { action: call, entity: projector, call: power.set, params: { state: 'on' } }
-              # Wait for the projector itself, not just the command.
-              until: { entity: projector, state: 'on' }
-              timeout: 90s
-            - title: Waking ProPresenter
-              do:
-                - { action: call, entity: pp-audience, call: power.set, params: { state: 'on' } }
-            - title: Recalling scene
-              do:
-                - {
-                    action: call,
-                    entity: scenes,
-                    call: source-select.select,
-                    params: { option: scene-2 },
-                  }
-                - { action: call, entity: walk-in, call: switch.set, params: { on: true } }
         - type: preset
           title: Presentation
           subtitle: Screens, stage laptop, one mic, house at 75%
@@ -125,11 +101,12 @@ standby:
             - title: House lights to full
               do: { action: call, entity: house-lights, call: level.set, params: { value: 1 } }
 
-# The lock screen. The booth locks the stage panels with the Panel lock switch (Power page);
-# the PIN opens a panel until the switch goes off. Lock in the rail locks just this panel.
+# The lock screen. It shows while the room's service lock holds this panel (the Lock stage
+# panels switch on the Power page, or automations/service_lock.yaml on Sunday mornings); the
+# server refuses the panel's commands meanwhile, except the emergency button's. The PIN opens
+# this panel until the lock is next turned off. Lock in the rail locks just this panel's screen.
 lock:
   pin: '1234'
-  when: { entity: panel-lock, state: true }
   message: The production team locked this panel at {time}. Ask someone in the booth if you need a change.
   hint: Enter the production PIN
   status:

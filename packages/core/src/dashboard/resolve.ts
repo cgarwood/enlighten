@@ -78,6 +78,8 @@ export interface ResolveContext {
   room: string;
   /** Device id or label slug → device id. */
   devices: Record<string, string>;
+  /** Built-in aliases (`service-lock`, `script.room_on`…); `entities.yaml` overrides them. */
+  aliases?: Record<string, string>;
   sources?: SourceMap;
 }
 
@@ -328,7 +330,7 @@ class Resolver {
     const refs: RefTable = {
       site: this.context.site,
       room: this.context.room,
-      aliases: { ...this.#aliases, ...config.entities },
+      aliases: { ...this.context.aliases, ...this.#aliases, ...config.entities },
       devices: this.context.devices,
     };
     const help = this.help(config.help, loaded);
