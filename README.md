@@ -125,6 +125,7 @@ otherwise; see the comments in [docker-compose.yml](docker-compose.yml).
 | `drivers/propresenter`  | ProPresenter 7 over its network API ([setup and entities](drivers/propresenter/README.md))                                                              |
 | `drivers/dlive`         | Allen & Heath dLive over MIDI/TCP ([setup](drivers/dlive/README.md), [hardware tests](drivers/dlive/TESTING.md))                                        |
 | `drivers/homeassistant` | Home Assistant over its WebSocket API ([setup and entities](drivers/homeassistant/README.md))                                                           |
+| `drivers/roku`          | Roku TVs and players over ECP (HTTP 8060) ([setup and entities](drivers/roku/README.md))                                                                |
 | `apps/web`              | Browser UI: operator panel and admin pages (Vue 3, Tailwind)                                                                                            |
 | `docs/`                 | [Driver interface](docs/driver-interface.md), [client protocol](docs/protocol.md), [dashboards](docs/dashboards.md), [automations](docs/automations.md) |
 

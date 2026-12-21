@@ -569,3 +569,43 @@ describe('power profile', () => {
     ).rejects.toMatchObject({ code: 'invalid_params' });
   });
 });
+
+describe('roku profile', () => {
+  it('uses the shared TV layout, as drivers/roku does', async () => {
+    await start('roku');
+    expectValidEntities();
+    expect(fake.entities().map((e) => [e.key, Object.keys(e.capabilities)])).toEqual([
+      ['tv', ['power', 'source-select', 'remote']],
+      ['apps', ['source-select']],
+    ]);
+    expect(fake.state.get('tv.power')).toEqual({ state: 'off' });
+    expect(fake.state.get('tv.source-select')).toMatchObject({ selected: null });
+  });
+
+  it('wakes on an input key, and deselects the input while an app is on screen', async () => {
+    await start('roku');
+    await send({
+      entity: 'tv',
+      capability: 'source-select',
+      action: 'select',
+      params: { option: 'hdmi2' },
+    });
+    await confirm();
+    expect(fake.state.get('tv.power')).toEqual({ state: 'on' });
+    expect(fake.state.get('tv.source-select')).toMatchObject({ selected: 'hdmi2' });
+
+    await send({
+      entity: 'apps',
+      capability: 'source-select',
+      action: 'select',
+      params: { option: '837' },
+    });
+    await confirm();
+    expect(fake.state.get('apps.source-select')).toMatchObject({ selected: '837' });
+    expect(fake.state.get('tv.source-select')).toMatchObject({ selected: null });
+
+    await expect(
+      send({ entity: 'tv', capability: 'remote', action: 'press', params: { key: 'guide' } }),
+    ).rejects.toMatchObject({ code: 'invalid_params' });
+  });
+});

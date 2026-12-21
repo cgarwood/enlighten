@@ -552,6 +552,58 @@ const RossTalkFilter = {
   text: many(z.string().min(1)).optional(),
 };
 
+// --- remote: keys on a remote control ---------------------------------------------------------
+
+/**
+ * Shared key names. Each driver maps them to its device's own codes, so `remote.press home`
+ * works on any brand of TV, and lists the keys it accepts in metadata. A driver may add keys
+ * only its device has (Roku's `find-remote`), named the same way: lowercase and hyphenated.
+ */
+export const RemoteKeys = [
+  'power',
+  'power-on',
+  'power-off',
+  'home',
+  'back',
+  'exit',
+  'menu',
+  'guide',
+  'info',
+  'search',
+  'up',
+  'down',
+  'left',
+  'right',
+  'select',
+  'enter',
+  'backspace',
+  'play-pause',
+  'play',
+  'pause',
+  'stop',
+  'rewind',
+  'fast-forward',
+  'replay',
+  'volume-up',
+  'volume-down',
+  'mute',
+  'channel-up',
+  'channel-down',
+  'input',
+] as const;
+const RemoteKeyName = z
+  .string()
+  .max(40)
+  .regex(/^[a-z0-9][a-z0-9-]*$/, 'a key name such as home or volume-up');
+const RemoteMeta = z.strictObject({
+  /** The keys this device accepts; panels and editors offer these. */
+  keys: z.array(RemoteKeyName).optional(),
+});
+const RemoteActions = {
+  /** Press and release a key, `repeat` times (e.g. volume-up five steps). */
+  press: z.strictObject({ key: RemoteKeyName, repeat: z.number().int().min(1).max(20).optional() }),
+};
+
 // --- http ---
 
 export const HttpMethods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'] as const;
@@ -653,6 +705,7 @@ export const CAPABILITIES = {
     event: { schema: RossTalkEvent, filter: RossTalkFilter },
   },
   http: { kind: 'momentary', meta: NoMeta, state: null, actions: HttpActions },
+  remote: { kind: 'momentary', meta: RemoteMeta, state: null, actions: RemoteActions },
 } as const satisfies Record<string, CapabilityDefinition>;
 
 /** The trigger filter shape of each event capability, for the automation schema. */
@@ -701,6 +754,7 @@ export type CapabilityActionParams<
 > = Catalog[C]['actions'][A] extends z.ZodType ? z.infer<Catalog[C]['actions'][A]> : never;
 
 export type PowerStateValue = (typeof PowerStates)[number];
+export type RemoteKey = (typeof RemoteKeys)[number];
 export type ClockKind = (typeof ClockKinds)[number];
 export type ClockState = CapabilityState<'clock'>;
 export type SequenceState = CapabilityState<'sequence'>;

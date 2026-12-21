@@ -144,6 +144,12 @@ importers:
         specifier: workspace:*
         version: link:../../packages/core
 
+  drivers/roku:
+    dependencies:
+      '@enlighten/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+
   drivers/rosstalk:
     dependencies:
       '@enlighten/core':
@@ -210,6 +216,9 @@ importers:
       '@enlighten/driver-propresenter':
         specifier: workspace:*
         version: link:../../drivers/propresenter
+      '@enlighten/driver-roku':
+        specifier: workspace:*
+        version: link:../../drivers/roku
       '@enlighten/driver-rosstalk':
         specifier: workspace:*
         version: link:../../drivers/rosstalk

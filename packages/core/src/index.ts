@@ -8,3 +8,4 @@ export * from './protocol.ts';
 export * from './auth.ts';
 export * from './browse.ts';
 export * from './events.ts';
+export * from './tv.ts';

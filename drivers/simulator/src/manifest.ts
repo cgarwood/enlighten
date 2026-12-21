@@ -30,6 +30,7 @@ export const manifest: DriverManifest = {
         { id: 'wireless', label: 'Wireless microphones' },
         { id: 'music', label: 'Music players (Music, Spotify)' },
         { id: 'power', label: 'Home Assistant power and lighting' },
+        { id: 'roku', label: 'Roku TV' },
       ],
     },
     {

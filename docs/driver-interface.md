@@ -162,9 +162,37 @@ the widget's accent and icon unless the dashboard sets its own.
 | `dmx`           | events                                                                     | `set { channel, value(s), fade? }`, `blackout` | Send DMX; changes on watched channels are reported as events.               |
 | `rosstalk`      | events                                                                     | `send { command }`                             | Send a RossTalk line; received lines are reported as events.                |
 | `http`          | none                                                                       | `request { method?, path?, body?, … }`         | A request to the device's web API.                                          |
+| `remote`        | none                                                                       | `press { key, repeat? }`                       | Remote-control keys; shared key names, accepted `keys` in metadata.         |
 
 The catalog, with full schemas, is in
 [`packages/core/src/capabilities.ts`](../packages/core/src/capabilities.ts).
+
+### TVs and other shared layouts
+
+Some kinds of device come from many makers. For those, core fixes the entity layout as well
+as the capabilities, so a dashboard or script written for one brand works with another: swap
+the device and keep the entity keys. TV drivers build their entities with `tvEntities()` from
+[`packages/core/src/tv.ts`](../packages/core/src/tv.ts):
+
+| Key      | Capabilities                                | When                              |
+| -------- | ------------------------------------------- | --------------------------------- |
+| `tv`     | `power`, `source-select` (inputs), `remote` | always (each one the TV supports) |
+| `volume` | `level`, `mute`                             | only if the TV reports its volume |
+| `apps`   | `source-select` (installed apps)            | smart TVs                         |
+
+- **Inputs** use shared ids from `tvInputId()`: `hdmi1`, `hdmi2`, `av1`, `component1`,
+  `vga1`, `displayport1`, `usb1`, `tuner`, labelled with the TV's own (possibly renamed)
+  input names. No input is selected while the TV is off or shows an app or its home screen.
+- **Volume** is a separate entity, so a toggle bound to `tv` always means power. A TV that
+  can only step its volume (Roku) has no `volume` entity; its remote's `volume-up`,
+  `volume-down` and `mute` keys do that.
+- **Remote keys** use the shared names in `RemoteKeys` (`home`, `back`, `up`, `select`,
+  `play-pause`, `volume-up`, …). Map them to the device's codes and list the ones it accepts in
+  the `remote` metadata; add any keys only your device has, named the same way.
+- **Apps** use the platform's own ids, which differ between brands, plus `home` for the home
+  screen.
+
+The [Roku driver](../drivers/roku/src/index.ts) is the reference.
 
 ### Commands and confirmation
 

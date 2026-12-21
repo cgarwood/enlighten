@@ -282,6 +282,25 @@ To retry, repeat until it worked:
     until: "{{ state('projector') == 'on' }}"
 ```
 
+**TVs.** Every TV driver has the same entities (see the
+[driver interface](driver-interface.md#tvs-and-other-shared-layouts)), so this works whatever
+the brand: `tv` has power, inputs and remote keys, and `apps` launches apps.
+
+```yaml
+- action: power.set
+  target: { entity: [lobby-tv/tv, cafe-tv/tv] }
+  data: { state: on }
+- wait_template: "{{ state('lobby-tv/tv') == 'on' and state('cafe-tv/tv') == 'on' }}"
+  timeout: 60s
+  continue_on_timeout: true
+- action: source-select.select
+  target: { entity: [lobby-tv/tv, cafe-tv/tv] }
+  data: { option: hdmi1 }
+- action: remote.press
+  target: { entity: lobby-tv/tv }
+  data: { key: volume-down, repeat: 5 }
+```
+
 ## Run modes
 
 What happens when a routine is started while it is still running, as in Home Assistant:
