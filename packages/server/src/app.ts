@@ -413,7 +413,8 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
 
   // Devices added, removed or renamed change which entities `device/key` references name.
   app.addHook('onResponse', async (request) => {
-    if (request.method !== 'GET' && /^\/api\/(devices|settings|config\/import)/.test(request.url)) {
+    const route = request.routeOptions.url ?? '';
+    if (request.method !== 'GET' && /^\/api\/(devices|settings|config\/import)/.test(route)) {
       automations?.devicesChanged();
       dashboards?.devicesChanged();
     }

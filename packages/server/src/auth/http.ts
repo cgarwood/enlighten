@@ -110,7 +110,14 @@ function cookieOptions(request: FastifyRequest, maxAgeSeconds: number) {
   };
 }
 
-function needsAuth(path: string): boolean {
+/**
+ * Whether the access check applies to a request. This goes by the route the router matched, not
+ * the URL as sent: the router decodes URLs, so `/%61pi/users` and `http://host/api/users` reach
+ * the `/api/users` route too. A URL that matches no route has nothing to protect, but unknown
+ * `/api/` paths still answer 401 rather than reveal which routes exist.
+ */
+function needsAuth(request: FastifyRequest): boolean {
+  const path = request.routeOptions.url ?? request.url.split('?', 1)[0]!;
   return path.startsWith('/api/') || path === WEBSOCKET_PATH;
 }
 
@@ -152,8 +159,7 @@ export async function registerAuth(app: FastifyInstance, options: AuthRoutesOpti
   }
 
   app.addHook('onRequest', async (request, reply) => {
-    const path = request.url.split('?', 1)[0]!;
-    if (!needsAuth(path)) return;
+    if (!needsAuth(request)) return;
     if (!originAllowed(request)) {
       return reply.code(403).send({ error: 'Request from another site refused' });
     }

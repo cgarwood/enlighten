@@ -2,6 +2,7 @@
  * Accounts, sign-in and panel adoption, end to end over HTTP and WebSocket, the way a browser
  * and a wall tablet use them.
  */
+import net from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AuthStatus, PairingStatus, PanelInfo, UserInfo } from '@enlighten/core';
 import { CLOSE_UNAUTHORIZED } from '../src/auth/principal.ts';
@@ -30,6 +31,39 @@ describe('accounts and panels', () => {
 
     const socket = await TestClient.connect(running.wsUrl);
     expect(await socket.closed).toEqual({ code: CLOSE_UNAUTHORIZED, reason: 'Sign in first' });
+  });
+
+  it('refuses however the URL is written', async () => {
+    // Sent raw: fetch would tidy these up before sending them.
+    const { hostname, port } = new URL(running.base);
+    const status = (method: string, target: string, headers: string[] = [], body = '') =>
+      new Promise<number>((resolve, reject) => {
+        const socket = net.connect(Number(port), hostname);
+        let reply = '';
+        socket.setEncoding('utf8');
+        socket.on('data', (chunk: string) => (reply += chunk));
+        socket.on('error', reject);
+        socket.on('close', () => resolve(Number(reply.split(' ')[1])));
+        const lines = [
+          `${method} ${target} HTTP/1.1`,
+          `Host: ${hostname}:${port}`,
+          'Connection: close',
+          'Content-Type: application/json',
+          `Content-Length: ${Buffer.byteLength(body)}`,
+          ...headers,
+        ];
+        socket.write(`${lines.join('\r\n')}\r\n\r\n${body}`);
+      });
+    const intruder = JSON.stringify({ username: 'evil', role: 'admin', password: 'evil-password' });
+    for (const path of ['/api/users', '/%61pi/users', '/%61%70%69/users', '/api/%75sers']) {
+      expect(await status('GET', path), path).toBe(401);
+      expect(await status('GET', `http://elsewhere${path}`), path).toBe(401);
+      expect(await status('POST', path, [], intruder), path).toBe(401);
+      expect(await status('POST', path, ['Origin: http://evil.example'], intruder), path).toBe(403);
+    }
+    expect(await status('GET', '/%61pi/config/export?includeSecrets=true')).toBe(401);
+    expect(await status('GET', '/api/no-such-route')).toBe(401);
+    expect(running.server.auth.userCount()).toBe(0);
   });
 
   it('creates the first admin only with the setup code, and only once', async () => {
