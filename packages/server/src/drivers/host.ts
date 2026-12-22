@@ -191,6 +191,13 @@ export class DriverHost {
         }
         this.#status(status, message);
       },
+      saveConfig: (config, secrets = {}) => {
+        if (!live()) return;
+        // Also for the next `init`, which can come before the server says anything.
+        this.#config = { ...this.#config, ...config };
+        this.#secrets = { ...this.#secrets, ...secrets };
+        this.#send({ t: 'save-config', config, secrets });
+      },
       setEntities: (entities) => {
         if (live()) this.#send({ t: 'entities', entities });
       },

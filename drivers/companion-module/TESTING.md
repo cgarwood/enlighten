@@ -29,7 +29,8 @@ or another POSIX shell: Windows PowerShell drops the quotes inside `options=`.
    look at the equipment. Then put it back.
 6. **A feedback.** Add one under "Feedbacks to watch". Does it follow?
 7. **Trouble.** With permission, unplug the device's network and plug it back in. Does it go offline,
-   and come back? Restart the server: does it connect again with the same settings?
+   and come back? Restart the server: does it connect again with the same settings? If the module had
+   to be paired with the device, is it still paired?
 
 ## Findings
 

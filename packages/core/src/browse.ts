@@ -10,6 +10,26 @@
 import { z } from 'zod';
 import { AssetPath, HexColor, type ValidationResult } from './capabilities.ts';
 
+/**
+ * What an option of an action takes, for an editor to offer the right control. `other` is anything
+ * else, given as it is.
+ */
+export const BrowseOption = z.strictObject({
+  type: z.enum(['text', 'number', 'checkbox', 'dropdown', 'multidropdown', 'other']),
+  label: z.string().max(500),
+  /** What the device uses when the option is left out. */
+  default: z.unknown().optional(),
+  min: z.number().optional(),
+  max: z.number().optional(),
+  choices: z
+    .array(z.strictObject({ id: z.union([z.string(), z.number()]), label: z.string().max(500) }))
+    .max(5_000)
+    .optional(),
+  /** Values besides the choices are fine too. */
+  custom: z.boolean().optional(),
+});
+export type BrowseOption = z.infer<typeof BrowseOption>;
+
 /** One entry of a browse level. */
 export const BrowseItem = z.strictObject({
   /** What to pass to `browse` to open it, or to `browse.fire` to fire it. */
@@ -27,6 +47,8 @@ export const BrowseItem = z.strictObject({
   fire: z.boolean().optional(),
   /** A heading row, neither opened nor fired. */
   header: z.boolean().optional(),
+  /** Neither opened nor fired: an option of the action this level is about. */
+  option: BrowseOption.optional(),
   /** Live on the device right now. */
   active: z.boolean().optional(),
 });

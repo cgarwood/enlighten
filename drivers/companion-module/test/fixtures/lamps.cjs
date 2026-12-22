@@ -78,6 +78,21 @@ exports.lamps = (Base) =>
             throw new Error('Lamp is broken');
           },
         },
+        pair: {
+          name: 'Save a token, and a new port',
+          options: [{ type: 'number', id: 'port', label: 'Port', default: 1, min: 1, max: 65535 }],
+          callback: ({ options }) => {
+            this.config = { ...this.config, port: options.port, token: { value: 'abc' } };
+            this.saveConfig(this.config);
+          },
+        },
+        paired: {
+          name: 'Fail unless paired',
+          options: [],
+          callback: () => {
+            if (this.config.token?.value !== 'abc') throw new Error('Not paired');
+          },
+        },
         crash: { name: 'Crash', options: [], callback: () => process.exit(7) },
         peek: {
           name: 'Read a file, and look for a password',

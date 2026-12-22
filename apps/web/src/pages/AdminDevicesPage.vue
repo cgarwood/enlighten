@@ -127,7 +127,10 @@ function startAdd() {
   open.value = true;
 }
 
-function startEdit(device: DeviceInfo) {
+async function startEdit(listed: DeviceInfo) {
+  // A driver can change its own settings, which the list wouldn't know.
+  await load();
+  const device = devices.value.find((d) => d.id === listed.id) ?? listed;
   editing.value = device;
   driverId.value = device.driverId;
   label.value = device.label;
@@ -157,10 +160,15 @@ async function save() {
   );
   try {
     if (editing.value) {
+      const before = editing.value.config;
+      // Only what was changed here, so as not to undo what the driver changed meanwhile.
+      const changed = Object.fromEntries(
+        Object.entries(config.value).filter(([id, value]) => value !== before[id]),
+      );
       await api.updateDevice(editing.value.id, {
         label: label.value,
         // Without its form, only the name can have changed.
-        ...(fields.value ? { config: config.value, secrets: typedSecrets } : {}),
+        ...(fields.value ? { config: changed, secrets: typedSecrets } : {}),
       });
     } else {
       await api.createDevice({

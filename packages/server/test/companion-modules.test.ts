@@ -81,12 +81,17 @@ const answers = {
   getConfigFields: () => ({ fields: [{ type: 'textinput', id: 'host', label: 'IP', default: '192.0.2.1' }] }),
   init: ({ config }) => {
     send('setActionDefinitions', { actions: [{ id: 'say', name: 'Say', options: [{ type: 'textinput', id: 'text', default: 'hi' }] }] });
-    send('setVariableDefinitions', { variables: [{ id: 'host', name: 'Host' }, { id: 'pid', name: 'Pid' }, { id: 'said', name: 'Said' }], newValues: [{ id: 'host', value: config.host }, { id: 'pid', value: process.pid }] });
+    send('setVariableDefinitions', { variables: [{ id: 'host', name: 'Host' }, { id: 'pid', name: 'Pid' }, { id: 'said', name: 'Said' }, { id: 'token', name: 'Token' }], newValues: [{ id: 'token', value: config.token }, { id: 'host', value: config.host }, { id: 'pid', value: process.pid }] });
     send('set-status', { status: 'ok', message: null });
     return { newUpgradeIndex: -1 };
   },
   executeAction: ({ action }) => {
     send('setVariableValues', { newValues: [{ id: 'said', value: action.options.text }] });
+    if (action.options.text === 'pair') {
+      const config = { host: '10.4.5.6', token: 'the-token' };
+      send('saveConfig', { config });
+      send('saveConfig', { config: { ...config, port: 'wrong' } });
+    }
     return { success: true };
   },
   updateFeedbacks: () => {},
@@ -152,6 +157,28 @@ describe('a module as a device', () => {
       expect(result).toEqual({ ok: true });
       await expect.poll(() => sensor('said')).toBe('hello');
 
+      // The module changes its address and adds a token, which its form doesn't have.
+      await server.router.execute(
+        {
+          entityId: entity.definition.id,
+          capability: 'module',
+          action: 'run',
+          params: { action: 'say', options: { text: 'pair' } },
+        },
+        { kind: 'system' },
+      );
+      const saved = async () => (await http.get(`/api/devices/${id}`)).body;
+      await expect.poll(saved).toMatchObject({
+        config: { host: '10.4.5.6', 'enlighten-variables': '*' },
+        secretsSet: ['enlighten-kept'],
+      });
+      expect(JSON.stringify(await saved())).not.toContain('the-token');
+      const exported = async (query: string) =>
+        JSON.stringify((await http.get(`/api/config/export${query}`)).body);
+      expect(await exported('')).not.toContain('the-token');
+      expect(await exported('?includeSecrets=true')).toContain('the-token');
+      expect(sensor('token')).toBe(null);
+
       // The driver's process dies without a chance to stop the module.
       const orphan = sensor('pid') as number;
       expect(alive(orphan)).toBe(true);
@@ -160,8 +187,19 @@ describe('a module as a device', () => {
       // And both come back.
       await expect.poll(() => sensor('pid'), { timeout: 10_000 }).not.toBe(orphan);
       const next = sensor('pid') as number;
-      await http.delete(`/api/devices/${id}`);
+      expect([sensor('host'), sensor('token')]).toEqual(['10.4.5.6', 'the-token']);
+
+      // An admin's change leaves what the module saved.
+      const edited = await http.put(`/api/devices/${id}`, {
+        config: { 'enlighten-variables': 'host, token' },
+      });
+      expect(edited.body).toMatchObject({ config: { host: '10.4.5.6' } });
       await expect.poll(() => alive(next), { timeout: 5_000 }).toBe(false);
+      await expect.poll(() => sensor('token'), { timeout: 5_000 }).toBe('the-token');
+      const last = server.devices.targetFor(id) as DeviceProcess;
+      const driverPid = last.pid!;
+      await http.delete(`/api/devices/${id}`);
+      await expect.poll(() => alive(driverPid), { timeout: 5_000 }).toBe(false);
     } finally {
       await server.close();
     }

@@ -21,7 +21,11 @@ const inputClass =
 
 <template>
   <div class="grid grid-cols-12 gap-4">
-    <div v-for="field in fields" :key="field.id" :style="{ gridColumn: span(field) }">
+    <div
+      v-for="field in fields.filter((f) => !f.hidden)"
+      :key="field.id"
+      :style="{ gridColumn: span(field) }"
+    >
       <p v-if="field.type === 'static-text'" class="text-sm text-ink-300">
         <span class="font-semibold text-ink-100">{{ field.label }}.</span> {{ field.value }}
       </p>

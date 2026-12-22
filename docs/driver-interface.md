@@ -126,6 +126,7 @@ shown once `init` resolves, and dropped if it rejects.
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `log(level, message)`                       | Write to the server log, tagged with the device.                                                                          |
 | `updateStatus(status, message?)`            | Report connection status (see above).                                                                                     |
+| `saveConfig(config, secrets?)`              | Change the device's own settings, such as a token from pairing. See [Config fields](#config-fields).                      |
 | `setEntities(entities)`                     | Declare the device's full set of entities, replacing the previous set. Call it again whenever the device's shape changes. |
 | `updateState(key, capability, state)`       | Report the **confirmed** state of one capability. Send the whole capability state, not a patch.                           |
 | `setEntityAvailability(key, availability)`  | Take one entity offline while the device stays connected (e.g. a router output locked by someone else).                   |
@@ -243,7 +244,9 @@ Some things are too big to push as state: a presentation library, a media bin. A
 `{ path, title, parent?, items[] }`; `path` is `null` for the top level, and each item's `path`
 is a string you make up and get back, either to open it (`folder: true`) or in
 `browse.fire { path }` (`fire: true`). Validate every path you are given: it comes from a
-panel. Throw `DriverError('not_found', …)` for one that no longer exists.
+panel. Throw `DriverError('not_found', …)` for one that no longer exists. An item can instead
+describe an `option` of an action (its type, choices and default), which the module host uses to give
+the editors their forms.
 
 Pictures (slide thumbnails, artwork) go in `image` on a browse item or a sequence item, as a
 path into the device: `presentation/<uuid>/3/<version>`. Implement `fetchAsset(path)` to return
@@ -315,9 +318,15 @@ fields render in the same form:
 | `dropdown`    | `choices: { id, label }[]`, `default`                                                                                  |
 | `static-text` | `value` (help text in the form)                                                                                        |
 
-All fields also take `id`, `label`, `tooltip?`, `description?` and `width?` (columns out of 12).
+All fields also take `id`, `label`, `tooltip?`, `description?`, `width?` (columns out of 12) and
+`hidden?` (kept with the settings but not shown).
 The server validates config against these fields before saving and before starting the
 driver.
+
+A driver can change its own settings with `ctx.saveConfig(config, secrets?)`. Only the values given
+change, and `init` gets them the next time; the driver isn't restarted. For something an admin
+shouldn't see, use a `secret-text` field marked `hidden`. The server checks only the kind of values
+here, not the form's limits, so give ones the form accepts.
 
 If the form is only known once your code runs, set `dynamicConfig: true` in the manifest, leave
 `configFields` empty and return the form from `getConfigFields()`. To add a device, the server loads
@@ -336,6 +345,7 @@ The interface follows Companion's module model, so that Companion modules can ru
 | `init(config, isFirstInit, secrets)`          | `init(config, secrets)`                                              |
 | `configUpdated(config, secrets)`              | `configUpdated(config, secrets)`                                     |
 | `destroy()`                                   | `destroy()`                                                          |
+| `saveConfig(config, secrets)`                 | `ctx.saveConfig(config, secrets)`, but only what is given changes    |
 | `updateStatus(status, message)`               | `ctx.updateStatus(status, message)`; same status values              |
 | `log(level, message)`                         | `ctx.log(level, message)`                                            |
 | `setActionDefinitions` + action callbacks     | Capability actions, handled in `handleCommand`                       |

@@ -78,6 +78,13 @@ export interface DriverContext {
   updateStatus(status: Exclude<DeviceStatus, 'disabled'>, message?: string): void;
 
   /**
+   * Change the device's own settings, e.g. to keep a token from pairing. Only the values given
+   * change, and the driver is not restarted. Use ids from the settings form; one marked `hidden`
+   * holds what an admin shouldn't see. Same as Companion's `saveConfig`.
+   */
+  saveConfig(config: DeviceConfig, secrets?: DeviceSecrets): void;
+
+  /**
    * Declare the device's full set of entities, replacing any earlier set. Call it once
    * connected, and again whenever the device's shape changes (e.g. a router reports a
    * different number of outputs). Like Companion's `setVariableDefinitions`.

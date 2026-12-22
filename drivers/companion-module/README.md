@@ -65,7 +65,14 @@ triggers:
 Options you leave out get the module's defaults. An unknown action or option, or a choice that
 doesn't exist, is refused with a message listing what there is.
 
-To find the names of actions, options, feedbacks and variables, with the server running (see
+Both editors know what a running module can do:
+
+- **Dashboards**: choose the module's entity and `module.run` in a widget's **Tap** (under Behaviour),
+  then pick the action and its options.
+- **Automations and scripts**: **Add module action** writes the step for you. In a step that is already
+  there, the names and choices are suggested as you type, or with Ctrl+Space.
+
+To list the names of actions, options, feedbacks and variables from the command line (see
 [CLAUDE.md](../../CLAUDE.md#sending-a-command-without-a-panel) for signing in):
 
 ```sh
@@ -79,6 +86,10 @@ node packages/server/scripts/command.ts browse videohub/module actions/route  # 
 - "Accepted" means the module took the action, not that the equipment did it. Older modules (API 1.11
   and earlier) don't even report a failure. Follow a variable or feedback to be sure.
 - The module makes and keeps its own connection. The device is as connected as the module says.
+- **Settings a module changes by itself are kept**, in two ways. What its form has, such as the
+  Videohub's number of inputs, changes there. Anything else, such as a token from pairing, is stored
+  with the passwords: it isn't shown, and an export leaves it out unless you include secrets. To
+  make a module forget it, remove the device and add it again.
 - If a module crashes, only its device goes offline, and it is started again.
 - Each device takes about 70 to 80 MB of memory for the module, plus its driver's process.
 
@@ -91,8 +102,6 @@ that. It also has the settings and passwords you enter for its device.
 
 ## What doesn't work yet
 
-- **Settings a module saves by itself**, such as a token from pairing. It works until the module
-  restarts, then starts from what was entered. The log says when a module tried.
 - **OSC through Companion**, and UDP ports shared between modules.
 - Modules that need files, other programs or native add-ons: that part fails.
 - Companion variables such as `$(internal:time)` in options: they are sent as written.
@@ -117,6 +126,8 @@ Against fakes only; **never with real equipment**, and not in Docker.
 
 - 2026-12-21, Windows 11, Node 24.20.0: `bmd-videohub` 2.6.0 (API 1.11) and 3.3.0 (API 2.0) with our
   fake Videohub: settings, routing, variables, a feedback, a refused choice and reconnecting.
+- 2026-12-22, same computer: 3.3.0 corrected its own input and output counts, which were saved, and
+  its actions were picked in both editors. Keeping a token was tried with made-up modules only.
 - `test/driver.test.ts` runs a made-up 1.x and 2.x module; `packages/server/test/companion-modules.test.ts`
   installs one and uses it through the server.
 

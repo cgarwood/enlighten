@@ -151,6 +151,7 @@ const ctx: DriverContext = {
   },
   publishTelemetry: () => {},
   emitEvent: () => {},
+  saveConfig: () => {},
   connectionLost: (reason) => live.lost.push(reason),
 };
 

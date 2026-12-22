@@ -3,7 +3,13 @@
  * settings become what the module expects, and the options of an action or feedback, as someone
  * wrote them in YAML, are checked and completed.
  */
-import type { ConfigField, DeviceConfig, DeviceSecrets } from '@enlighten/core';
+import {
+  validateConfig,
+  type ConfigField,
+  type ConfigWithSecrets,
+  type DeviceConfig,
+  type DeviceSecrets,
+} from '@enlighten/core';
 
 /** An input field as modules send it. Nothing but `id` and `type` can be counted on. */
 export interface RawField {
@@ -31,6 +37,11 @@ export interface RawField {
 /** Our own settings, next to the module's. */
 export const VARIABLES_FIELD = 'enlighten-variables';
 export const FEEDBACKS_FIELD = 'enlighten-feedbacks';
+/**
+ * What a module saved that its settings form doesn't have, as JSON: often a token from pairing. It
+ * is a secret because nobody can tell what is in it.
+ */
+export const KEPT_FIELD = 'enlighten-kept';
 const OWN_FIELDS: ConfigField[] = [
   {
     type: 'textinput',
@@ -47,6 +58,7 @@ const OWN_FIELDS: ConfigField[] = [
     description:
       'As name = feedback option=value, separated by semicolons. Each becomes a sensor. Example: led-live = input_bg input=2 output=1',
   },
+  { type: 'secret-text', id: KEPT_FIELD, label: 'Saved by the module', hidden: true },
 ];
 
 const isSecret = (field: RawField) =>
@@ -164,19 +176,39 @@ export function settingsForm(fields: RawField[]): ConfigField[] {
   return [...form, ...OWN_FIELDS];
 }
 
+/** A module's own settings: whatever it likes, by name. */
+interface ModuleSettings {
+  config: Record<string, unknown>;
+  secrets: Record<string, unknown>;
+}
+
+function keptSettings(secrets: DeviceSecrets): ModuleSettings {
+  try {
+    const { config, secrets: more } = JSON.parse(secrets[KEPT_FIELD] || '{}') as ModuleSettings;
+    return { config: { ...config }, secrets: { ...more } };
+  } catch {
+    return { config: {}, secrets: {} };
+  }
+}
+
 /** Saved settings, as the module expects them. */
 export function moduleSettings(
   fields: RawField[],
   config: DeviceConfig,
   secrets: DeviceSecrets,
-): { config: Record<string, unknown>; secrets: Record<string, unknown> } {
-  const result = { config: {} as Record<string, unknown>, secrets: {} as Record<string, unknown> };
+): ModuleSettings {
+  const result = keptSettings(secrets);
+  const done = new Set<string>();
   for (const field of fields) {
     if (field.type === 'static-text') continue;
     const target = field.type === 'secret-text' ? result.secrets : result.config;
-    if (Object.hasOwn(target, field.id)) continue;
+    const name = `${field.type === 'secret-text'} ${field.id}`;
+    if (done.has(name)) continue;
+    done.add(name);
+    const shown = translate(field) !== undefined;
+    if (!shown && Object.hasOwn(target, field.id)) continue;
     const saved = isSecret(field) ? secrets[field.id] : config[field.id];
-    if (saved === undefined || !translate(field)) {
+    if (saved === undefined || !shown) {
       if (field.default !== undefined) target[field.id] = field.default;
     } else if (field.type === 'multidropdown') {
       target[field.id] = splitList(String(saved)).map((v) => choiceOf(field, v)?.id ?? v);
@@ -187,6 +219,66 @@ export function moduleSettings(
     }
   }
   return result;
+}
+
+/**
+ * What to change in the saved settings (`known`) after the module saved its own: what the form has,
+ * if it differs, and the rest under `KEPT_FIELD`. `refused` names what the form wouldn't take.
+ */
+export function changedSettings(
+  fields: RawField[],
+  given: { config?: unknown; secrets?: unknown },
+  known: ConfigWithSecrets,
+): ConfigWithSecrets & { refused: string[] } {
+  const changes = { config: {}, secrets: {}, refused: [] } as ConfigWithSecrets & {
+    refused: string[];
+  };
+  const kept = keptSettings(known.secrets);
+  for (const part of ['config', 'secrets'] as const) {
+    const settings = given[part];
+    if (typeof settings !== 'object' || settings === null) continue;
+    const rest: [string, unknown][] = [];
+    for (const [id, value] of Object.entries(settings)) {
+      const field = fields.find(
+        (f) =>
+          f.id === id &&
+          f.type !== 'static-text' &&
+          (f.type === 'secret-text') === (part === 'secrets'),
+      );
+      const shown = field && translate(field);
+      if (!field || !shown) {
+        rest.push([id, value]);
+        continue;
+      }
+      const ours = isSecret(field) ? 'secrets' : 'config';
+      const saved = { [id]: asSaved(field, value) };
+      const checked = validateConfig([shown], saved, saved);
+      if (!checked.ok) changes.refused.push(id);
+      else if (checked.value[ours][id] !== known[ours][id]) {
+        Object.assign(changes[ours], checked.value[ours]);
+      }
+    }
+    kept[part] = Object.fromEntries(rest);
+  }
+  const text = JSON.stringify(kept);
+  if (text !== JSON.stringify(keptSettings(known.secrets))) changes.secrets[KEPT_FIELD] = text;
+  return changes;
+}
+
+/** The other way around from `moduleSettings`; whether it is acceptable is checked after. */
+function asSaved(field: RawField, value: unknown): unknown {
+  switch (field.type) {
+    case 'number':
+      return number(value, NaN);
+    case 'checkbox':
+      return Boolean(value);
+    case 'multidropdown':
+      return Array.isArray(value) ? value.join(', ') : value;
+    case 'dropdown':
+      if (choiceOf(field, value) && !field.allowCustom) return choiceOf(field, value)!.id;
+      break;
+  }
+  return typeof value === 'object' && value !== null ? value : String(value ?? '');
 }
 
 const splitList = (text: string) =>

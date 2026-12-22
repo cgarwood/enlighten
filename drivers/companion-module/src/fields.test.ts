@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { validateConfig, validateConfigFields } from '@enlighten/core';
 import {
   FEEDBACKS_FIELD,
+  KEPT_FIELD,
   VARIABLES_FIELD,
+  changedSettings,
   moduleSettings,
   resolveOptions,
   settingsForm,
@@ -36,7 +38,7 @@ describe('the settings form', () => {
 
   it('is one the server accepts', () => {
     expect(validateConfigFields(form)).toMatchObject({ ok: true });
-    expect(form.slice(-2).map((f) => f.id)).toEqual([VARIABLES_FIELD, FEEDBACKS_FIELD]);
+    expect(form.slice(-3).map((f) => f.id)).toEqual([VARIABLES_FIELD, FEEDBACKS_FIELD, KEPT_FIELD]);
   });
 
   it('shows what it can, and leaves out what it cannot', () => {
@@ -75,6 +77,55 @@ describe('the settings form', () => {
         color: 255,
       },
       secrets: { key: 'y' },
+    });
+  });
+});
+
+describe('settings a module saves by itself', () => {
+  const known = {
+    config: { host: '10.0.0.1', port: 1, model: 'pp', inputs: '1', custom: '1' },
+    secrets: { pass: 'x', key: 'y' },
+  };
+
+  it('change what differs in the form, and keep the rest aside', () => {
+    const given = {
+      config: {
+        host: '10.0.0.1',
+        port: 9990,
+        model: 'pp',
+        custom: 1,
+        inputs: [1, 'pp'],
+        pass: 'new',
+        bonjour: 'hub',
+        token: { value: 'abc' },
+      },
+      secrets: { key: 'y', session: 7 },
+    };
+    const changes = changedSettings(FIELDS, given, known);
+    expect(changes).toEqual({
+      config: { port: 9990, inputs: '1, pp' },
+      secrets: { pass: 'new', [KEPT_FIELD]: expect.stringContaining('abc') as string },
+      refused: [],
+    });
+
+    // The next start gives the module back all it saved, and saving that again changes nothing.
+    const now = {
+      config: { ...known.config, ...changes.config },
+      secrets: { ...known.secrets, ...changes.secrets },
+    };
+    const next = moduleSettings(FIELDS, now.config, now.secrets);
+    expect(next.config).toMatchObject(given.config);
+    expect(next.secrets).toEqual(given.secrets);
+    expect(changedSettings(FIELDS, next, now)).toMatchObject({ config: {}, refused: [] });
+  });
+
+  it('leave alone what the form does not allow, and what was not given', () => {
+    const changes = changedSettings(FIELDS, { config: { host: 'nowhere', port: 0 } }, known);
+    expect(changes).toEqual({ config: {}, secrets: {}, refused: ['host', 'port'] });
+    expect(changedSettings(FIELDS, { secrets: { key: 'z' } }, known)).toEqual({
+      config: {},
+      secrets: { key: 'z' },
+      refused: [],
     });
   });
 });

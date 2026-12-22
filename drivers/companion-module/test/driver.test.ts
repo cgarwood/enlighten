@@ -5,7 +5,7 @@
  */
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { DriverInstance, LocalCommand } from '@enlighten/core';
+import { validateBrowseResult, type DriverInstance, type LocalCommand } from '@enlighten/core';
 import { eventually, recordingContext, type DriverRecord } from '@enlighten/driver-kit/testing';
 import { moduleDriver } from '../src/driver.ts';
 import { installedModules, readModule } from '../src/manifest.ts';
@@ -55,6 +55,7 @@ describe.each(['lamps-v1', 'lamps-v2'])('a hosted module: %s', (id) => {
       'port',
       'enlighten-variables',
       'enlighten-feedbacks',
+      'enlighten-kept',
     ]);
     expect(record.statuses).toEqual([]);
   });
@@ -128,18 +129,45 @@ describe.each(['lamps-v1', 'lamps-v2'])('a hosted module: %s', (id) => {
     await connected();
   });
 
+  it('has the module’s own changes to its settings saved, and gives them back', async () => {
+    await start();
+    await connected();
+    await expect(run('paired')).rejects.toThrow('Not paired');
+    await run('pair', { port });
+    await eventually(() => expect(record.saved).toHaveLength(1));
+    // The port is the same, so only the token is new.
+    const [{ config, secrets }] = record.saved as [(typeof record.saved)[0]];
+    expect(config).toEqual({});
+    expect(Object.keys(secrets)).toEqual(['enlighten-kept']);
+
+    await run('pair', { port });
+    await driver.destroy();
+    await driver.init({ host: '127.0.0.1', port }, secrets);
+    await connected();
+    await run('paired');
+    expect(record.saved).toHaveLength(1);
+  });
+
   it('lists what there is', async () => {
     await start();
     const browse = async (path: string | null) =>
       (await driver.handleBrowse!({ entity: 'module', path })).items.map(
         (i) => `${i.label}: ${i.detail}`,
       );
-    expect(await browse(null)).toEqual(['Actions: 4', 'Feedbacks: 2', 'Variables: 3']);
+    expect(await browse(null)).toEqual(['Actions: 6', 'Feedbacks: 2', 'Variables: 3']);
     expect(await browse('actions')).toContain('set: Set a lamp');
     expect(await browse('actions/set')).toEqual([
       'lamp: Lamp: 1 (Lamp 1), 2 (Lamp 2), 3 (Lamp 3). Default: 1',
       'on: On: true or false. Default: true',
     ]);
+    const { items } = await driver.handleBrowse!({ entity: 'module', path: 'actions/set' });
+    expect(items[0]!.option).toEqual({
+      type: 'dropdown',
+      label: 'Lamp',
+      default: 1,
+      choices: [1, 2, 3].map((n) => ({ id: n, label: `Lamp ${n}` })),
+    });
+    expect(validateBrowseResult({ path: null, title: 'x', items }).ok).toBe(true);
     expect(await browse('variables')).toContain('Lamp_1: Lamp 1');
     await expect(browse('actions/nope')).rejects.toMatchObject({ code: 'not_found' });
   });

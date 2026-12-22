@@ -10,6 +10,7 @@ import type { ChildProcess } from 'node:child_process';
 import type {
   CommandError,
   CommandResult,
+  ConfigWithSecrets,
   DeviceConfig,
   DeviceSecrets,
   LocalBrowseRequest,
@@ -31,6 +32,11 @@ export interface DeviceProcessOptions {
   secrets: DeviceSecrets;
   store: StateStore;
   log: Logger;
+  /**
+   * The driver wants some of its settings changed. Returns all of them as they are now, or
+   * undefined if they weren't changed. What it is given is not checked yet.
+   */
+  onSaveConfig?: (saved: unknown) => ConfigWithSecrets | undefined;
   heartbeatIntervalMs?: number;
   heartbeatTimeoutMs?: number;
   /** More than this many crashes within `crashWindowMs` stops restarting. */
@@ -202,6 +208,13 @@ export class DeviceProcess implements CommandTarget {
       case 'status':
         store.setDeviceStatus(this.deviceId, message.status, message.message);
         break;
+      case 'save-config': {
+        const { config, secrets } = message;
+        const now = this.#options.onSaveConfig?.({ config, secrets });
+        // For the next process; this one has them.
+        if (now) ({ config: this.#config, secrets: this.#secrets } = now);
+        break;
+      }
       case 'entities':
         store.setDeviceEntities(
           this.deviceId,

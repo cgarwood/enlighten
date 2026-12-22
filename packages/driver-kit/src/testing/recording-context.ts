@@ -2,7 +2,9 @@ import {
   validateCapabilityEvent,
   validateCapabilityState,
   validateLocalEntityDefinition,
+  validateSavedConfig,
   type Availability,
+  type ConfigWithSecrets,
   type DriverContext,
   type LocalEntityDefinition,
   type ValidationResult,
@@ -22,6 +24,8 @@ export interface DriverRecord {
   statuses: string[];
   /** `level: message`. */
   logs: string[];
+  /** Settings given to `saveConfig`, one entry a call. */
+  saved: ConfigWithSecrets[];
   /** Reasons given to `connectionLost`. */
   lost: string[];
 }
@@ -44,6 +48,7 @@ export function recordingContext(deviceId = 'device'): {
     events: [],
     statuses: [],
     logs: [],
+    saved: [],
     lost: [],
   };
 
@@ -64,6 +69,10 @@ export function recordingContext(deviceId = 'device'): {
     log: (level, message) => record.logs.push(`${level}: ${message}`),
     updateStatus: (status, message) =>
       record.statuses.push(message ? `${status}: ${message}` : status),
+    saveConfig: (config, secrets = {}) => {
+      mustBeValid('saved settings', validateSavedConfig({ config, secrets }));
+      record.saved.push({ config, secrets });
+    },
     setEntities: (entities) => {
       const keys = new Set<string>();
       for (const entity of entities) {

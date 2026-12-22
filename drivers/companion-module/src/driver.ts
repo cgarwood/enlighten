@@ -9,8 +9,12 @@ import {
   DeviceStatuses,
   DriverError,
   type BrowseItem,
+  type BrowseOption,
   type BrowseResult,
+  type ConfigWithSecrets,
   type DeviceStatus,
+  type DeviceConfig,
+  type DeviceSecrets,
   type Driver,
   type DriverContext,
   type DriverInstance,
@@ -22,6 +26,7 @@ import {
 import {
   FEEDBACKS_FIELD,
   VARIABLES_FIELD,
+  changedSettings,
   describeChoices,
   moduleSettings,
   resolveOptions,
@@ -68,6 +73,9 @@ class ModuleDevice implements DriverInstance {
   readonly #extraArgs: string[];
 
   #process: ModuleProcess | undefined;
+  /** The module's settings form, and its settings as they are saved now. */
+  #fields: RawField[] = [];
+  #settings: ConfigWithSecrets = { config: {}, secrets: {} };
   #actions = new Map<string, ActionDefinition>();
   #feedbacks = new Map<string, FeedbackDefinition>();
   #variables = new Map<string, string>();
@@ -98,8 +106,9 @@ class ModuleDevice implements DriverInstance {
     }
   }
 
-  async init(config: Record<string, unknown>, secrets: Record<string, string>): Promise<void> {
+  async init(config: DeviceConfig, secrets: DeviceSecrets): Promise<void> {
     this.#reset();
+    this.#settings = { config: { ...config }, secrets: { ...secrets } };
     this.#wantsVariable = variableFilter(String(config[VARIABLES_FIELD] ?? '*'));
     try {
       this.#watched = parseFeedbacks(String(config[FEEDBACKS_FIELD] ?? ''));
@@ -110,7 +119,8 @@ class ModuleDevice implements DriverInstance {
 
     const started: ModuleProcess = await this.#start(() => this.#process === started);
     this.#process = started;
-    const settings = moduleSettings(await started.fields(), config as never, secrets);
+    this.#fields = await started.fields();
+    const settings = moduleSettings(this.#fields, config, secrets);
     await started.init(settings.config, settings.secrets);
     this.#flush();
   }
@@ -207,6 +217,7 @@ class ModuleDevice implements DriverInstance {
               path: `${path}/${field.id}`,
               label: field.id,
               detail: describeOption(field),
+              option: optionOf(field),
             })),
         };
       }
@@ -260,6 +271,9 @@ class ModuleDevice implements DriverInstance {
         for (const { id, value } of values) this.#feedbackValues.set(id, value);
         this.#scheduleFlush();
       },
+      saved: (given) => {
+        if (current()) this.#save(given);
+      },
       unsupported: (what) =>
         this.#warnOnce(what, `The module wants to ${what}, which Enlighten doesn't support yet`),
       exited: (reason) => {
@@ -267,6 +281,21 @@ class ModuleDevice implements DriverInstance {
       },
     };
     return ModuleProcess.start(this.#module, events, this.#extraArgs);
+  }
+
+  /** Keep settings the module changed by itself, so that it has them the next time it starts. */
+  #save(given: { config?: unknown; secrets?: unknown }): void {
+    const { config, secrets, refused } = changedSettings(this.#fields, given, this.#settings);
+    if (refused.length > 0) {
+      this.#warnOnce(
+        `refused ${refused.join()}`,
+        `The module saved settings its own form doesn't allow, which stay as they were: ${refused.join(', ')}`,
+      );
+    }
+    if (Object.keys(config).length + Object.keys(secrets).length === 0) return;
+    Object.assign(this.#settings.config, config);
+    Object.assign(this.#settings.secrets, secrets);
+    this.#ctx.saveConfig(config, secrets);
   }
 
   #warnOnce(key: string, message: string): void {
@@ -356,6 +385,36 @@ class ModuleDevice implements DriverInstance {
     }
     return resolveOptions(definition.options as RawField[], options);
   }
+}
+
+const OPTION_TYPES: Record<string, BrowseOption['type']> = {
+  textinput: 'text',
+  'secret-text': 'text',
+  number: 'number',
+  checkbox: 'checkbox',
+  dropdown: 'dropdown',
+  multidropdown: 'multidropdown',
+};
+
+/** An option for the editors. Modules are loose with types, so nothing is passed on unchecked. */
+function optionOf(field: RawField): BrowseOption {
+  const finite = (value: unknown) => typeof value === 'number' && Number.isFinite(value);
+  return {
+    type: OPTION_TYPES[field.type] ?? 'other',
+    label: String(field.label ?? field.id).slice(0, 500),
+    ...(field.default === undefined ? {} : { default: field.default }),
+    ...(finite(field.min) ? { min: field.min } : {}),
+    ...(finite(field.max) ? { max: field.max } : {}),
+    ...(field.choices
+      ? {
+          choices: field.choices.slice(0, 5_000).map(({ id, label }) => ({
+            id: typeof id === 'number' ? id : String(id),
+            label: String(label).slice(0, 500),
+          })),
+        }
+      : {}),
+    ...(field.allowCustom ? { custom: true } : {}),
+  };
 }
 
 /** "Source: 1 (Camera 1), 2 (Camera 2). Default: 1" */

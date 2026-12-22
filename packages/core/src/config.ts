@@ -17,6 +17,8 @@ interface FieldBase {
   description?: string;
   /** Column span in a 12-column form grid. Defaults to 12. */
   width?: number;
+  /** Kept with the settings but not shown in the form: something the driver saves for itself. */
+  hidden?: boolean;
 }
 
 export interface TextInputField extends FieldBase {
@@ -71,6 +73,7 @@ const fieldBase = {
   tooltip: z.string().optional(),
   description: z.string().optional(),
   width: z.number().optional(),
+  hidden: z.boolean().optional(),
 };
 
 const RegexSource = z.string().refine((source) => {
@@ -135,6 +138,22 @@ export type DeviceSecrets = Record<string, string>;
 export interface ConfigWithSecrets {
   config: DeviceConfig;
   secrets: DeviceSecrets;
+}
+
+const MAX_SAVED_LENGTH = 1_000_000;
+const SavedConfig = z
+  .object({
+    config: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
+    secrets: z.record(z.string(), z.string()),
+  })
+  .refine((saved) => JSON.stringify(saved).length <= MAX_SAVED_LENGTH, 'is too much to keep');
+
+/** Check settings a driver saves (`DriverContext.saveConfig`): the kind of values, not the form. */
+export function validateSavedConfig(input: unknown): ValidationResult<ConfigWithSecrets> {
+  const result = SavedConfig.safeParse(input);
+  return result.success
+    ? { ok: true, value: result.data }
+    : { ok: false, error: z.prettifyError(result.error) };
 }
 
 export type ConfigValidation =

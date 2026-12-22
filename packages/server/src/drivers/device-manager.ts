@@ -6,7 +6,9 @@
 import {
   validateConfig,
   validateConfigFields,
+  validateSavedConfig,
   type ConfigField,
+  type ConfigWithSecrets,
   type DeviceConfig,
   type DeviceSecrets,
   type DeviceStatus,
@@ -47,8 +49,11 @@ export interface DeviceInput {
 export interface DevicePatch {
   label?: string;
   enabled?: boolean;
-  config?: unknown;
-  /** Only the secrets given are changed; omitted ones keep their stored value. */
+  /**
+   * Only the settings given are changed; omitted ones keep their stored value, which the driver may
+   * have changed since the admin's form was opened.
+   */
+  config?: Record<string, unknown>;
   secrets?: Record<string, string>;
 }
 
@@ -185,7 +190,7 @@ export class DeviceManager {
     let secrets: DeviceSecrets | undefined;
     if (fields) {
       const mergedSecrets = { ...this.#config.getSecrets(id), ...patch.secrets };
-      const checked = validateConfig(fields, patch.config ?? device.config, mergedSecrets);
+      const checked = validateConfig(fields, { ...device.config, ...patch.config }, mergedSecrets);
       if (!checked.ok) throw new DeviceError(400, 'The configuration is not valid', checked.errors);
       config = checked.value.config;
       secrets = checked.value.secrets;
@@ -281,18 +286,38 @@ export class DeviceManager {
       );
       return;
     }
-    const process = new DeviceProcess({
+    const process: DeviceProcess = new DeviceProcess({
       deviceId: device.id,
       driverEntry: driver.entry,
       config: device.config,
       secrets: this.#config.getSecrets(device.id),
       store: this.#state,
       log: this.#log.child({ device: device.id, driver: device.driverId }),
+      onSaveConfig: (saved) =>
+        this.#running.get(device.id) === process ? this.#saveConfig(device.id, saved) : undefined,
       ...this.#processOptions,
     });
     this.#running.set(device.id, process);
     this.#state.setDeviceStatus(device.id, 'connecting');
     process.start();
+  }
+
+  /** Settings a driver changed by itself. */
+  #saveConfig(id: string, saved: unknown): ConfigWithSecrets | undefined {
+    const checked = validateSavedConfig(saved);
+    if (!checked.ok) {
+      this.#log.warn(`Device ${id} gave settings to save that can't be used: ${checked.error}`);
+      return undefined;
+    }
+    const device = this.#config.getDevice(id);
+    if (!device) return undefined;
+    const config = { ...device.config, ...checked.value.config };
+    const secrets = { ...this.#config.getSecrets(id), ...checked.value.secrets };
+    this.#config.updateDevice(id, { config, secrets });
+    // The names only: a value may be a password.
+    const names = [...Object.keys(checked.value.config), ...Object.keys(checked.value.secrets)];
+    this.#log.info(`Device ${id} changed its own settings: ${names.join(', ')}`);
+    return { config, secrets };
   }
 
   async #stop(id: string): Promise<void> {

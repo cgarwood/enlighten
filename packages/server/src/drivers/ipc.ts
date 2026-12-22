@@ -51,6 +51,8 @@ export interface TelemetryItem {
 export type ChildMessage =
   | { t: 'log'; level: LogLevel; message: string }
   | { t: 'status'; status: Exclude<DeviceStatus, 'disabled'>; message?: string }
+  /** Settings the driver changes by itself; the rest stay as they are. */
+  | { t: 'save-config'; config: DeviceConfig; secrets: DeviceSecrets }
   | { t: 'entities'; entities: unknown[] }
   | { t: 'state'; key: string; capability: string; state: unknown }
   | { t: 'availability'; key: string; availability: Availability }

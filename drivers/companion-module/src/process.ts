@@ -20,6 +20,7 @@ import type {
   LogMessageMessage,
   ModuleToHostEventsV0,
   ParseVariablesInStringMessage,
+  SaveConfigMessage,
   SetActionDefinitionsMessage,
   SetFeedbackDefinitionsMessage,
   SetStatusMessage,
@@ -44,6 +45,8 @@ export interface ModuleEvents {
   variables(message: SetVariableDefinitionsMessage): void;
   variableValues(values: SetVariableValuesMessage['newValues']): void;
   feedbackValues(values: UpdateFeedbackValuesMessage['values']): void;
+  /** It changed its own settings. What is given replaces all it had of that kind. */
+  saved(settings: SaveConfigMessage): void;
   /** It wants something Enlighten doesn't do (yet). */
   unsupported(what: string): void;
   /** The process ended without being asked to. */
@@ -142,7 +145,7 @@ export class ModuleProcess {
         events.feedbackValues(m.values),
       ),
       setPresetDefinitions: async () => {},
-      saveConfig: tell(() => events.unsupported('change its own settings')),
+      saveConfig: tell((m: SaveConfigMessage) => events.saved(m)),
       'send-osc': tell(() => events.unsupported('send OSC through Companion')),
       // Companion's variables don't exist here: text stays as written.
       parseVariablesInString: async (m: ParseVariablesInStringMessage) => ({
