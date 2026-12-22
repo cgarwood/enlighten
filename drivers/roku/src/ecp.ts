@@ -41,7 +41,7 @@ export function parseDeviceInfo(xml: string): Record<string, string> {
 
 export interface RokuApp {
   id: string;
-  /** `appl` (a channel), `tvin` (a TV input), `menu` (the home screen), `ssvr` (screensaver). */
+  /** `appl` (a channel), `tvin` (a TV input), `home` or `menu` (the home screen), `ssvr` (screensaver). */
   type: string;
   name: string;
 }
@@ -60,8 +60,8 @@ export function parseApps(xml: string): RokuApp[] {
 }
 
 /**
- * `/query/active-app`: what is on screen. The home screen is `<app>Roku</app>` with no id
- * (returned as `null`); a screensaver, if one is running, is a separate element after it.
+ * `/query/active-app`: what is on screen. The home screen (returned as `null`) is
+ * `<app>Roku</app>` with no id, or on Roku OS 16 an app of type `home`; a screensaver, if one is running, is a separate element after it.
  */
 export function parseActiveApp(xml: string): RokuApp | null {
   const body = /<active-app[^>]*>([\s\S]*)<\/active-app>/i.exec(xml)?.[1];
@@ -69,7 +69,7 @@ export function parseActiveApp(xml: string): RokuApp | null {
   const match = /<app\b([^>]*)>([^<]*)<\/app>/i.exec(body);
   if (!match) return null;
   const app = parseApp(match[1]!, match[2]!);
-  return app.id === '' ? null : app;
+  return app.id === '' || app.type === 'home' ? null : app;
 }
 
 /**

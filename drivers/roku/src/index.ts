@@ -70,7 +70,7 @@ interface Input {
 const FORBIDDEN =
   'The Roku refused the command. On the TV, set Settings › System › Advanced system settings › Control by mobile apps › Network access to Default or Permissive.';
 
-/** Inputs with a Roku key of their own; the key also wakes a TV that is off. */
+/** Inputs with a Roku key of their own. A TV that is off ignores them: see `wake`. */
 const INPUT_KEYS: Record<string, string> = {
   hdmi1: 'InputHDMI1',
   hdmi2: 'InputHDMI2',
@@ -98,6 +98,9 @@ export function createRokuDriver(ctx: DriverContext, options: RokuOptions = {}):
   const burstMs = options.burstMs ?? 8_000;
   const appsRefreshMs = options.appsRefreshMs ?? 60_000;
   const keyGapMs = options.keyGapMs ?? 120;
+  // Short of the 4 s after which panels drop a pending command.
+  const wakeMs = 2_500;
+  const wakePollMs = 250;
 
   let settings: Settings | undefined;
   /** Bumped on every init and destroy, so a poll from an old connection reports nothing. */
@@ -237,6 +240,22 @@ export function createRokuDriver(ctx: DriverContext, options: RokuOptions = {}):
   const press = (rokuKey: string) => request('POST', `/keypress/${encodeURIComponent(rokuKey)}`);
   const launch = (appId: string) => request('POST', `/launch/${encodeURIComponent(appId)}`);
 
+  /**
+   * Turn a TV that is off on, and wait until it says so; true if it had to. A real one (Roku OS
+   * 16) neither answers nor obeys an input key while it is off or for its first second on.
+   */
+  const wake = async (): Promise<boolean> => {
+    if (!isTv || power !== 'off') return false;
+    await press('PowerOn');
+    const deadline = Date.now() + wakeMs;
+    do {
+      await new Promise((resolve) => setTimeout(resolve, wakePollMs));
+      const now = parseDeviceInfo(await request('GET', '/query/device-info'));
+      if (powerStateOf(now['power-mode']) === 'on') return true;
+    } while (Date.now() < deadline);
+    throw new DriverError('timeout', 'The TV did not turn on');
+  };
+
   const requireEntity = (command: LocalCommand, key: string) => {
     if (command.entity !== key) {
       throw new DriverError('unsupported', `${command.entity} can’t ${command.capability}`);
@@ -308,14 +327,18 @@ export function createRokuDriver(ctx: DriverContext, options: RokuOptions = {}):
             const input = inputs().find((i) => i.id === option);
             if (!input) throw new DriverError('invalid_params', `The TV has no input "${option}"`);
             const key = INPUT_KEYS[input.id];
-            await (key ? press(key) : launch(input.rokuId));
+            // Just after waking, the TV takes a launch but not yet the key.
+            const woken = await wake();
+            await (key && !woken ? press(key) : launch(input.rokuId));
           } else if (command.entity === TV_ENTITY.apps && settings?.apps) {
             if (option === TV_HOME_OPTION) {
+              await wake();
               await press('Home');
             } else {
               if (!channels().some((app) => app.id === option)) {
                 throw new DriverError('invalid_params', `No app "${option}" is installed`);
               }
+              await wake();
               await launch(option);
             }
           } else {

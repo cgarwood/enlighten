@@ -189,6 +189,17 @@ describe('Roku driver', () => {
     ).rejects.toMatchObject({ code: 'invalid_params' });
   });
 
+  it('turns a TV that is off on before choosing an input', async () => {
+    roku.powerMode = 'Ready';
+    const record = await start();
+    expect(record.state.get('tv/power')).toEqual({ state: 'off' });
+    await driver!.handleCommand(command('tv', 'source-select', 'select', { option: 'hdmi2' }));
+    expect(roku.posts).toEqual(['/keypress/PowerOn', '/launch/tvinput.hdmi2']);
+    await until(
+      () => (record.state.get('tv/source-select') as { selected: string }).selected === 'hdmi2',
+    );
+  });
+
   it('leaves out the apps entity when the admin turns it off', async () => {
     const record = await start({ apps: false });
     expect(record.entities.map((e) => e.key)).toEqual(['tv']);

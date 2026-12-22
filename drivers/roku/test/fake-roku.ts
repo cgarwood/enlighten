@@ -80,7 +80,8 @@ export class FakeRoku {
         const app = this.apps.find((a) => a.id === this.active);
         const main = app
           ? `<app id="${app.id}" type="${app.type}" version="1.0.0">${escape(app.name)}</app>`
-          : '<app>Roku</app>';
+          : // As Roku OS 16 reports it; older versions send `<app>Roku</app>`.
+            '<app id="562859" type="home" version="1.0.0">Roku Dynamic Menu</app>';
         const saver = this.screensaver
           ? '<screensaver id="55545" type="ssvr" version="2.0.1">Default screensaver</screensaver>'
           : '';
@@ -95,11 +96,12 @@ export class FakeRoku {
       const [, verb, arg = ''] = url.split('/');
       if (verb === 'keypress') {
         if (arg === 'PowerOn') this.powerMode = 'PowerOn';
-        else if (arg === 'PowerOff') this.powerMode = 'DisplayOff';
+        else if (arg === 'PowerOff') this.powerMode = 'Ready';
+        // While off, a real TV neither obeys an input key nor answers.
+        else if (arg.startsWith('Input') && this.powerMode !== 'PowerOn') return;
         else if (arg === 'Home') this.active = null;
         else if (arg.startsWith('Input')) {
           const input = { InputTuner: 'dtv', InputAV1: 'cvbs' }[arg] ?? arg.slice(5).toLowerCase();
-          this.powerMode = 'PowerOn';
           this.active = `tvinput.${input}`;
         }
         return res.writeHead(200).end();

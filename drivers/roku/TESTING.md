@@ -59,12 +59,28 @@ selects the input. This is step 3 of PLAN.md's Sunday power-on.
 
 ## Findings
 
-Nothing yet. Record the date, model, Roku OS version, and the answer to each step.
+2026-12-22, three PN70-R851-26U TVs, Roku OS 16.0.4. Reading on all three, commands on one:
+
+- Device info, inputs and apps read as expected. Inputs map to `hdmi1` to `hdmi3`, `av1` and
+  `tuner`; Live TV is `tvinput.dtv`.
+- Pressing Home shows no app id for about half a second, then app 562859 "Roku Dynamic Menu" of type
+  `home`. The driver didn't know that type and now treats it as the home screen.
+- Going back to HDMI 1 with the remote showed at once.
+
+- **Off** is `power-mode` `Ready`, and the TV keeps answering (checked for about 10 s). Off and on are each
+  confirmed within 0.6 s; after power on it returns to its last input in about a second.
+- Inputs are confirmed in 1.6 to 2.8 s, passing through the home screen, so `apps` shows Home briefly.
+- **An input key does not wake a TV that is off:** no answer, and it stays off. For about the first
+  second after `PowerOn` the key gets no answer either. `PowerOn`, wait for `PowerOn` to be reported, then
+  `/launch/tvinput.hdmi2` works in about a second, and the driver now does that.
+- Volume and mute keys are accepted; nobody checked that all three presses counted.
+
+Not checked yet: a renamed input, a long time off (step 1.4), steps 2.6, 3 and 4.
 
 | Question                                     | Step | Driver assumption                                       |
 | -------------------------------------------- | ---- | ------------------------------------------------------- |
 | `power-mode` when off                        | 1.3  | `DisplayOff`, `Ready`, `Suspend` or `Headless` mean off |
 | Still answers after a long time off?         | 1.4  | Yes, with Fast TV start                                 |
 | Ids of renamed inputs and Live TV            | 1.2  | Unchanged; `tvinput.dtv`                                |
-| Do input keys wake a TV that is off?         | 2.3  | Yes                                                     |
+| Do input keys wake a TV that is off?         | 2.3  | No (real TV): power on first, then launch               |
 | Are key presses 120 ms apart all registered? | 2.5  | Yes                                                     |

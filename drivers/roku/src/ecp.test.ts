@@ -49,6 +49,12 @@ describe('ECP parsing', () => {
         '<active-app><app>Roku</app><screensaver id="5" type="ssvr" version="1">Aquarium</screensaver></active-app>',
       ),
     ).toBeNull();
+    // A real TV with Roku OS 16.0.4.
+    expect(
+      parseActiveApp(
+        '<active-app><app id="562859" type="home" version="1.0.0">Roku Dynamic Menu</app></active-app>',
+      ),
+    ).toBeNull();
     expect(
       parseActiveApp(
         '<active-app><app id="12" type="appl" version="4.1">Netflix</app></active-app>',

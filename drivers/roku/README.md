@@ -47,8 +47,10 @@ models whose remote can beep.
   command, and the app list and input names every minute. Two failed reads in a row mark the
   device disconnected, and it reconnects with backoff.
 - **Power** uses the `PowerOn` and `PowerOff` keys. `power.set standby` is the same as off.
-- **Inputs** use Roku's input keys (`InputHDMI1`, `InputTuner`, …), which also turn on a TV
-  that is off. Other inputs are launched as apps (`/launch/tvinput.hdmi5`).
+- **Inputs** use Roku's input keys (`InputHDMI1`, `InputTuner`, …). Other inputs are launched as apps
+  (`/launch/tvinput.hdmi5`).
+- **From off:** a TV that is off ignores input keys, so choosing an input or app first presses
+  `PowerOn`, waits until the TV says it is on, then launches the input or app.
 - **Apps** are launched with `/launch/<id>`; `home` presses Home.
 
 From a dashboard, buttons can press keys:
@@ -65,11 +67,12 @@ From a dashboard, buttons can press keys:
 
 ## Not verified
 
-Built from Roku's ECP documentation and tested against a fake TV built from the same
-documentation; not yet run against a real Roku. Things to check on real hardware:
+Power, inputs, apps and keys work on a real PN70-R851-26U with Roku OS 16.0.4 (2026-12-22); the
+details are in [TESTING.md](TESTING.md#findings). Still to check:
 
-- the `power-mode` values each model reports when off (`DisplayOff`, `Ready`, `Suspend`);
-- that the input keys wake a TV that is off on every model;
-- the IDs that `/query/apps` gives renamed inputs and the Live TV input.
+- other models: the `power-mode` each reports when off, and waking into an input;
+- a TV that has been off for a long time;
+- the IDs that `/query/apps` gives renamed inputs;
+- whether every repeated volume press counts (the Roku reports no volume).
 
-See [TESTING.md](TESTING.md) for the plan to check these on a real TV.
+See [TESTING.md](TESTING.md) for the plan to check these.
