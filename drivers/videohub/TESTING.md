@@ -64,7 +64,16 @@ Below, `CMD` stands for `node packages/server/scripts/command.ts`, and the devic
 
 ## Findings
 
-Nothing yet. Record the date, model, software version, and the answer to each step.
+2026-12-22, Smart Videohub 20 x 20, protocol 2.7 (steps 1 to 3, in part):
+
+- Device, both label blocks, locks and routing all arrive within 60 ms, then `CONFIGURATION`
+  (`Take Mode: true`) and `END PRELUDE`, which the driver ignores.
+- `PING:` is answered with `ACK`.
+- Reroutes made elsewhere arrive as a routing block holding only the changed output.
+
+- The driver's route changes are accepted and confirmed within 60 ms. An unknown input is refused.
+
+Not checked yet: accented labels, renames, locks, and reconnecting.
 
 | Question                                      | Step | Driver assumption                     |
 | --------------------------------------------- | ---- | ------------------------------------- |
