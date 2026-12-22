@@ -32,6 +32,12 @@ export class RateLimiter {
     if (this.#counts.size > 10_000) this.#prune();
   }
 
+  /** Take back one counted event, e.g. an attempt that turned out to be a correct password. */
+  refund(key: string): void {
+    const entry = this.#entry(key);
+    if (entry && entry.count > 0) entry.count--;
+  }
+
   reset(key: string): void {
     this.#counts.delete(key);
   }

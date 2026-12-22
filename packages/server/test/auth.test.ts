@@ -6,7 +6,15 @@ import net from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AuthStatus, PairingStatus, PanelInfo, UserInfo } from '@enlighten/core';
 import { CLOSE_UNAUTHORIZED } from '../src/auth/principal.ts';
-import { Http, is, SETUP_CODE, startServer, TestClient, type RunningServer } from './helpers.ts';
+import {
+  Http,
+  is,
+  SETUP_CODE,
+  setUpAdmin,
+  startServer,
+  TestClient,
+  type RunningServer,
+} from './helpers.ts';
 
 describe('accounts and panels', () => {
   let running: RunningServer;
@@ -260,5 +268,28 @@ describe('accounts and panels', () => {
       password: 'admin-password',
     });
     expect(correct.status).toBe(429);
+  });
+});
+
+describe('the sign-in limit', () => {
+  let running: RunningServer;
+  const login = (password: string) =>
+    new Http(running.base).post('/api/auth/login', { username: 'admin', password });
+
+  beforeAll(async () => {
+    running = await startServer();
+    await setUpAdmin(new Http(running.base));
+  });
+  afterAll(() => running?.server.close());
+
+  it('does not count correct passwords', async () => {
+    for (let i = 0; i < 12; i++) expect((await login('admin-password')).status).toBe(200);
+  });
+
+  it('counts guesses sent all at once', async () => {
+    const results = await Promise.all(Array.from({ length: 40 }, (_, i) => login(`guess${i}`)));
+    const statuses = results.map((r) => r.status);
+    expect(statuses.filter((s) => s === 401)).toHaveLength(10);
+    expect(statuses.filter((s) => s === 429)).toHaveLength(30);
   });
 });

@@ -249,11 +249,13 @@ export async function registerAuth(app: FastifyInstance, options: AuthRoutesOpti
     const key = `login:${request.ip}`;
     const wait = signInLimiter.blocked(key);
     if (wait) return tooMany(reply, wait);
+    // Counted before the slow password check, so guesses sent all at once are counted too.
+    signInLimiter.hit(key);
     const user = await auth.verifyLogin(body.data.username, body.data.password);
     if (!user) {
-      signInLimiter.hit(key);
       return reply.code(401).send({ error: 'Wrong username or password' });
     }
+    signInLimiter.refund(key);
     startSession(request, reply, user.id);
     log.info(`${user.username} signed in from ${request.ip}`);
     const status: AuthStatus = { setupRequired: false, principal: { kind: 'user', user } };
@@ -276,13 +278,14 @@ export async function registerAuth(app: FastifyInstance, options: AuthRoutesOpti
     const key = `login:${request.ip}`;
     const wait = signInLimiter.blocked(key);
     if (wait) return tooMany(reply, wait);
+    signInLimiter.hit(key);
     if (!(await auth.verifyLogin(user.username, body.data.currentPassword))) {
-      signInLimiter.hit(key);
       return reply.code(403).send({
         error: 'Current password is wrong',
         fields: { currentPassword: 'Wrong password' },
       });
     }
+    signInLimiter.refund(key);
     try {
       await auth.updateUser(
         user.id,

@@ -17,16 +17,33 @@ export interface ScryptCost {
 export const DEFAULT_SCRYPT_COST: ScryptCost = { N: 2 ** 15, r: 8, p: 1 };
 const KEY_LENGTH = 32;
 
-function derive(password: string, salt: Buffer, cost: ScryptCost): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    scrypt(
-      password.normalize('NFKC'),
-      salt,
-      KEY_LENGTH,
-      { ...cost, maxmem: 256 * cost.N * cost.r },
-      (error, key) => (error ? reject(error) : resolve(key)),
-    );
-  });
+/**
+ * Each hash holds about 32 MB and one of Node's few worker threads while it runs, so only this
+ * many run at once; the rest wait their turn.
+ */
+const MAX_CONCURRENT_HASHES = 2;
+let hashing = 0;
+const waiting: (() => void)[] = [];
+
+async function derive(password: string, salt: Buffer, cost: ScryptCost): Promise<Buffer> {
+  // A finished hash hands its place straight to the next in line, so `hashing` stays the same.
+  if (hashing >= MAX_CONCURRENT_HASHES) await new Promise<void>((resolve) => waiting.push(resolve));
+  else hashing++;
+  try {
+    return await new Promise<Buffer>((resolve, reject) => {
+      scrypt(
+        password.normalize('NFKC'),
+        salt,
+        KEY_LENGTH,
+        { ...cost, maxmem: 256 * cost.N * cost.r },
+        (error, key) => (error ? reject(error) : resolve(key)),
+      );
+    });
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else hashing--;
+  }
 }
 
 export async function hashPassword(
