@@ -169,6 +169,25 @@ describe('DriverHost', () => {
     expect(statuses().at(-1)).toBe('authentication_failure: 401');
   });
 
+  it('does not let a warning stand for a connection that failed', async () => {
+    host = new DriverHost({
+      send: (m) => sent.push(m),
+      load: async () => ({
+        manifest: { id: 'a', name: 'A', version: '1', configFields: [] },
+        create: (ctx) => ({
+          init: async () => {
+            ctx.updateStatus('unknown_warning', 'Refused');
+            throw new Error('403');
+          },
+          destroy: async () => {},
+          handleCommand: async () => {},
+        }),
+      }),
+    });
+    await start();
+    expect(statuses()).toEqual(['connecting', 'connection_failure: 403']);
+  });
+
   it('reconnects after the driver reports a lost connection', async () => {
     await start();
     driver.ctx.connectionLost('Socket closed');

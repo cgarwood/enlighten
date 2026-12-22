@@ -199,6 +199,20 @@ describe('Roku driver', () => {
     expect(record.statuses).toContain('unknown_warning');
   });
 
+  it('clears the warning once a command works, not when only polling does', async () => {
+    const record = await start({ pollInterval: 1 });
+    roku.forbidCommands = true;
+    const home = command('tv', 'remote', 'press', { key: 'home' });
+    await expect(driver!.handleCommand(home)).rejects.toThrow();
+    const polls = roku.queries;
+    await until(() => roku.queries > polls + 2);
+    expect(record.statuses.at(-1)).toBe('unknown_warning');
+
+    roku.forbidCommands = false;
+    await driver!.handleCommand(home);
+    expect(record.statuses.at(-1)).toBe('ok');
+  });
+
   it('gives a streaming player only a remote and apps', async () => {
     roku.isTv = false;
     const record = await start();

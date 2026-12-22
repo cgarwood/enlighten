@@ -516,16 +516,23 @@ export function createOnyxDriver(timings: Partial<OnyxTimings> = {}) {
             ctx.updateStatus('bad_config', (error as Error).message);
             throw error;
           }
+          const target = `${host}:${port}`;
           host = String(config.host ?? '');
           port = Number(config.port ?? DEFAULT_PORT);
+          // ONYX's own server can't say what is on, so what was asked for before a dropped
+          // connection is still the best answer, however many attempts reconnecting takes.
+          // Forgetting it would show a running cuelist as off, and turning it "on" would step it
+          // to its next cue.
+          if (server !== 'onyx' || target !== `${host}:${port}`) {
+            holds.clear();
+            levels.clear();
+          }
           pollMs = t.pollMs ?? Number(config.pollMs ?? 1000);
           fadeMs = t.fadeMs ?? Number(config.fadeSeconds ?? 10) * 1000;
           server = 'onyx';
           parser = new ReplyParser();
           listed = new Map();
           active = new Set();
-          holds.clear();
-          levels.clear();
           onyxRunning = undefined;
           published = '';
           shown = [];
@@ -595,6 +602,9 @@ export function createOnyxDriver(timings: Partial<OnyxTimings> = {}) {
           if (!alive) throw new Error(`${host}:${port} closed the connection`);
 
           if (server === 'manager') {
+            // Manager says what is on; nothing remembered from ONYX's own server applies.
+            holds.clear();
+            levels.clear();
             nextListAt = Date.now() + t.listEveryMs;
             publishEntities();
             ctx.log(

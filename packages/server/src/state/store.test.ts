@@ -49,6 +49,18 @@ describe('StateStore', () => {
     });
   });
 
+  it('keeps entities usable while the device only has a warning', () => {
+    store.setDeviceEntities('mixer', [channel('ch1')]);
+    store.setDeviceStatus('mixer', 'unknown_warning', 'Firmware is out of date');
+    expect(store.get(CH1)?.availability).toEqual({ online: true });
+    expect(store.deviceStatus('mixer')).toEqual({
+      status: 'unknown_warning',
+      message: 'Firmware is out of date',
+    });
+    store.setDeviceStatus('mixer', 'unknown_error', 'Crashed');
+    expect(store.get(CH1)?.availability.online).toBe(false);
+  });
+
   it('stores valid state, emits it once, and ignores repeats', () => {
     store.setDeviceEntities('mixer', [channel('ch1')]);
     events.length = 0;

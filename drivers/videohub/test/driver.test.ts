@@ -131,6 +131,18 @@ describe('Videohub driver against a fake router', () => {
     await eventually(() => expect(record.availability.get('out-3')).toEqual({ online: true }));
   });
 
+  it('is disconnected while the server has no router, and recovers when it is back', async () => {
+    await connect();
+    hub.broadcast('VIDEOHUB DEVICE', ['Device present: false']);
+    await eventually(() => expect(record.statuses.at(-1)).toMatch(/^disconnected: No router/));
+    hub.broadcast('VIDEOHUB DEVICE', [
+      'Device present: true',
+      'Video inputs: 4',
+      'Video outputs: 3',
+    ]);
+    await eventually(() => expect(record.statuses.at(-1)).toBe('ok'));
+  });
+
   it('reports a NAK as a device error', async () => {
     await connect();
     hub.refuseChanges = true;

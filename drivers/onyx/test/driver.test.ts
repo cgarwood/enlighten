@@ -55,6 +55,7 @@ const cmd = (entity: string, capability: string, action: string, params = {}) =>
 
 describe('ONYX driver', () => {
   let fake: FakeOnyx;
+  let port: number;
   let driver: DriverInstance;
   let record: ReturnType<typeof recordingContext>['record'];
 
@@ -67,7 +68,7 @@ describe('ONYX driver', () => {
     fake.cuelists.set(1, 'Walk-in');
     fake.cuelists.set(2, 'Worship');
     fake.cuelists.set(101, 'House');
-    const port = await fake.listen();
+    port = await fake.listen();
     const { ctx, record: r } = recordingContext();
     record = r;
     driver = createOnyxDriver({
@@ -284,6 +285,23 @@ describe('ONYX driver', () => {
       await driver.handleCommand(cmd('release-all-dimmer-first', 'trigger', 'fire'));
       expect([on(1), on(2)]).toEqual([false, false]);
       await eventually(() => expect(fake.received).toEqual(['QLList', 'GQL 1', 'GQL 2', 'RAQLDF']));
+    });
+
+    it('remembers what it asked for when the connection drops', async () => {
+      await start('onyx', { cuelists: '1-2' });
+      await driver.handleCommand(cmd('cuelist-1', 'switch', 'set', { on: true }));
+      await driver.destroy();
+      // A console that is restarting refuses a few attempts first.
+      const config = { host: '127.0.0.1', port, cuelists: '1-2' };
+      await fake.close();
+      await expect(driver.init(config, {})).rejects.toThrow();
+      await driver.destroy();
+      fake = new FakeOnyx('onyx');
+      await fake.listen(port);
+      await driver.init(config, {});
+      expect([on(1), on(2)]).toEqual([true, false]);
+      await driver.handleCommand(cmd('cuelist-1', 'switch', 'set', { on: true }));
+      expect(fake.received).not.toContain('GQL 1');
     });
 
     it('says what to do when no cuelists are listed', async () => {

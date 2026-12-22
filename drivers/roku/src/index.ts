@@ -108,6 +108,8 @@ export function createRokuDriver(ctx: DriverContext, options: RokuOptions = {}):
   let polling = false;
   let burstUntil = 0;
   let misses = 0;
+  /** The kind of request the Roku last refused, until one like it works again. */
+  let refused: 'GET' | 'POST' | undefined;
 
   let info: Record<string, string> = {};
   let isTv = false;
@@ -134,11 +136,17 @@ export function createRokuDriver(ctx: DriverContext, options: RokuOptions = {}):
     }
     const text = await response.text();
     if (response.status === 403) {
+      refused = method;
       ctx.updateStatus('unknown_warning', FORBIDDEN);
       throw new DriverError('device_error', FORBIDDEN);
     }
     if (!response.ok) {
       throw new DriverError('device_error', `The Roku answered ${response.status} to ${path}`);
+    }
+    // Queries can work while commands are refused, so only a command clears a refused command.
+    if (refused === method) {
+      refused = undefined;
+      ctx.updateStatus('ok');
     }
     return text;
   };
@@ -254,6 +262,7 @@ export function createRokuDriver(ctx: DriverContext, options: RokuOptions = {}):
       settings = parsed;
       const mine = ++generation;
       misses = 0;
+      refused = undefined;
       burstUntil = 0;
       polling = false;
 

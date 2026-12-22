@@ -103,6 +103,11 @@ only for something more specific, such as `authentication_failure`, `bad_config`
 `unknown_warning` like "firmware is out of date". A failure status you set before `init`
 rejects is kept.
 
+A device with an `unknown_warning` counts as connected: its entities stay online and take
+commands. Report `ok` once the problem is gone, or the warning stays. If the device can't be used,
+say `disconnected` or one of the failure statuses instead. A warning reported during `init` is
+shown once `init` resolves, and dropped if it rejects.
+
 ## The context
 
 | Call                                        | Purpose                                                                                                                   |

@@ -19,7 +19,7 @@ import {
   type Trigger,
 } from '@enlighten/core/automation';
 import { entityView, expressionRefs, mapKey, readPath } from '@enlighten/core/dashboard';
-import type { StoreEvent } from '../state/store.ts';
+import { isConnectedStatus, type StoreEvent } from '../state/store.ts';
 import { onWeekday } from './conditions.ts';
 import { asList, matchesAny, template, type EngineContext } from './context.ts';
 
@@ -310,10 +310,10 @@ export function armTrigger(ctx: EngineContext, trigger: Trigger, fire: Fire): Di
       }
       const holds = new Holds(trigger.for === undefined ? undefined : durationToMs(trigger.for));
       const wanted = trigger.to === 'connected';
-      let last = ctx.store.deviceStatus(deviceId)?.status === 'ok';
+      let last = isConnectedStatus(ctx.store.deviceStatus(deviceId)?.status);
       const unsubscribe = ctx.store.subscribe((event) => {
         if (event.type !== 'device-status' || event.deviceId !== deviceId) return;
-        const now = event.status === 'ok';
+        const now = isConnectedStatus(event.status);
         if (now === last) return;
         last = now;
         if (now === wanted) {

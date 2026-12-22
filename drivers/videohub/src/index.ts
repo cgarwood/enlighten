@@ -62,6 +62,8 @@ export function createVideohubDriver(timings: Partial<VideohubTimings> = {}) {
       /** ACK/NAK replies arrive in the order commands were sent, so a queue matches them. */
       let replies: PendingReply[] = [];
       let ready = false;
+      /** The server answers but has no router behind it, so nothing can be switched. */
+      let absent = false;
 
       let device: DeviceInfo | undefined;
       const inputLabels = new Map<number, string>();
@@ -132,10 +134,15 @@ export function createVideohubDriver(timings: Partial<VideohubTimings> = {}) {
             device = message.device;
             seen.add('device');
             if (!device.present) {
-              ctx.updateStatus('unknown_warning', `No router attached (${device.presence})`);
-            } else if (ready) {
-              // A different router was attached; the server will resend every block.
-              publishAll();
+              absent = true;
+              ctx.updateStatus('disconnected', `No router attached (${device.presence})`);
+              return;
+            }
+            // A different router may be attached; the server will resend every block.
+            if (ready) publishAll();
+            if (absent) {
+              absent = false;
+              ctx.updateStatus('ok');
             }
             return;
           case 'input-labels':
@@ -202,6 +209,7 @@ export function createVideohubDriver(timings: Partial<VideohubTimings> = {}) {
           const host = String(config.host ?? '');
           const port = Number(config.port ?? 9990);
           ready = false;
+          absent = false;
           parser = new BlockParser();
           seen.clear();
           device = undefined;

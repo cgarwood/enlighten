@@ -12,6 +12,8 @@ either; it works out which one it reached:
 
 Manager answers with a welcome banner naming itself and answers `QLList`; ONYX's own server
 does neither. When Enlighten reaches ONYX's own server it says so in the device's status.
+It remembers what it last asked for if the connection drops, but not when Enlighten restarts:
+every cuelist then shows as off until it is used.
 
 ## Setting up ONYX
 

@@ -397,8 +397,16 @@ export class StateStore {
   }
 }
 
+/**
+ * Whether a device with this status is connected and can be used. A warning is something for an
+ * admin to look into ("firmware is out of date"), not a lost connection.
+ */
+export function isConnectedStatus(status: DeviceStatus | undefined): boolean {
+  return status === 'ok' || status === 'unknown_warning';
+}
+
 function availabilityFor(device: DeviceRecord, override: Availability | undefined): Availability {
-  if (device.status !== 'ok') {
+  if (!isConnectedStatus(device.status)) {
     return { online: false, reason: device.message ?? STATUS_REASONS[device.status] };
   }
   return override ?? { online: true };

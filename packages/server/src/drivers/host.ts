@@ -70,6 +70,8 @@ export class DriverHost {
   #retryTimer: NodeJS.Timeout | undefined;
   /** The last status the driver itself reported during the current attempt. */
   #driverStatus: DriverStatus | undefined;
+  /** A warning reported while connecting, sent once connected: a warned device counts as usable. */
+  #heldWarning: { message: string | undefined } | undefined;
   #telemetry = new Map<string, TelemetryItem>();
   #telemetryTimer: NodeJS.Timeout | undefined;
   #subscriptions: EventSubscription[] = [];
@@ -157,6 +159,11 @@ export class DriverHost {
       updateStatus: (status, message) => {
         if (!live()) return;
         this.#driverStatus = status;
+        this.#heldWarning = undefined;
+        if (status === 'unknown_warning' && this.#phase === 'connecting') {
+          this.#heldWarning = { message };
+          return;
+        }
         this.#status(status, message);
       },
       setEntities: (entities) => {
@@ -189,6 +196,7 @@ export class DriverHost {
     const generation = ++this.#generation;
     this.#phase = 'connecting';
     this.#driverStatus = undefined;
+    this.#heldWarning = undefined;
     this.#status('connecting');
 
     try {
@@ -213,6 +221,9 @@ export class DriverHost {
     if (this.#driverStatus === undefined || this.#driverStatus === 'connecting') {
       this.#status('ok');
     }
+    const warning = this.#heldWarning as { message: string | undefined } | undefined;
+    this.#heldWarning = undefined;
+    if (warning) this.#status('unknown_warning', warning.message);
     this.#notifySubscriptions();
   }
 
@@ -395,7 +406,13 @@ export class DriverHost {
 }
 
 function isFailureStatus(status: DriverStatus | undefined): status is DriverStatus {
-  return status !== undefined && status !== 'ok' && status !== 'connecting';
+  return (
+    status !== undefined &&
+    status !== 'ok' &&
+    status !== 'connecting' &&
+    // Would show a device that couldn't be reached as usable.
+    status !== 'unknown_warning'
+  );
 }
 
 function describeError(error: unknown): string {
