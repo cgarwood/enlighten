@@ -31,7 +31,7 @@ import { readRaw, writeRaw } from './dashboards/raw.ts';
 import { AssetCache } from './drivers/assets.ts';
 import { DeviceError, DeviceManager } from './drivers/device-manager.ts';
 import type { DeviceProcessOptions } from './drivers/device-process.ts';
-import { builtInDrivers, type DriverRegistry } from './drivers/registry.ts';
+import { builtInDrivers, DriverRegistry, moduleDrivers } from './drivers/registry.ts';
 import type { Logger } from './logger.ts';
 import { StateStore } from './state/store.ts';
 import { ClientSession } from './ws/session.ts';
@@ -45,6 +45,8 @@ export interface ServerOptions {
   webDir?: string;
   logLevel?: string;
   drivers?: DriverRegistry;
+  /** Folder of installed Companion modules, each of which becomes a driver. */
+  modulesDir?: string;
   commandTimeoutMs?: number;
   processOptions?: Partial<DeviceProcessOptions>;
   /**
@@ -138,7 +140,15 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
   });
   const { site, room } = config.getSettings();
   const state = new StateStore({ site: site.id, room: room.id }, log.child({ component: 'state' }));
-  const drivers = options.drivers ?? builtInDrivers();
+  const modules = options.modulesDir
+    ? moduleDrivers(options.modulesDir)
+    : { drivers: [], problems: [] };
+  for (const problem of modules.problems) log.warn(`Companion module not usable: ${problem}`);
+  // Native drivers first: they are the ones to use where there is a choice.
+  const drivers = new DriverRegistry([
+    ...(options.drivers ?? builtInDrivers()).list(),
+    ...modules.drivers,
+  ]);
   const devices = new DeviceManager({
     config,
     state,

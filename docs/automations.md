@@ -266,6 +266,7 @@ services. Nothing is defined on the device beforehand.
 | `rosstalk.send`          | `command`: one line, e.g. `GPI 5`, `CC 2:7`, `MEM 3:1`                                                                  |
 | `http.request`           | `method`, `path` (under the device's base URL), `query`, `headers`, `body`                                              |
 | `companion.press`        | `page`, `row`, `column` of a [Companion](../drivers/companion/README.md) button; also `down`, `up`, `rotate`, `setStep` |
+| `module.run`             | `action` and `options` of a [Companion module](../drivers/companion-module/README.md)                                   |
 | `power.set`              | `state: on` wakes a [Wake-on-LAN](../drivers/wake-on-lan/README.md) computer                                            |
 
 ```yaml

@@ -5,6 +5,7 @@
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import type { DriverManifest } from '@enlighten/core';
+import { driverManifest, installedModules } from '@enlighten/driver-companion-module/manifest';
 import { manifest as artnet } from '@enlighten/driver-artnet/manifest';
 import { manifest as atem } from '@enlighten/driver-atem/manifest';
 import { manifest as companion } from '@enlighten/driver-companion/manifest';
@@ -44,6 +45,22 @@ export class DriverRegistry {
   list(): RegisteredDriver[] {
     return [...this.#drivers.values()];
   }
+}
+
+/**
+ * A driver for each Companion module installed in a folder, and what is wrong with those that
+ * can't be used. The module's folder travels in the URL its driver is loaded by.
+ */
+export function moduleDrivers(folder: string): { drivers: RegisteredDriver[]; problems: string[] } {
+  const { modules, problems } = installedModules(folder);
+  const entry = entryOf('@enlighten/driver-companion-module');
+  return {
+    drivers: modules.map((module) => ({
+      manifest: driverManifest(module),
+      entry: `${entry}?module=${encodeURIComponent(module.dir)}`,
+    })),
+    problems,
+  };
 }
 
 export function builtInDrivers(): DriverRegistry {

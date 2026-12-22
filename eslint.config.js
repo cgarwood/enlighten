@@ -26,5 +26,10 @@ export default tseslint.config(
       'vue/require-default-prop': 'off',
     },
   },
+  {
+    // Stand-ins for real Companion modules, many of which are CommonJS.
+    files: ['drivers/companion-module/test/fixtures/**'],
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
+  },
   prettier,
 );

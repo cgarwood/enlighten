@@ -1,0 +1,15 @@
+{
+  "id": "lamps-v2",
+  "name": "lamps",
+  "version": "1.0.0",
+  "type": "connection",
+  "manufacturer": "Test",
+  "products": ["Lamps 2"],
+  "runtime": {
+    "type": "node22",
+    "api": "nodejs-ipc",
+    "apiVersion": "2.2.2",
+    "entrypoint": "../main.js",
+    "permissions": { "filesystem": true }
+  }
+}

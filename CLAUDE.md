@@ -61,10 +61,11 @@ export ENLIGHTEN_USER=<admin> ENLIGHTEN_PASSWORD=<password>
 # PowerShell: $env:ENLIGHTEN_USER = '<admin>'; $env:ENLIGHTEN_PASSWORD = '<password>'
 node packages/server/scripts/command.ts list [text]
 node packages/server/scripts/command.ts watch <entity> [seconds]
+node packages/server/scripts/command.ts browse <entity> [path]
 node packages/server/scripts/command.ts send <entity> <capability.action> [name=value ...]
 ```
 
-It acts on real equipment. Ask the person to type the password in their own terminal, or to make a
+`send` acts on real equipment. Ask the person to type the password in their own terminal, or to make a
 temporary admin for testing. Set `ENLIGHTEN_URL` if the server isn't on http://127.0.0.1:3000.
 
 ### Read-only probes
@@ -80,7 +81,7 @@ Don't reopen these without the user.
 **Architecture**
 
 - Every driver runs in its own process, so a bad one can't take the system down. The driver interface
-  is shaped like Companion's, for a later Companion module host.
+  is shaped like Companion's, so Companion modules can run behind it.
 - An entity has at most one capability of each type. Power states are generic (`on`, `off`,
   `standby`, `turning-on`, `turning-off`, `unknown`).
 - Fast, lossy data (meters, timecode) goes through telemetry, not the state store.
@@ -96,6 +97,9 @@ Don't reopen these without the user.
 - _Generic drivers_ (MIDI, Art-Net, HTTP, RossTalk): what to send is written in automations, scripts
   and buttons, not set up per device. For input, the automation triggers **are** the listeners;
   nothing is declared twice. Art-Net reports only changes on watched channels.
+- _Companion modules_ ([driver](drivers/companion-module/README.md)): quick, basic access to gear
+  nobody here can test. Native drivers stay the goal, so don't polish single modules. Never start a
+  module with `isFirstInit: true`: it then ignores its settings and contacts its default address.
 - _TVs_: every TV driver uses `tvEntities()` and the shared input ids in `packages/core/src/tv.ts`,
   so other brands can follow Roku.
 - _ProPresenter_: live things are entity state, libraries are `browse` requests, and pictures go

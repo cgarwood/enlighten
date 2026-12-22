@@ -12,6 +12,7 @@
  *   ENLIGHTEN_DASHBOARDS  Folder of dashboard YAML (default <data>/dashboards; in demo mode
  *                         <data>/demo-dashboards, copied from examples/dashboards on first
  *                         start so the editor never rewrites the examples; delete it to reset)
+ *   ENLIGHTEN_MODULES     Folder of installed Companion modules (default <data>/companion-modules)
  *   ENLIGHTEN_DEMO        "true" (or the --demo flag) adds any missing simulated devices,
  *                         one per simulator profile
  *   ENLIGHTEN_SETUP_CODE  Code for creating the first admin (default: random, written to the
@@ -55,6 +56,7 @@ const server = await createServer({
   logLevel: env.LOG_LEVEL ?? 'info',
   dashboardsDir:
     env.ENLIGHTEN_DASHBOARDS ?? (demo ? demoDashboards() : path.join(dataDir, 'dashboards')),
+  modulesDir: env.ENLIGHTEN_MODULES ?? path.join(dataDir, 'companion-modules'),
   seedSimulator: demo,
   ...(env.ENLIGHTEN_TRUST_PROXY
     ? { trustProxy: env.ENLIGHTEN_TRUST_PROXY === 'true' ? true : env.ENLIGHTEN_TRUST_PROXY }

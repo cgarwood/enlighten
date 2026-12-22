@@ -682,6 +682,16 @@ const HttpActions = {
   }),
 };
 
+// --- module: anything a hosted Companion module can do, by the names the module gives it ---
+
+const ModuleActions = {
+  /** `options` left out get the module's defaults. The driver checks both against the module. */
+  run: z.strictObject({
+    action: z.string().min(1).max(500),
+    options: z.record(z.string(), z.unknown()).optional(),
+  }),
+};
+
 // --- catalog ----------------------------------------------------------------------------------
 
 type ActionSchemas = Record<string, z.ZodType>;
@@ -762,6 +772,7 @@ export const CAPABILITIES = {
   },
   http: { kind: 'momentary', meta: NoMeta, state: null, actions: HttpActions },
   companion: { kind: 'momentary', meta: NoMeta, state: null, actions: CompanionActions },
+  module: { kind: 'momentary', meta: NoMeta, state: null, actions: ModuleActions },
   button: { kind: 'state', meta: NoMeta, state: ButtonState, actions: ButtonActions },
   remote: { kind: 'momentary', meta: RemoteMeta, state: null, actions: RemoteActions },
 } as const satisfies Record<string, CapabilityDefinition>;

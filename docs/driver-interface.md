@@ -181,6 +181,7 @@ the widget's accent and icon unless the dashboard sets its own.
 | `http`          | none                                                                       | `request { method?, path?, body?, … }`                            | A request to the device's web API.                                                |
 | `remote`        | none                                                                       | `press { key, repeat? }`                                          | Remote-control keys; shared key names, accepted `keys` in metadata.               |
 | `companion`     | none                                                                       | `press`, `down`, `up`, `rotate { direction }`, `setStep { step }` | Companion's buttons; each action takes `page`, `row` and `column`.                |
+| `module`        | none                                                                       | `run { action, options? }`                                        | Anything a hosted Companion module can do, by the module's own names.             |
 | `button`        | `{ text, color, background, pressed, image? }`                             | `press`, `hold`, `release`, `rotate { direction }`                | A button on another system, as drawn there. Repeat `hold` each second while held. |
 
 The catalog, with full schemas, is in
@@ -326,8 +327,8 @@ unknown field types or repeated ids.
 
 ## How this maps to Companion
 
-The interface follows Companion's module model so that a later Companion module host can run
-Companion modules behind the same interface with a thin adapter:
+The interface follows Companion's module model, so that Companion modules can run behind it. The
+[module host](../drivers/companion-module/README.md) does that:
 
 | Companion `InstanceBase`                      | Enlighten                                                            |
 | --------------------------------------------- | -------------------------------------------------------------------- |
@@ -342,8 +343,10 @@ Companion modules behind the same interface with a thin adapter:
 | `setVariableDefinitions`, `setVariableValues` | Read-only capabilities such as `status` and `now-playing`            |
 
 Where they differ: Companion modules reconnect by themselves, while Enlighten drivers leave it
-to the host (unless they set `managesConnection`); and Enlighten actions are typed capability actions rather than free-form actions.
-Device-specific actions that fit no capability (ATEM macros, for example) are not covered yet.
+to the host (unless they set `managesConnection`); and Enlighten actions are typed capability actions
+rather than free-form actions. The module host passes a module's own actions through `module.run`.
+Device-specific actions of native drivers that fit no capability (ATEM macros, for example) are not
+covered yet.
 
 ## Testing a driver
 

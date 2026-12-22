@@ -82,9 +82,10 @@ what each role can do.
 | Variable                    | Default                     | Purpose                                                                                                                                    |
 | --------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `PORT`, `HOST`              | `3000`, `0.0.0.0`           | Where the server listens.                                                                                                                  |
-| `ENLIGHTEN_DATA`            | `data`                      | Folder for everything the server keeps. The next two are in it unless set themselves.                                                      |
+| `ENLIGHTEN_DATA`            | `data`                      | Folder for everything the server keeps. The next three are in it unless set themselves.                                                    |
 | `ENLIGHTEN_DB`              | `data/enlighten.db`         | SQLite file holding the device configuration.                                                                                              |
 | `ENLIGHTEN_DASHBOARDS`      | `data/dashboards`           | Config folder: dashboards, automations, scripts, scenes, help. Demo mode uses `data/demo-dashboards`.                                      |
+| `ENLIGHTEN_MODULES`         | `data/companion-modules`    | Installed [Companion modules](drivers/companion-module/README.md).                                                                         |
 | `ENLIGHTEN_SITE_NAME`       | `Example Church`      | Site name, used when the database is created.                                                                                              |
 | `ENLIGHTEN_ROOM_NAME`       | `Main Auditorium`           | Room name, used when the database is created.                                                                                              |
 | `ENLIGHTEN_WEB_DIR`         | `apps/web/dist`             | Built web app to serve.                                                                                                                    |
@@ -120,21 +121,22 @@ otherwise; see the comments in [docker-compose.yml](docker-compose.yml).
 
 ## Repository layout
 
-| Path                    | Contents                                                                                                                                                |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/core`         | Shared types: entities, capabilities, commands, the WS protocol                                                                                         |
-| `packages/driver-kit`   | What drivers share: connecting, HTTP requests, error texts, and test helpers                                                                            |
-| `packages/server`       | Fastify server: state store, command routing, driver processes                                                                                          |
-| `drivers/simulator`     | Fake devices for development, mirroring the real drivers' entities                                                                                      |
-| `drivers/videohub`      | Blackmagic Videohub routers (TCP 9990) ([hardware tests](drivers/videohub/TESTING.md))                                                                  |
-| `drivers/atem`          | Blackmagic ATEM switchers (via `atem-connection`) ([hardware tests](drivers/atem/TESTING.md))                                                           |
-| `drivers/propresenter`  | ProPresenter 7 over its network API ([setup and entities](drivers/propresenter/README.md))                                                              |
-| `drivers/dlive`         | Allen & Heath dLive over MIDI/TCP ([setup](drivers/dlive/README.md), [hardware tests](drivers/dlive/TESTING.md))                                        |
-| `drivers/homeassistant` | Home Assistant over its WebSocket API ([setup and entities](drivers/homeassistant/README.md))                                                           |
-| `drivers/roku`          | Roku TVs and players over ECP (HTTP 8060) ([setup and entities](drivers/roku/README.md), [hardware tests](drivers/roku/TESTING.md))                     |
-| `drivers/shelly`        | Shelly relays, switches and plugs over the local network ([setup and entities](drivers/shelly/README.md), [hardware tests](drivers/shelly/TESTING.md))  |
-| `apps/web`              | Browser UI: operator panel and admin pages (Vue 3, Tailwind)                                                                                            |
-| `docs/`                 | [Driver interface](docs/driver-interface.md), [client protocol](docs/protocol.md), [dashboards](docs/dashboards.md), [automations](docs/automations.md) |
+| Path                       | Contents                                                                                                                                                |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/core`            | Shared types: entities, capabilities, commands, the WS protocol                                                                                         |
+| `packages/driver-kit`      | What drivers share: connecting, HTTP requests, error texts, and test helpers                                                                            |
+| `packages/server`          | Fastify server: state store, command routing, driver processes                                                                                          |
+| `drivers/simulator`        | Fake devices for development, mirroring the real drivers' entities                                                                                      |
+| `drivers/videohub`         | Blackmagic Videohub routers (TCP 9990) ([hardware tests](drivers/videohub/TESTING.md))                                                                  |
+| `drivers/atem`             | Blackmagic ATEM switchers (via `atem-connection`) ([hardware tests](drivers/atem/TESTING.md))                                                           |
+| `drivers/propresenter`     | ProPresenter 7 over its network API ([setup and entities](drivers/propresenter/README.md))                                                              |
+| `drivers/dlive`            | Allen & Heath dLive over MIDI/TCP ([setup](drivers/dlive/README.md), [hardware tests](drivers/dlive/TESTING.md))                                        |
+| `drivers/homeassistant`    | Home Assistant over its WebSocket API ([setup and entities](drivers/homeassistant/README.md))                                                           |
+| `drivers/roku`             | Roku TVs and players over ECP (HTTP 8060) ([setup and entities](drivers/roku/README.md), [hardware tests](drivers/roku/TESTING.md))                     |
+| `drivers/shelly`           | Shelly relays, switches and plugs over the local network ([setup and entities](drivers/shelly/README.md), [hardware tests](drivers/shelly/TESTING.md))  |
+| `drivers/companion-module` | Runs Bitfocus Companion modules as drivers ([setup and limits](drivers/companion-module/README.md), [testing](drivers/companion-module/TESTING.md))     |
+| `apps/web`                 | Browser UI: operator panel and admin pages (Vue 3, Tailwind)                                                                                            |
+| `docs/`                    | [Driver interface](docs/driver-interface.md), [client protocol](docs/protocol.md), [dashboards](docs/dashboards.md), [automations](docs/automations.md) |
 
 Each configured device runs its driver in a separate process, so a crashing or hung driver
 takes only its own device offline. See [docs/driver-interface.md](docs/driver-interface.md)

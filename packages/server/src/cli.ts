@@ -1,9 +1,11 @@
 /**
- * Account recovery from the server's own machine, for when no admin can sign in.
+ * Things done from the server's own machine: account recovery, for when no admin can sign in, and
+ * installing Companion modules.
  *
  *   node src/cli.ts reset-password <username>   new random password; enables the account
  *   node src/cli.ts create-admin <username>     new admin with a random password
  *   node src/cli.ts list-users
+ *   node src/cli.ts install-module <file.tgz>  a Companion module; restart the server after
  *
  * Uses the same ENLIGHTEN_DATA and ENLIGHTEN_DB as the server and can run while the server does; the server
  * signs out the changed account's open connections within a minute. In Docker:
@@ -14,9 +16,11 @@ import path from 'node:path';
 import { AuthError, AuthStore } from './auth/auth-store.ts';
 import { newCode } from './auth/secrets.ts';
 import { ConfigStore } from './db/config-store.ts';
+import { installModule } from './drivers/install-module.ts';
 
 const [command, username] = process.argv.slice(2);
-const usage = 'Usage: cli.ts reset-password <username> | create-admin <username> | list-users';
+const usage =
+  'Usage: cli.ts reset-password <username> | create-admin <username> | list-users | install-module <file.tgz>';
 
 const config = new ConfigStore({
   path: process.env.ENLIGHTEN_DB ?? path.join(process.env.ENLIGHTEN_DATA ?? 'data', 'enlighten.db'),
@@ -55,6 +59,23 @@ async function run(): Promise<number> {
       const password = newCode(4);
       const user = await auth.createUser({ username, role: 'admin', password });
       console.log(`Created admin ${user.username} with password: ${password}`);
+      return 0;
+    }
+    case 'install-module': {
+      if (!username) {
+        console.error(usage);
+        return 1;
+      }
+      const folder =
+        process.env.ENLIGHTEN_MODULES ??
+        path.join(process.env.ENLIGHTEN_DATA ?? 'data', 'companion-modules');
+      const module = await installModule(username, folder).catch((error: Error) => error);
+      if (module instanceof Error) {
+        console.error(`Not installed. ${module.message}`);
+        return 1;
+      }
+      console.log(`Installed ${module.name}, version ${module.version}, in ${module.dir}`);
+      console.log('Restart the server, then add it under Admin › Devices.');
       return 0;
     }
     default:

@@ -1,10 +1,11 @@
 /**
- * Lists entities, sends one command and watches state on a running Enlighten server, from the
+ * Lists entities, browses them, sends one command and watches state on a running Enlighten server, from the
  * command line. For testing drivers, above all the ones whose commands take parameters (MIDI,
  * DMX, RossTalk, HTTP), without building a dashboard button first.
  *
  *   node packages/server/scripts/command.ts list [text]
  *   node packages/server/scripts/command.ts watch <entity> [seconds]
+ *   node packages/server/scripts/command.ts browse <entity> [path]
  *   node packages/server/scripts/command.ts send <entity> <capability.action> [name=value ...]
  *
  *   node packages/server/scripts/command.ts send lobby-tv/tv power.set state=on
@@ -12,7 +13,8 @@
  *
  * <entity> is `device/key` (the device's label as a slug, or its id), `script.<id>` and the
  * like, or a full id. Values are read as JSON where they parse (`fade=2`, `values=[255,0]`)
- * and as text otherwise. `send` prints the server's answer, then state changes for 3 s.
+ * and as text otherwise. `browse` reads one level of an entity that can be browsed (a media
+ * library, a Companion module's actions); give it a path it printed to go deeper. `send` prints the server's answer, then state changes for 3 s.
  *
  * Signs in with ENLIGHTEN_USER and ENLIGHTEN_PASSWORD. ENLIGHTEN_URL defaults to
  * http://127.0.0.1:3000. **A command reaches real equipment.**
@@ -28,9 +30,9 @@ function fail(message: string): never {
   process.exit(1);
 }
 
-if (!['list', 'watch', 'send'].includes(mode ?? '') || (mode !== 'list' && !ref)) {
+if (!['list', 'watch', 'browse', 'send'].includes(mode ?? '') || (mode !== 'list' && !ref)) {
   fail(
-    'Usage: command.ts list [text] | watch <entity> [seconds] | send <entity> <capability.action> [name=value ...]',
+    'Usage: command.ts list [text] | watch <entity> [seconds] | browse <entity> [path] | send <entity> <capability.action> [name=value ...]',
   );
 }
 const { ENLIGHTEN_USER: username, ENLIGHTEN_PASSWORD: password } = process.env;
@@ -110,6 +112,21 @@ if (matches.length > 1) {
 const entity = matches[0]!;
 console.log(describe(entity));
 console.log(`state: ${JSON.stringify(entity.state)}`);
+
+if (mode === 'browse') {
+  const result = next('an answer', (m) =>
+    m.type === 'browse-result' && m.id === 'cli' ? m : undefined,
+  );
+  const request = { entityId: entity.definition.id, path: rest[0] ?? null };
+  socket.send(JSON.stringify({ type: 'browse', id: 'cli', ...request }));
+  const answer = await result;
+  if (!answer.ok) fail(`refused: ${JSON.stringify(answer.error)}`);
+  console.log(`${answer.result.title}:`);
+  for (const { path, label, detail, folder } of answer.result.items) {
+    console.log(`  ${path}${folder ? ' >' : ''}  ${label}${detail ? `  (${detail})` : ''}`);
+  }
+  process.exit(0);
+}
 
 const started = Date.now();
 const stamp = () => `+${((Date.now() - started) / 1000).toFixed(3)}s`;

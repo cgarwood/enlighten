@@ -1,0 +1,24 @@
+{
+  "name": "@enlighten/driver-companion-module",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./manifest": "./src/manifest.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@companion-module/base-v1": "npm:@companion-module/base@1.15.1",
+    "@companion-module/host": "1.2.1",
+    "@enlighten/core": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@companion-module/base": "2.2.2",
+    "@enlighten/driver-kit": "workspace:*"
+  }
+}
