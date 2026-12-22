@@ -129,7 +129,8 @@ Every device in the main auditorium has a usable network protocol, and most repo
 | Blackmagic Videohub | Text protocol, TCP port 9990 | Route input to output, labels | Full routing table, pushed on change | 1 |
 | Roku TVs | ECP (HTTP, port 8060) | Power, input, app launch, keypress | Polled: power, active app | 1 |
 | Onyx | Telnet remote | Cuelist go, release, pause; playback level | To verify: active cuelist status | 1 |
-| Music on the Mac Mini | Small host agent on the Mac, scripting Music and Spotify through AppleScript | Play, pause, next, playlist select, volume | Now playing, position, state | 1 |
+| Music | Spotify Web API and/or Music Assistant (WebSocket API) | Play, pause, next, playlist select, volume | Now playing, position, state | 1 |
+| Mac and Windows computers | Workstation agent (see [Workstation agent](#workstation-agent)) | Power, apps, windows, screens, sound, messages, preset commands and input | Running apps, locked, idle time, signed-in user, sound, health | 1 |
 | Bitfocus Companion | Companion HTTP API (button press) | Press existing Companion buttons during migration | None | 1 (bridge) |
 | Home Assistant | HA WebSocket API | Lights, switches, smart plugs, climate | Full live state | 1 |
 | Wake-on-LAN | Magic packet | Wake PCs (Onyx PC, both ProPresenter machines) | None (pair with a ping check) | 1 |
@@ -140,11 +141,57 @@ Every device in the main auditorium has a usable network protocol, and most repo
 
 **Notes on the current setup**
 
-- **Music.** iTunes/Music and Spotify both run on the Mac Mini. A lightweight host agent on that Mac exposes them to the server. Music works offline; Spotify needs internet, so panels show it as unavailable when the connection is down.
+- **Music.** Spotify’s Web API controls Spotify on whichever computer or speaker is playing; it needs internet and a Premium account. Music Assistant plays Spotify, other services and local files, and is controlled over the local network. Either can be used, or both. When the internet is down, panels show Spotify as unavailable and local files keep playing.
 - **Two ProPresenter machines.** One runs the side screens (slides, lower thirds) and the other the LED wall backdrop; neither is the music Mac. Each is its own device, so a panel can target either one or both, and the power-on sequence wakes both.
 - **Onyx DMX output.** The Onyx PC stays on, but the NX-Wing that outputs DMX does not. Putting the NX-Wing on a smart plug (through Home Assistant) lets the power-on sequence bring it up.
 - **Companion migration.** Companion currently powers on the Roku TVs, fires ProPresenter graphics, and controls ATEM inputs, keyers and lighting from other stations. Native drivers cover all of these in phase 1. The Companion button bridge keeps anything not yet migrated working.
 - **Stream Deck.** A Companion module for this system (phase 2) exposes its entities as Companion actions, feedbacks and variables, which gives Stream Deck support through Companion.
+
+## Workstation agent
+
+A small app on each production computer (Mac or Windows) lets Enlighten see and control it. A `workstation` driver on the server connects to it, one device per computer.
+
+**First version**
+
+| Area | What it does |
+| --- | --- |
+| Power | Wake (Wake-on-LAN, built into the driver), sleep, restart, shut down. Macs should sleep rather than shut down, because Wake-on-LAN generally can’t start a Mac that is off. One `power` entity, which stays available while the computer is off |
+| Session | Lock; report locked, idle time and who is signed in |
+| Apps | Launch, quit and relaunch named apps; report running or not responding, so an automation can react when one closes |
+| Windows | Bring an app to the front, minimize or maximize it, move it to a chosen screen |
+| Screens | Sleep the displays now, even when an app keeps them awake; keep them awake while the room is on |
+| Commands | PowerShell, shell and AppleScript, with output and exit code |
+| Input | Keys, text, mouse move, click and scroll |
+| Messages | Show a note on the computer’s screen |
+| Sound | Volume, mute and output device |
+| Health | Disk space, CPU, memory, uptime, pending restart |
+
+**Rules**
+
+- **Never lose someone’s work.** Before a sleep, restart or shutdown, the computer shows a prompt with “Keep this PC on”. If nobody answers, a setting decides whether it stays on (to begin with) or goes ahead: one for all computers, which each computer can override. The panel says what happened. Apps are asked to close normally; one that won’t is reported, not forced.
+- **Commands and input are preset by an admin.** What to run, type or click is written on the server, in an automation, a script or a dashboard button. A panel can only set off what is written there; it can’t send its own text, keys or coordinates.
+- **The server enforces that**, not the panel. Panels can otherwise send any valid command with any parameters, so for commands and input the server accepts one from a panel or technician only if the same entity, action and parameters are in a published dashboard they may open. Anything else is refused and logged. Values a panel supplies, such as script inputs, are never inserted into a command.
+- **No passwords in dashboard buttons.** A dashboard is sent to the panel, so a command that needs a secret goes in a script.
+- **People sign in themselves.** No automatic login and no unlocking: getting past a lock would take a forced restart or a component in the Windows sign-in path.
+- **Sleeping displays affects every output**, including projectors and LED walls, so sequences do it only once the room is off.
+
+**How it is built**
+
+- An Electron app, so nothing else needs installing. It runs in the signed-in user’s session, not as a service: apps, windows, AppleScript and input all need that session. Nothing works while nobody is signed in, except waking the computer.
+- The agent’s core is plain Node with no Electron imports, so it could move into a service later. Input sits behind a small interface so the library can be swapped.
+- The agent listens and the driver connects, over an encrypted connection, after pairing with a code.
+- Releases need code signing: Windows can block unsigned programs and native modules, and macOS permissions (Accessibility, Automation) are more reliable for a signed app.
+
+**Build order**
+
+1. A throwaway test app on Windows and a Mac: input, window focus, display sleep, lock detection and macOS permissions.
+2. Pairing, power with the prompt, session and apps.
+3. The server’s check on preset commands, then commands and input.
+4. Windows, screens, messages, sound and health.
+
+**Later:** display checks (a missing output or wrong resolution), file drop, screenshots on request, global hotkeys.
+
+**Not included:** MIDI connections between computers. They stay direct and don’t pass through Enlighten; the agent can launch a tool that manages them like any other app.
 
 ## Dashboards and UI
 
@@ -185,7 +232,7 @@ Admins build dashboards in a grid editor by placing widgets and binding each one
 | VIP2 | Wireless handheld mic | Fader, mute |
 | Headset | Headset mic | Fader, mute |
 | Video playback | Main ProPresenter CG computer | Fader, mute |
-| Music | Mac Mini (Music, Spotify) | Fader, mute, paired with the now-playing widget |
+| Music | Spotify or Music Assistant | Fader, mute, paired with the now-playing widget |
 
 DCAs are not on the first panel; they can be added once the input layout is proven. Each fader gets a ceiling set by the admin.
 
@@ -211,9 +258,9 @@ Trigger: Sunday at 7:00, or the “Room on” button.
 4. Recall the dLive “Service default” scene.
 5. Set the ATEM program to the ProPresenter input; set Videohub routes to defaults.
 6. Fire the Onyx “Walk-in” cuelist.
-7. Start the walk-in playlist on the Mac Mini at a set volume.
+7. Start the walk-in playlist at a set volume.
 
-A matching “Room off” runs in reverse with longer delays before amplifier and DMX power-down. Every wait and timeout is configurable per device and per step, because a PC or Mac that decides to install updates can take minutes, while the NX-Wing is up in seconds. A step that times out follows its failure rule instead of stalling the whole sequence.
+A matching “Room off” runs in reverse with longer delays before amplifier and DMX power-down. Each computer asks whoever is using it before it sleeps or shuts down, and one that is kept on doesn’t hold up the rest. Every wait and timeout is configurable per device and per step, because a PC or Mac that decides to install updates can take minutes, while the NX-Wing is up in seconds. A step that times out follows its failure rule instead of stalling the whole sequence.
 
 **Service lock example:** at 9:55 on Sundays, set the service lock; at 11:30, release it.
 
@@ -232,7 +279,7 @@ Each phase starts once the gate before it is met: phase 2 waits for a small even
 - **Sessions.** Each session has a short-lived token, an expiry, a size limit and allowed file types. Closing the session kills the link.
 - **Review queue.** Uploads land in a queue, not on screen. A technician approves, rejects or reorders them from a panel; an admin can allow auto-approve for trusted sessions.
 - **Targets.**
-  - *Host agent (Windows or Mac):* the agent planned for the music Mac grows a media role and writes approved files into a folder on the presentation machine. For ProPresenter this is a hot folder, which imports anything dropped into it straight into the media bin. Needs a Windows build of the agent.
+  - *Workstation agent (Windows or Mac):* the agent grows a media role and writes approved files into a folder on the presentation machine. For ProPresenter this is a hot folder, which imports anything dropped into it straight into the media bin.
   - *ATEM media pool:* `atem-connection` can upload stills and clips (`uploadStill`, `uploadClip`). The server converts and scales files to the switcher’s video format first (ffmpeg); clips are limited by the pool’s frame memory, so stills are the realistic default.
 - **Processing.** The server checks file type, strips metadata, makes thumbnails for the review queue and transcodes to what the target accepts.
 - **Networking.** The server serves the upload page like any other page. How guests reach it (guest versus production Wi-Fi) is a deployment matter for the building, not something the server handles at first.
@@ -255,7 +302,9 @@ The largest technical unknowns are dLive feedback, Onyx feedback and Dante; each
 | Onyx Telnet gives limited status | Look buttons cannot show which look is live | Track the last look sent; check what the current Onyx release reports for active cuelists |
 | Companion module API changes between versions | Module host breaks on upgrade | Pin a supported API version; test a fixed set of modules |
 | Dante has no official open control API | Routing feature may be fragile | Keep Dante in phase 3; evaluate community tools before committing |
-| Spotify needs internet | Music fails when the connection drops | Show Spotify as unavailable; keep a local Music playlist as fallback |
+| The workstation agent can run commands on production computers | Someone on the network takes over a computer | Pairing and encryption; commands and input preset by an admin and checked by the server |
+| Windows or macOS blocks the agent’s input library | No keyboard or mouse control | Test it before building on it; sign releases; keep the library replaceable |
+| Spotify needs internet | Music fails when the connection drops | Show Spotify as unavailable; keep a playlist of local files in Music Assistant as fallback |
 | Pi 5 runs out of memory with many Companion modules | Slow or unstable server | Recommend a mini PC for rooms using the module host |
 | Guest uploads expose the server or put unwanted content on screen | Security hole or an embarrassing moment mid-service | Expiring session tokens; the upload page exposes nothing else; nothing reaches a screen without approval |
 | NDI needs the proprietary NDI SDK | Licence conflict with an Apache 2.0 project; harder packaging | Keep NDI support an optional plug-in the admin installs; offer capture-card input as the open path |
@@ -272,4 +321,6 @@ The largest technical unknowns are dLive feedback, Onyx feedback and Dante; each
 - [x] Start-up times: configurable per device and per step.
 - [x] Media upload networking: handled by the building's network setup, not the server, at first.
 - [x] Media upload into ProPresenter: hot folders import dropped files into the media bin automatically.
+- [x] Workstation commands and input: preset by an admin on the server; panels only set them off.
+- [ ] Workstation agent: do window focus, display sleep and input work on macOS as they do on Windows?
 - [ ] Live video: which ATEM model, and does it have a streaming or USB output that could feed the server directly?
