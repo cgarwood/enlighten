@@ -45,6 +45,7 @@ const active = computed(() => {
 });
 
 const pending = computed(() => {
+  if (props.widget.tap) return props.ctx.tap.pending.value;
   if (kind.value === 'select') return target.isPending('source-select');
   if (kind.value === 'toggle') return toggle.pending.value !== undefined;
   if (kind.value === 'trigger') return target.isPending('trigger');

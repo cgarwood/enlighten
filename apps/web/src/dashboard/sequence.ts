@@ -14,8 +14,9 @@
 import { reactive, ref, watch } from 'vue';
 import type { EntityId, RunState } from '@enlighten/core';
 import { durationMs, evaluateBoolean, type WidgetScope } from '@enlighten/core/dashboard';
-import { failureFor, live, pendingFor, sendCommand, serverNow } from '../lib/live.ts';
-import type { DashboardRuntime, FollowRequest, SentCommand, SequenceRequest } from './runtime.ts';
+import { failureFor, live, sendCommand, serverNow } from '../lib/live.ts';
+import { commandFailure, commandPending, type SentCommand } from './feedback.ts';
+import type { DashboardRuntime, FollowRequest, SequenceRequest } from './runtime.ts';
 
 export type StepStatus = 'waiting' | 'doing' | 'done' | 'failed';
 
@@ -70,8 +71,8 @@ export function useSequencer(
   let run = 0;
 
   function settled(sent: SentCommand[]): 'ok' | 'failed' | undefined {
-    if (sent.some((c) => failureFor(c.entityId, c.capability))) return 'failed';
-    return sent.every((c) => !pendingFor(c.entityId, c.capability)) ? 'ok' : undefined;
+    if (sent.some((c) => commandFailure(c) !== undefined)) return 'failed';
+    return !sent.some(commandPending) ? 'ok' : undefined;
   }
 
   async function start(request: SequenceRequest) {

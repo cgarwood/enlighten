@@ -245,6 +245,10 @@ tap: [...several, run in order]
 
 `entity` defaults to the widget's. A widget with `confirm` asks once before running them.
 
+A button with a `tap` shows how its commands are doing: outlined until the devices confirm (or
+until the script it started ends), then why it failed if it did. It is greyed out only when
+nothing it acts on can be reached, so "Room off" still works with one device missing.
+
 ## Themes and tokens
 
 ```yaml

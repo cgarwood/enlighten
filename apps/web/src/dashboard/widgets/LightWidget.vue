@@ -120,7 +120,10 @@ async function flip() {
         :key="option.value"
         type="button"
         class="btn"
-        :class="{ active: activeLevel === option.value, 'is-pending': level.isPending('level') }"
+        :class="{
+          active: activeLevel === option.value,
+          'is-pending': level.isPending('level') || ctx.tap.pending.value,
+        }"
         @click="setLevel(option.value)"
       >
         {{ option.label }}

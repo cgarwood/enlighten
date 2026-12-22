@@ -117,7 +117,10 @@ async function tapMute() {
       v-if="mute.capability.value"
       type="button"
       class="btn mute"
-      :class="{ active: mute.on.value, 'is-pending': mute.pending.value !== undefined }"
+      :class="{
+        active: mute.on.value,
+        'is-pending': mute.pending.value !== undefined || ctx.tap.pending.value,
+      }"
       :aria-pressed="mute.on.value"
       @click="tapMute"
     >

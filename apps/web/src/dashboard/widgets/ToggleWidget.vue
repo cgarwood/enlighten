@@ -47,7 +47,8 @@ async function tap() {
     class="btn"
     :class="{
       active: toggle.on.value,
-      'is-pending': toggle.pending.value !== undefined || toggle.transitioning.value,
+      'is-pending':
+        toggle.pending.value !== undefined || toggle.transitioning.value || ctx.tap.pending.value,
     }"
     :style="widget.color === undefined ? { '--c': defaults.color } : undefined"
     :aria-pressed="toggle.on.value"

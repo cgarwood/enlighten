@@ -338,6 +338,7 @@ button.logo {
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
+  width: max-content;
   max-width: calc(100% - 16px);
   padding: 4px 10px;
   border-radius: 8px;
@@ -355,6 +356,9 @@ button.logo {
   bottom: 4px;
   padding: 1px 8px;
   transform: translateX(-50%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .w .fail {
   position: absolute;
@@ -1079,7 +1083,8 @@ button.logo {
   color: var(--text);
   cursor: pointer;
 }
-.topbar .conn .spin {
+.topbar .conn .spin,
+.dash .notice .spin {
   width: 14px;
   height: 14px;
   border-radius: 50%;

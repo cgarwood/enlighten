@@ -45,7 +45,12 @@ async function tap() {
 </script>
 
 <template>
-  <button type="button" class="preset" @click="tap">
+  <button
+    type="button"
+    class="preset"
+    :class="{ 'is-pending': ctx.tap.pending.value }"
+    @click="tap"
+  >
     <div class="ic"><DashIcon :name="ctx.text('icon', 'power')" /></div>
     <div class="t">
       <b>{{ ctx.text('title') }}</b>

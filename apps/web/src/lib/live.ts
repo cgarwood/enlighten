@@ -48,6 +48,7 @@ export interface Pending {
 
 export interface CommandFailure {
   message: string;
+  commandId: string;
   at: number;
 }
 
@@ -381,9 +382,9 @@ function settle(k: string): void {
 function fail(k: string, commandId: string, message: string): void {
   if (state.pending.get(k)?.commandId !== commandId) return;
   settle(k);
-  state.failures.set(k, { message, at: Date.now() });
+  state.failures.set(k, { message, commandId, at: Date.now() });
   window.setTimeout(() => {
-    if (state.failures.get(k)?.message === message) state.failures.delete(k);
+    if (state.failures.get(k)?.commandId === commandId) state.failures.delete(k);
   }, 4_000);
 }
 
@@ -414,8 +415,8 @@ export interface SendOptions {
   confirmedBy?: (state: unknown) => boolean;
 }
 
-/** Send a command and track it until the device confirms it. */
-export function sendCommand(command: Command, options: SendOptions = {}): void {
+/** Send a command and track it until the device confirms it. Returns the command's id. */
+export function sendCommand(command: Command, options: SendOptions = {}): string {
   const k = key(command.entityId, command.capability);
   const id = `c${nextId++}`;
   window.clearTimeout(confirmTimers.get(k));
@@ -434,6 +435,7 @@ export function sendCommand(command: Command, options: SendOptions = {}): void {
     ),
   );
   send({ type: 'command', id, command });
+  return id;
 }
 
 function finishBrowse(id: string, outcome: BrowseResult | Error): void {

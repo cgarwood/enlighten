@@ -69,7 +69,13 @@ const primary = computed(() => {
   }
   return undefined;
 });
-const offlineReason = computed(() => primary.value?.reason.value);
+/** These do nothing but their `tap`, when they have one. */
+const TAP_ONLY = ['button', 'toggle'];
+const offlineReason = computed(
+  () =>
+    primary.value?.reason.value ??
+    (TAP_ONLY.includes(props.widget.type) ? ctx.tap.reason.value : undefined),
+);
 
 const failure = computed(() => {
   for (const [name, spec] of Object.entries(ctx.spec.value?.slots ?? {})) {
@@ -78,7 +84,7 @@ const failure = computed(() => {
       if (message) return message;
     }
   }
-  return undefined;
+  return ctx.tap.failure.value;
 });
 
 const hostStyle = computed(() => {

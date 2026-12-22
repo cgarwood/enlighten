@@ -25,6 +25,7 @@ import {
   type WidgetScope,
   type WidgetSpec,
 } from '@enlighten/core/dashboard';
+import { useFeedback, type SentCommand } from './feedback.ts';
 import { failureFor, live, pendingFor, sendCommand, type SendOptions } from '../lib/live.ts';
 
 /** Run dashboard actions; shared by widgets, the shell and presets. */
@@ -51,18 +52,19 @@ export function runActions(
       case 'call': {
         const ref = action.entity ?? entity;
         const id = ref === undefined ? undefined : runtime.resolve(ref);
+        const [capability, name] = action.call.split('.') as [CapabilityType, string];
         if (!id) {
           runtime.report(`Tap: no entity for ${action.call}`);
+          sent.push({ entityId: undefined, capability, commandId: undefined });
           break;
         }
-        const [capability, name] = action.call.split('.') as [CapabilityType, string];
-        sendCommand({
+        const commandId = sendCommand({
           entityId: id,
           capability,
           action: name,
           params: action.params ?? {},
         } as never);
-        sent.push({ entityId: id, capability });
+        sent.push({ entityId: id, capability, commandId });
         break;
       }
       case 'none':
@@ -83,7 +85,7 @@ export interface DashboardRuntime {
   report(message: string): void;
   /**
    * Run actions in order. `entity` is the default for `call` actions that name none. Returns
-   * the commands sent, so a caller can wait for them to be confirmed.
+   * the commands sent, so a caller can follow what becomes of them (see feedback.ts).
    */
   run(actions: Action | Action[], entity?: string): SentCommand[];
   /** Show the standby screen. */
@@ -96,11 +98,6 @@ export interface DashboardRuntime {
   startSequence(sequence: SequenceRequest): void;
   /** Start a script on the server, showing its progress. */
   followSequence(request: FollowRequest): void;
-}
-
-export interface SentCommand {
-  entityId: EntityId;
-  capability: CapabilityType;
 }
 
 interface ProgressScreen {
@@ -249,9 +246,29 @@ export function useWidget(widget: () => WidgetConfig) {
   /** Run tap actions; returns false when the widget has none, so it can do its default. */
   async function run(actions: Action | Action[] | undefined): Promise<boolean> {
     if (actions === undefined) return false;
-    runtime.run(actions, widget().entity);
+    feedback.follow(runtime.run(actions, widget().entity));
     return true;
   }
+
+  // What the widget's own `tap` does, which its slots don't show.
+  const feedback = useFeedback();
+  /** Why tapping can't do anything: everything it acts on is out of reach. */
+  const tapReason = computed(() => {
+    const tap = widget().tap;
+    if (tap === undefined) return undefined;
+    let first: string | undefined;
+    for (const action of Array.isArray(tap) ? tap : [tap]) {
+      if (action.action === 'none') continue;
+      if (action.action !== 'call') return undefined;
+      const ref = action.entity ?? widget().entity;
+      const reason = unavailableReason(ref === undefined ? undefined : runtime.resolve(ref));
+      // One device being off mustn't keep "Room off" from reaching the others.
+      if (reason === undefined) return undefined;
+      first ??= reason;
+    }
+    return first;
+  });
+  const tap = { reason: tapReason, pending: feedback.pending, failure: feedback.failure };
 
   /** Ask first when the widget's `confirm` says so. */
   async function confirmed(): Promise<boolean> {
@@ -263,7 +280,20 @@ export function useWidget(widget: () => WidgetConfig) {
     );
   }
 
-  return { runtime, spec, slot, scope, value, text, bool, evaluate, evaluateBool, run, confirmed };
+  return {
+    runtime,
+    spec,
+    slot,
+    scope,
+    value,
+    text,
+    bool,
+    evaluate,
+    evaluateBool,
+    run,
+    tap,
+    confirmed,
+  };
 }
 
 export type WidgetContext = ReturnType<typeof useWidget>;

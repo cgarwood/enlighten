@@ -25,6 +25,7 @@ import { api, ApiError } from '../lib/api.ts';
 import { auth } from '../lib/auth.ts';
 import { live, subscribe } from '../lib/live.ts';
 import DashIcon from './DashIcon.vue';
+import { useFeedback } from './feedback.ts';
 import GridLayout from './GridLayout.vue';
 import HelpOverlay from './HelpOverlay.vue';
 import LockScreen from './LockScreen.vue';
@@ -284,6 +285,10 @@ const standbyButton = computed<ShellButton | undefined>(() => {
 });
 const lockButton = computed(() => screens.canLock.value && dashboard.value?.lock?.button !== false);
 
+/** What became of the last shell button's commands. Its screen may be gone, so a notice says. */
+const { pending: pressPending, failure: pressFailure, follow } = useFeedback();
+const pressed = ref('');
+
 /** A standby link or the rail's standby button: confirm, run its actions. */
 async function press(button: ShellButton, then?: () => void) {
   if (button.confirm) {
@@ -292,7 +297,10 @@ async function press(button: ShellButton, then?: () => void) {
       typeof button.confirm === 'string' ? button.confirm : title ? `${title}?` : 'Are you sure?';
     if (!(await runtime.confirm(question))) return;
   }
-  if (button.tap) runtime.run(button.tap);
+  if (button.tap) {
+    pressed.value = text(button.title);
+    follow(runtime.run(button.tap));
+  }
   then?.();
 }
 
@@ -532,6 +540,13 @@ watch(
       @unlocked="screens.unlocked()"
     />
 
+    <p v-if="pressFailure" class="notice failed" role="alert">
+      {{ pressed ? `${pressed}: ` : '' }}{{ pressFailure }}
+    </p>
+    <p v-else-if="pressPending" class="notice" role="status">
+      <span class="spin" />{{ pressed || 'Working' }}…
+    </p>
+
     <div v-if="confirmRequest" class="confirm" role="dialog" aria-modal="true">
       <div class="card">
         <p>{{ confirmRequest.message }}</p>
@@ -546,6 +561,38 @@ watch(
 </template>
 
 <style>
+.dash .notice {
+  position: fixed;
+  left: 50%;
+  top: 20px;
+  transform: translateX(-50%);
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(560px, calc(100vw - 32px));
+  margin: 0;
+  padding: 12px 20px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--text) 18%, transparent);
+  background: color-mix(in srgb, var(--bg) 95%, transparent);
+  color: var(--text);
+  font-size: 16px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+  /* Most commands are confirmed at once: don't flash. */
+  animation: dash-notice 0.2s 0.3s both;
+}
+.dash .notice.failed {
+  background: color-mix(in srgb, var(--danger) 90%, black);
+  color: #fff;
+  animation: none;
+}
+@keyframes dash-notice {
+  from {
+    opacity: 0;
+  }
+}
 .dash .confirm {
   position: fixed;
   inset: 0;
