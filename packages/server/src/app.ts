@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { createReadStream, existsSync } from 'node:fs';
 import fastifyStatic from '@fastify/static';
-import fastifyWebsocket from '@fastify/websocket';
+import fastifyWebsocket, { type WebSocket } from '@fastify/websocket';
 import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { WEBSOCKET_PATH } from '@enlighten/core';
@@ -54,6 +54,8 @@ export interface ServerOptions {
    * given, a random code is generated and written to the log.
    */
   setupCode?: string;
+  /** How often connected browsers are checked; one that misses a whole round is dropped. */
+  clientPingMs?: number;
   /** Origins besides the server's own allowed to send state-changing requests. */
   trustedOrigins?: string[];
   /**
@@ -541,18 +543,39 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
   // --- WebSocket ------------------------------------------------------------------------------
 
   const sessions = new Set<ClientSession>();
-  // Open panels refetch their dashboard when its files change.
-  dashboards?.on('changed', () => {
-    for (const session of sessions) session.push({ type: 'dashboards-changed' });
-  });
-  // The automations page refetches when automation files change, as dashboards do.
-  automations?.on('changed', () => {
-    for (const session of sessions) session.push({ type: 'dashboards-changed' });
-  });
+  // Differs between runs of the server too, as files can change while it is stopped.
+  const run = randomUUID().slice(0, 8);
+  let configChanges = 0;
+  const configVersion = () => `${run}-${configChanges}`;
+  // Open panels refetch their dashboard when its files change, and the automations page when
+  // automation files do. Those that aren't connected can tell from the version on `welcome`.
+  const configChanged = () => {
+    configChanges++;
+    for (const session of sessions) {
+      session.push({ type: 'dashboards-changed', configVersion: configVersion() });
+    }
+  };
+  dashboards?.on('changed', configChanged);
+  automations?.on('changed', configChanged);
   // Panels learn at once when the service lock starts or stops holding them.
   lock.on('changed', () => {
     for (const session of sessions) session.refreshLock();
   });
+
+  // A tablet that loses Wi-Fi or power doesn't close its connection. Browsers answer pings by
+  // themselves, so one that doesn't is gone; dropping it keeps the Panels page truthful.
+  const answered = new Map<WebSocket, boolean>();
+  const pingTimer = setInterval(() => {
+    for (const [socket, alive] of answered) {
+      if (!alive) {
+        socket.terminate();
+        continue;
+      }
+      answered.set(socket, false);
+      socket.ping();
+    }
+  }, options.clientPingMs ?? 15_000);
+  pingTimer.unref();
 
   // Public at the HTTP level so that a client that isn't signed in gets a close code it can act
   // on (4401) rather than a failed upgrade it can't tell from a network error.
@@ -572,9 +595,12 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
       actor,
       log: log.child({ client: id, [actor.kind]: actor.name }),
       room: () => config.getSettings(),
+      configVersion: configVersion(),
       lockState: (who) => lock.stateFor(who),
     });
     sessions.add(session);
+    answered.set(socket, true);
+    socket.on('pong', () => answered.set(socket, true));
     const untrack = connections.add({
       principal,
       close: (code, reason) => socket.close(code, reason),
@@ -583,6 +609,7 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
       void session.receive(data.toString());
     });
     socket.on('close', () => {
+      answered.delete(socket);
       untrack();
       session.close();
       sessions.delete(session);
@@ -641,6 +668,7 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     lock,
     async close() {
       clearInterval(revalidateTimer);
+      clearInterval(pingTimer);
       automations?.stop();
       dashboards?.stop();
       await app.close();

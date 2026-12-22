@@ -37,6 +37,13 @@ async function load() {
 onMounted(load);
 // Refresh entity counts whenever any device's status changes.
 watch(() => [...live.devices.entries()].map(([id, s]) => `${id}:${s.status}`).join(), load);
+// Statuses may have changed while the connection was lost.
+watch(
+  () => live.connection,
+  (now, before) => {
+    if (now === 'connected' && before === 'disconnected') void load();
+  },
+);
 
 /** Live status from the WebSocket, falling back to what the list loaded with. */
 function statusOf(device: DeviceInfo): { status: DeviceStatus; message?: string } {

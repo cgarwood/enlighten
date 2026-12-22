@@ -21,7 +21,7 @@ import {
   type ResolvedDashboard,
   type ShellButton,
 } from '@enlighten/core/dashboard';
-import { api } from '../lib/api.ts';
+import { api, ApiError } from '../lib/api.ts';
 import { auth } from '../lib/auth.ts';
 import { live, subscribe } from '../lib/live.ts';
 import DashIcon from './DashIcon.vue';
@@ -57,12 +57,36 @@ watch(
   { immediate: true },
 );
 
+/**
+ * After an outage the browser may send the request down an old connection that is dead too, so
+ * it gets a time limit, and is repeated while the live connection says the server is there.
+ */
+const LOAD_TIMEOUT_MS = 5_000;
+const LOAD_RETRY_MS = 2_000;
+let loads = 0;
+let loadUnanswered = false;
+let retryTimer: number | undefined;
+onBeforeUnmount(() => {
+  loads++;
+  window.clearTimeout(retryTimer);
+});
 async function load() {
   if (props.preview) return;
+  window.clearTimeout(retryTimer);
+  const mine = ++loads;
   try {
-    dashboard.value = await api.dashboard(dashboardId.value);
+    const loaded = await api.dashboard(dashboardId.value, AbortSignal.timeout(LOAD_TIMEOUT_MS));
+    if (mine !== loads) return;
+    dashboard.value = loaded;
     error.value = undefined;
+    loadUnanswered = false;
   } catch (e) {
+    if (mine !== loads) return;
+    // An answer such as "not found" is final; no answer isn't.
+    loadUnanswered = !(e instanceof ApiError);
+    if (loadUnanswered && live.connection === 'connected') {
+      retryTimer = window.setTimeout(() => void load(), LOAD_RETRY_MS);
+    }
     // Keep showing the last version if a refetch fails; only say so when there is nothing.
     if (!dashboard.value) error.value = e instanceof Error ? e.message : String(e);
   }
@@ -79,6 +103,12 @@ watch(
 watch(
   () => live.dashboardsVersion,
   () => void load(),
+);
+watch(
+  () => live.connection,
+  (connection) => {
+    if (connection === 'connected' && loadUnanswered) void load();
+  },
 );
 watch(
   () => dashboard.value?.entities,

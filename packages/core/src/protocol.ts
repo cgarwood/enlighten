@@ -83,6 +83,11 @@ export type ServerMessage =
       serverTime: number;
       site: NamedId;
       room: NamedId;
+      /**
+       * Changes whenever dashboards or automations do. A client that reconnects to a different
+       * version missed a `dashboards-changed`.
+       */
+      configVersion: string;
     }
   /** The current state of the entities just subscribed to. */
   | { type: 'snapshot'; entities: EntitySnapshot[] }
@@ -101,7 +106,7 @@ export type ServerMessage =
   | { type: 'browse-result'; id: string; ok: false; error: CommandError }
   | { type: 'pong'; id: string; serverTime: number }
   /** Config in the config folder (dashboards, automations) changed: refetch what is shown. */
-  | { type: 'dashboards-changed' }
+  | { type: 'dashboards-changed'; configVersion: string }
   /**
    * Whether the service lock applies to this connection: sent to panels after `welcome` and
    * whenever it changes. A locked panel's commands are refused, except for allowed entities.

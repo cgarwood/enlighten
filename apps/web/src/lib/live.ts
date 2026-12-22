@@ -5,6 +5,10 @@
  * Commands are optimistic but honest: a control shows the value it asked for, marked pending,
  * until the server reports a state that matches. If the device refuses, or nothing matching
  * arrives within a few seconds, the control returns to the real state and shows an error.
+ *
+ * A connection can also die without closing (Wi-Fi drops, a tablet sleeps), and the browser may
+ * not notice for minutes while old values look live. So the server is asked for a sign of life
+ * regularly and on waking, and a connection that stays silent is replaced.
  */
 import { reactive, readonly, shallowReactive } from 'vue';
 import {
@@ -23,7 +27,10 @@ import {
 } from '@enlighten/core';
 import { signedOutByServer } from './auth.ts';
 
-/** `idle`: not connected on purpose (signed out); `disconnected`: lost, reconnecting. */
+/**
+ * `idle`: not connected on purpose (signed out); `connecting`: for the first time;
+ * `disconnected`: lost or failed, and trying again until it works.
+ */
 export type ConnectionState = 'idle' | 'connecting' | 'connected' | 'disconnected';
 
 /** The server closes with this when the session ends or the panel is removed. */
@@ -45,7 +52,11 @@ export interface CommandFailure {
 }
 
 const CONFIRM_TIMEOUT_MS = 4_000;
-const PING_INTERVAL_MS = 30_000;
+const PING_INTERVAL_MS = 10_000;
+/** How long the server may stay silent after being asked something, or when connecting. */
+const ANSWER_TIMEOUT_MS = 8_000;
+/** The same when the tablet wakes or its network returns: someone is probably waiting. */
+const WAKE_TIMEOUT_MS = 3_000;
 
 const key = (entityId: string, capability: string) => `${entityId}#${capability}`;
 
@@ -87,6 +98,14 @@ let wanted = false;
 let reconnectDelay = 500;
 let reconnectTimer: number | undefined;
 let pingTimer: number | undefined;
+let answerTimer: number | undefined;
+/** When the connection is given up unless the server says something first. */
+let answerDue = Infinity;
+let listeningForWake = false;
+/** The server's config version last heard of. */
+let configVersion: string | undefined;
+/** What was asked for in each `subscribe` whose snapshot hasn't come yet, oldest first. */
+let snapshotsDue: (string[] | '*')[] = [];
 let nextId = 1;
 let subscriptions = new Set<string>();
 let subscribedAll = false;
@@ -105,7 +124,9 @@ let serverOffset = 0;
 export const serverNow = () => Date.now() + serverOffset;
 
 function send(message: ClientMessage): void {
-  if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+  if (socket?.readyState !== WebSocket.OPEN) return;
+  if (message.type === 'subscribe') snapshotsDue.push(message.entities);
+  socket.send(JSON.stringify(message));
 }
 
 function socketUrl(): string {
@@ -118,11 +139,23 @@ export function connect(): void {
   wanted = true;
   window.clearTimeout(reconnectTimer);
   if (socket) return;
-  state.connection = 'connecting';
+  if (!listeningForWake) {
+    listeningForWake = true;
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') wake();
+    });
+    window.addEventListener('pageshow', wake);
+    window.addEventListener('online', wake);
+  }
+  if (state.connection === 'idle') state.connection = 'connecting';
   const ws = new WebSocket(socketUrl());
   socket = ws;
+  snapshotsDue = [];
+  // On a dead network a connection attempt can hang for minutes too.
+  expectAnswer(ANSWER_TIMEOUT_MS);
 
   ws.onopen = () => {
+    if (socket !== ws) return;
     reconnectDelay = 500;
     send({ type: 'hello', protocol: PROTOCOL_VERSION, client: { name: navigator.userAgent } });
     if (subscribedAll) send({ type: 'subscribe', entities: '*' });
@@ -130,32 +163,75 @@ export function connect(): void {
     if (telemetrySubscriptions.size > 0) {
       send({ type: 'telemetry-subscribe', entities: [...telemetrySubscriptions], maxRateHz: 20 });
     }
-    pingTimer = window.setInterval(ping, PING_INTERVAL_MS);
+    pingTimer = window.setInterval(() => ping(), PING_INTERVAL_MS);
     ping();
   };
 
-  ws.onmessage = (event) => receive(JSON.parse(String(event.data)) as ServerMessage);
-
-  ws.onclose = (event) => {
-    // A socket we already let go of (disconnect, or replaced by a newer one).
+  // Both ignore a socket we already let go of (disconnect, or given up on as dead).
+  ws.onmessage = (event) => {
     if (socket !== ws) return;
-    window.clearInterval(pingTimer);
-    socket = undefined;
-    // Nothing in flight can be confirmed any more.
-    for (const [k, p] of state.pending) fail(k, p.commandId, 'Connection lost');
-    for (const id of [...browses.keys()]) finishBrowse(id, new Error('Connection lost'));
-    if (event.code === CLOSE_UNAUTHORIZED) {
-      wanted = false;
-      signedOutByServer();
-    }
-    if (!wanted) {
-      reset();
+    stopWaiting();
+    receive(JSON.parse(String(event.data)) as ServerMessage);
+  };
+  ws.onclose = (event) => {
+    if (socket === ws) lost(event.code);
+  };
+}
+
+/** The connection closed, or is as good as closed. */
+function lost(code?: number): void {
+  stopWaiting();
+  window.clearInterval(pingTimer);
+  socket = undefined;
+  pingsSent.clear();
+  telemetry.clear();
+  // Nothing in flight can be confirmed any more.
+  for (const [k, p] of state.pending) fail(k, p.commandId, 'Connection lost');
+  for (const id of [...browses.keys()]) finishBrowse(id, new Error('Connection lost'));
+  if (code === CLOSE_UNAUTHORIZED) {
+    wanted = false;
+    signedOutByServer();
+  }
+  if (!wanted) {
+    reset();
+    return;
+  }
+  state.connection = 'disconnected';
+  reconnectTimer = window.setTimeout(connect, reconnectDelay);
+  reconnectDelay = Math.min(reconnectDelay * 2, 5_000);
+}
+
+/** Give the connection up unless the server says something, anything, within this time. */
+function expectAnswer(timeoutMs: number): void {
+  const due = Date.now() + timeoutMs;
+  if (due >= answerDue) return;
+  window.clearTimeout(answerTimer);
+  answerDue = due;
+  answerTimer = window.setTimeout(() => {
+    const ws = socket;
+    const late = Date.now() - due;
+    stopWaiting();
+    // The tablet slept meanwhile, so the answer may be here, unread: ask again.
+    if (late > 2_000 && ws?.readyState === WebSocket.OPEN) {
+      ping(WAKE_TIMEOUT_MS);
       return;
     }
-    state.connection = 'disconnected';
-    reconnectTimer = window.setTimeout(connect, reconnectDelay);
-    reconnectDelay = Math.min(reconnectDelay * 2, 5_000);
-  };
+    lost();
+    // Can take minutes to finish on a dead connection, so nothing waits for it.
+    ws?.close();
+  }, timeoutMs);
+}
+
+function stopWaiting(): void {
+  window.clearTimeout(answerTimer);
+  answerDue = Infinity;
+}
+
+/** The tablet woke up, or its network came back. */
+function wake(): void {
+  if (!wanted) return;
+  if (socket) ping(WAKE_TIMEOUT_MS);
+  else connect();
 }
 
 /** Close the connection and forget what it showed, e.g. on sign-out. */
@@ -163,6 +239,7 @@ export function disconnect(): void {
   wanted = false;
   window.clearTimeout(reconnectTimer);
   window.clearInterval(pingTimer);
+  stopWaiting();
   const ws = socket;
   socket = undefined;
   ws?.close();
@@ -184,10 +261,22 @@ export function reconnectNow(): void {
   if (wanted && !socket) connect();
 }
 
-function ping(): void {
+function ping(timeoutMs = ANSWER_TIMEOUT_MS): void {
+  if (socket?.readyState !== WebSocket.OPEN) return;
   const id = `p${nextId++}`;
   pingsSent.set(id, Date.now());
+  expectAnswer(timeoutMs);
   send({ type: 'ping', id });
+}
+
+/** Take a snapshot, and drop entities that were asked for but no longer exist. */
+function applySnapshot(entities: EntitySnapshot[]): void {
+  const present = new Set<string>(entities.map((snapshot) => snapshot.definition.id));
+  const asked = snapshotsDue.shift() ?? [];
+  for (const id of asked === '*' ? [...state.entities.keys()] : asked) {
+    if (!present.has(id)) state.entities.delete(id);
+  }
+  for (const snapshot of entities) state.entities.set(snapshot.definition.id, snapshot);
 }
 
 function receive(message: ServerMessage): void {
@@ -197,6 +286,12 @@ function receive(message: ServerMessage): void {
       state.site = message.site;
       state.room = message.room;
       serverOffset = message.serverTime - Date.now();
+      // Only changes are sent, so statuses from before may be out of date.
+      state.devices.clear();
+      if (configVersion !== undefined && configVersion !== message.configVersion) {
+        state.dashboardsVersion++;
+      }
+      configVersion = message.configVersion;
       return;
     case 'pong': {
       const sent = pingsSent.get(message.id);
@@ -208,7 +303,7 @@ function receive(message: ServerMessage): void {
       return;
     }
     case 'snapshot':
-      for (const snapshot of message.entities) state.entities.set(snapshot.definition.id, snapshot);
+      applySnapshot(message.entities);
       return;
     case 'entities':
       for (const snapshot of message.upsert) state.entities.set(snapshot.definition.id, snapshot);
@@ -263,12 +358,15 @@ function receive(message: ServerMessage): void {
       finishBrowse(message.id, message.ok ? message.result : new Error(message.error.message));
       return;
     case 'dashboards-changed':
+      configVersion = message.configVersion;
       state.dashboardsVersion++;
       return;
     case 'lock':
       state.serviceLock = { locked: message.locked, since: message.since };
       return;
     case 'error':
+      // It may have refused a subscribe, so snapshots can't be matched to what's still due.
+      snapshotsDue = [];
       console.warn(`Server: ${message.message}`);
       return;
   }

@@ -38,6 +38,8 @@ export interface SessionOptions {
   actor?: Actor;
   /** Site and room names for the welcome message. */
   room: () => { site: { id: string; name: string }; room: { id: string; name: string } };
+  /** The version of the dashboards and automations, for the welcome message. */
+  configVersion: string;
   /** Whether the service lock holds this connection; panels are told after `welcome`. */
   lockState?: (actor: Actor | undefined) => { locked: boolean; since?: number };
 }
@@ -78,7 +80,14 @@ export class ClientSession {
     this.#lockState = options.lockState;
 
     const { site, room } = options.room();
-    this.#send({ type: 'welcome', protocol: PROTOCOL_VERSION, serverTime: Date.now(), site, room });
+    this.#send({
+      type: 'welcome',
+      protocol: PROTOCOL_VERSION,
+      serverTime: Date.now(),
+      site,
+      room,
+      configVersion: options.configVersion,
+    });
     this.refreshLock();
   }
 

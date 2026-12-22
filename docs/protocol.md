@@ -65,9 +65,14 @@ Otherwise the server sends `welcome` straight away:
   "protocol": 1,
   "serverTime": 1797550000000,
   "site": { "id": "example-church", "name": "Example Church" },
-  "room": { "id": "main-auditorium", "name": "Main Auditorium" }
+  "room": { "id": "main-auditorium", "name": "Main Auditorium" },
+  "configVersion": "3f9a1c07-4"
 }
 ```
+
+`configVersion` changes whenever dashboards or automations do, and is also sent with
+`dashboards-changed { configVersion }`. If it differs after a reconnect, that message was missed:
+fetch what is shown again.
 
 A panel then gets `lock`, and again whenever it changes: whether the room's service lock holds
 it (see [automations](automations.md#the-service-lock)). While `locked`, the server refuses the
@@ -99,7 +104,8 @@ happen:
 | `device-status { deviceId, status, message? }` | Sent to every client, subscribed or not.                                |
 
 A subscription to an id that doesn't exist yet stays in place: when the device connects, its
-entities arrive as `entities` upserts. `unsubscribe` takes the same form as `subscribe`.
+entities arrive as `entities` upserts. An id that was asked for but isn't in the snapshot doesn't
+exist (any more): drop it, or a panel that was offline keeps showing it. `unsubscribe` takes the same form as `subscribe`.
 
 An offline entity keeps its last known state; show it, but disabled, with the reason.
 
@@ -204,6 +210,14 @@ from `welcome.serverTime`, refined with `ping`:
 ```
 
 `serverTime + roundTrip / 2 − Date.now()` is the offset to add to the browser's clock.
+
+### Noticing a dead connection
+
+When Wi-Fi drops or a tablet sleeps, neither side is told. The server sends a WebSocket ping
+every 15 s, which browsers answer by themselves, and drops a client that misses a whole round. A
+page can't see those, so a client should send its own `ping` every few seconds and on waking,
+and reconnect if the server then stays silent. The web app asks every 10 s and waits 8 s (3 s on
+waking), so old values never look live for more than about 18 s.
 
 ### Errors
 

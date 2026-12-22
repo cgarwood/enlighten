@@ -44,10 +44,16 @@ export function setUnauthorizedHandler(handler: () => void): void {
   onUnauthorized = handler;
 }
 
-export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+export async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
   // Only send a JSON content type with a body: Fastify rejects an empty JSON body.
   const response = await fetch(path, {
     method,
+    ...(signal ? { signal } : {}),
     ...(body === undefined
       ? {}
       : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }),
@@ -120,8 +126,13 @@ export const api = {
   deleteDevice: (id: string) => request<void>('DELETE', `/api/devices/${id}`),
 
   dashboards: () => request<DashboardSummary[]>('GET', '/api/dashboards'),
-  dashboard: (id: string) =>
-    request<ResolvedDashboard>('GET', `/api/dashboards/${encodeURIComponent(id)}`),
+  dashboard: (id: string, signal?: AbortSignal) =>
+    request<ResolvedDashboard>(
+      'GET',
+      `/api/dashboards/${encodeURIComponent(id)}`,
+      undefined,
+      signal,
+    ),
   /** Resolves if the PIN unlocks the dashboard's lock screen; throws (403) if it doesn't. */
   unlockDashboard: (id: string, pin: string) =>
     request<void>('POST', `/api/dashboards/${encodeURIComponent(id)}/unlock`, { pin }),
