@@ -22,6 +22,7 @@ import type { z } from 'zod';
 import {
   CAPABILITIES,
   isCapabilityType,
+  parseEntityId,
   slugify,
   validateActionParams,
   type CommandOrigin,
@@ -41,11 +42,13 @@ import {
 } from '@enlighten/core/automation';
 import {
   checkTemplate,
+  deviceTable,
   EntitiesFile,
   expressionRefs,
   refResolver,
   resolveRef,
   type Issue,
+  type NamedDevice,
   type RefTable,
 } from '@enlighten/core/dashboard';
 import type { RawCommand } from '../commands/router.ts';
@@ -117,7 +120,7 @@ export interface AutomationServiceOptions {
   lock: ServiceLock;
   execute: (command: RawCommand, origin: CommandOrigin) => Promise<CommandResult>;
   room: () => { site: { id: string }; room: { id: string } };
-  devices: () => { id: string; label: string }[];
+  devices: () => NamedDevice[];
   /** Which automations are turned on, remembered across restarts. */
   loadEnabled: () => unknown;
   saveEnabled: (enabled: Record<string, boolean>) => void;
@@ -603,20 +606,14 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
 
   #buildTable(): void {
     const { site, room } = this.#options.room();
-    const devices: Record<string, string> = { [SYSTEM_DEVICE_ID]: SYSTEM_DEVICE_ID };
-    const taken = new Set<string>([slugify(SYSTEM_DEVICE_LABEL)]);
-    for (const device of this.#options.devices()) {
-      devices[device.id] = device.id;
-      const slug = slugify(device.label);
-      if (taken.has(slug)) delete devices[slug];
-      else if (!Object.hasOwn(devices, slug)) devices[slug] = device.id;
-      taken.add(slug);
-    }
     this.#table = {
       site: site.id,
       room: room.id,
       aliases: { ...this.#aliases, ...this.#userAliases },
-      devices,
+      devices: deviceTable([
+        ...this.#options.devices(),
+        { id: SYSTEM_DEVICE_ID, label: SYSTEM_DEVICE_LABEL },
+      ]),
     };
     this.#resolve = refResolver(this.#table);
     const allow = new Set<string>();
@@ -638,6 +635,31 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
         this.#arm(live);
       }
     }
+  }
+
+  /** What refers to the device: automations, scripts, scenes and the service lock's rules. */
+  usesOf(deviceId: string): { kind: ItemKind | 'service-lock'; name: string }[] {
+    const uses = (config: unknown) => {
+      let found = false;
+      const onRef = (ref: string) => {
+        const id = this.#resolve(ref);
+        if (id && parseEntityId(id)?.device === deviceId) found = true;
+      };
+      walk(
+        config,
+        onRef,
+        (text) => !checkTemplate(text) && expressionRefs(text).forEach(onRef),
+        (device) => {
+          if (this.#table?.devices[device] === deviceId) found = true;
+        },
+      );
+      return found;
+    };
+    const out: ReturnType<AutomationService['usesOf']> = [...this.#live.values()]
+      .filter(({ item }) => uses(item.parsed.config))
+      .map(({ item }) => ({ kind: item.parsed.kind, name: item.name }));
+    if (uses(this.#lockConfig)) out.push({ kind: 'service-lock', name: 'Service lock' });
+    return out;
   }
 
   // ---------- Applying ----------

@@ -324,7 +324,7 @@ button.logo {
   min-height: 0;
 }
 /* A widget whose device is offline: visible, greyed, not touchable. */
-.w.is-offline > * {
+.w.is-offline > :not(.why) {
   filter: grayscale(1);
   opacity: 0.4;
   pointer-events: none;
@@ -341,12 +341,20 @@ button.logo {
   max-width: calc(100% - 16px);
   padding: 4px 10px;
   border-radius: 8px;
-  background: color-mix(in srgb, var(--bg) 85%, transparent);
-  color: var(--muted);
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  color: var(--text);
   font-size: 12px;
+  line-height: 1.3;
   text-align: center;
   pointer-events: none;
   flex: none;
+}
+/* These have their name in the middle: keep it readable. */
+.w:is(.w-button, .w-toggle, .w-preset) > .why {
+  top: auto;
+  bottom: 4px;
+  padding: 1px 8px;
+  transform: translateX(-50%);
 }
 .w .fail {
   position: absolute;

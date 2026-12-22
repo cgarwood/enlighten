@@ -40,6 +40,10 @@ Config never needs full entity ids. Anywhere an entity is expected, write one of
 | full id      | `example-church/main-auditorium/k3x9/ip-1` | as the server names it                                                                   |
 | built in     | `service-lock`, `script.room_off`                | the service lock, and every automation, script and scene ([automations](automations.md)) |
 
+Renaming a device doesn't break references: its former names keep working until another device
+takes them. Two devices can't have the same name. A widget whose reference names nothing shows
+"Not set up".
+
 Point aliases at devices once in `entities.yaml` and use only aliases on dashboards: moving a
 room from the simulator to real gear, or swapping a device, then means editing one file.
 

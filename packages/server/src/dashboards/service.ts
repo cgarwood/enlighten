@@ -27,15 +27,17 @@ import {
 import path from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { slugify, type EntityId } from '@enlighten/core';
+import { parseEntityId, slugify, type EntityId } from '@enlighten/core';
 import {
   publicDashboard,
+  deviceTable,
   refResolver,
   resolveDashboards,
   type DashboardSources,
   type Issue,
   type Loaded,
   type ResolvedDashboard,
+  type NamedDevice,
 } from '@enlighten/core/dashboard';
 import type { AuthPrincipal } from '../auth/principal.ts';
 import type { Logger } from '../logger.ts';
@@ -85,7 +87,7 @@ export function overlayFs(base: DashboardFs, files: Record<string, string | null
 export interface DashboardServiceOptions {
   root: string;
   room: () => { site: { id: string }; room: { id: string } };
-  devices: () => { id: string; label: string }[];
+  devices: () => NamedDevice[];
   /** Built-in aliases (`service-lock`, `script.room_on`…), which `entities.yaml` overrides. */
   aliases?: () => Record<string, string>;
   log: Logger;
@@ -252,7 +254,7 @@ export class DashboardService extends EventEmitter<{ changed: [] }> {
     return {
       site: site.id,
       room: room.id,
-      devices: this.#deviceTable(),
+      devices: deviceTable(this.#options.devices()),
       aliases: this.#options.aliases?.() ?? {},
     };
   }
@@ -316,24 +318,10 @@ export class DashboardService extends EventEmitter<{ changed: [] }> {
     }
   }
 
-  /** Device id and label slug → device id. A slug two devices share is left out. */
-  #deviceTable(): Record<string, string> {
-    const table: Record<string, string> = {};
-    const taken = new Set<string>();
-    for (const device of this.#options.devices()) {
-      table[device.id] = device.id;
-      const slug = slugify(device.label);
-      if (taken.has(slug)) delete table[slug];
-      else if (!Object.hasOwn(table, slug)) table[slug] = device.id;
-      taken.add(slug);
-    }
-    return table;
-  }
-
   /** Re-resolve when the files or the devices changed. */
   #resolve(filesChanged = false): void {
     const { site, room } = this.#options.room();
-    const devices = this.#deviceTable();
+    const devices = deviceTable(this.#options.devices());
     const aliases = this.#options.aliases?.() ?? {};
     const key = JSON.stringify([this.#filesVersion, site.id, room.id, devices, aliases]);
     if (key === this.#resolvedFor) return;
@@ -415,6 +403,15 @@ export class DashboardService extends EventEmitter<{ changed: [] }> {
   issues(): { issues: Issue[]; loadedAt: number } {
     this.#resolve();
     return { issues: this.#issues, loadedAt: this.#loadedAt };
+  }
+
+  /** The dashboards with a reference to one of the device's entities. */
+  usesOf(deviceId: string): { id: string; title: string }[] {
+    this.#resolve();
+    return [...this.#dashboards.values()]
+      .filter((d) => d.entities.some((id) => parseEntityId(id)?.device === deviceId))
+      .map(({ id, title }) => ({ id, title }))
+      .sort((a, b) => a.title.localeCompare(b.title));
   }
 
   #allowed(dashboard: ResolvedDashboard, principal: AuthPrincipal): boolean {

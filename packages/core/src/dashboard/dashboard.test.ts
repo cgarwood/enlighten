@@ -10,6 +10,7 @@ import {
   pickBreakpoint,
   publicDashboard,
   resolveDashboards,
+  deviceTable,
   resolveRef,
   selectHelpTopics,
   tokenValue,
@@ -52,6 +53,27 @@ describe('entity references', () => {
       ok: false,
       error: 'Alias loop: loop → loop',
     });
+  });
+});
+
+describe('device names', () => {
+  it('prefer ids, then current names, then former ones', () => {
+    expect(
+      deviceTable([
+        { id: 'a', label: 'Main mixer', formerNames: ['dlive-sim', 'lights', 'b'] },
+        { id: 'b', label: 'Lights' },
+      ]),
+    ).toEqual({ a: 'a', b: 'b', 'main-mixer': 'a', 'dlive-sim': 'a', lights: 'b' });
+  });
+
+  it('leave out a name two devices share', () => {
+    const table = deviceTable([
+      { id: 'a', label: 'TV' },
+      { id: 'b', label: 'tv' },
+      { id: 'c', label: 'Third', formerNames: ['tv', 'old'] },
+      { id: 'd', label: 'Fourth', formerNames: ['old'] },
+    ]);
+    expect(table).toEqual({ a: 'a', b: 'b', c: 'c', d: 'd', third: 'c', fourth: 'd' });
   });
 });
 

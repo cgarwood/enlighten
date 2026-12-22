@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Actor, CommandOrigin, CommandResult, LocalCommand, RunState } from '@enlighten/core';
+import type { NamedDevice } from '@enlighten/core/dashboard';
 import { CommandRouter, type CommandTarget } from '../commands/router.ts';
 import { silentLogger } from '../logger.ts';
 import { StateStore } from '../state/store.ts';
@@ -119,10 +120,7 @@ function setup(options: { emergency?: Set<string> } = {}) {
     lock,
     execute: (command, origin) => router.execute(command, origin),
     room: () => ({ site: { id: 'demo' }, room: { id: 'main' } }),
-    devices: () => [
-      { id: 'mixer', label: 'Mixer' },
-      { id: 'midi', label: 'MIDI' },
-    ],
+    devices: () => devices,
     loadEnabled: () => enabled,
     saveEnabled: (value) => (enabled = { ...value }),
     log: silentLogger,
@@ -137,7 +135,12 @@ const start = (key: string, origin: CommandOrigin = userOrigin) =>
 /** Let promise chains (commands, run bookkeeping) settle. */
 const settle = () => vi.advanceTimersByTimeAsync(0);
 
+let devices: NamedDevice[];
 beforeEach(() => {
+  devices = [
+    { id: 'mixer', label: 'Mixer' },
+    { id: 'midi', label: 'MIDI' },
+  ];
   root = mkdtempSync(path.join(tmpdir(), 'enlighten-auto-'));
   enabled = undefined;
   lockSaved = undefined;
@@ -711,6 +714,45 @@ describe('service lock', () => {
     setup();
     expect(lock.isOn).toBe(true);
     expect(store.get(sys('service-lock'))?.state.switch).toEqual({ on: true });
+  });
+});
+
+describe('devices', () => {
+  it('keep their former names, and know what uses them', async () => {
+    write(
+      'scripts/quiet.yaml',
+      lines(
+        'alias: Quiet',
+        'sequence:',
+        '  - action: mute.set',
+        '    target: { entity: mixer/vip1 }',
+        '    data: { muted: true }',
+      ),
+    );
+    write(
+      'automations/lost.yaml',
+      lines(
+        'alias: Lost mixer',
+        'triggers: [{ trigger: device, device: midi, to: disconnected }]',
+        'conditions: ["{{ entity(\'mixer/amp\').value }}"]',
+        'actions: []',
+      ),
+    );
+    write('service-lock.yaml', 'allow: [vip1]\n');
+    setup();
+    expect(service.issues().issues).toEqual([]);
+    expect(service.usesOf('mixer')).toEqual([
+      { kind: 'automation', name: 'Lost mixer' },
+      { kind: 'script', name: 'Quiet' },
+      { kind: 'service-lock', name: 'Service lock' },
+    ]);
+    expect(service.usesOf('midi')).toEqual([{ kind: 'automation', name: 'Lost mixer' }]);
+
+    devices[0] = { id: 'mixer', label: 'Main desk', formerNames: ['mixer'] };
+    service.devicesChanged();
+    await start('script.quiet');
+    await settle();
+    expect(device.sent.at(-1)).toMatchObject({ entity: 'vip1', capability: 'mute' });
   });
 });
 

@@ -1,9 +1,11 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
 import { isValidSegment } from '@enlighten/core';
 import { ConfigExportSchema, ConfigStore, newDeviceId } from './config-store.ts';
+import { MIGRATIONS } from './schema.ts';
 
 const DEFAULTS = { siteName: 'Example Church', roomName: 'Main Auditorium' };
 const stores: ConfigStore[] = [];
@@ -21,6 +23,20 @@ afterEach(() => {
 });
 
 describe('ConfigStore', () => {
+  it('upgrades a database from before devices had former names', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'enlighten-db-'));
+    dirs.push(dir);
+    const path = join(dir, 'old.db');
+    const old = new Database(path);
+    MIGRATIONS.slice(0, 2).forEach((sql) => old.exec(sql));
+    old.exec(`INSERT INTO devices VALUES ('k3x9', 'atem', 'ATEM', 1, '{"host":"x"}', 1, 1)`);
+    old.pragma('user_version = 2');
+    old.close();
+    expect(open(path).listDevices()).toMatchObject([
+      { id: 'k3x9', label: 'ATEM', config: { host: 'x' }, formerNames: [] },
+    ]);
+  });
+
   it('seeds room settings from the defaults with slug ids', () => {
     expect(open().getSettings()).toEqual({
       site: { id: 'example-church', name: 'Example Church' },
@@ -54,6 +70,35 @@ describe('ConfigStore', () => {
     expect(store.listDevices()).toEqual([]);
     expect(store.getSecrets(device.id)).toEqual({});
     expect(store.deleteDevice(device.id)).toBe(false);
+  });
+
+  it('remembers former names, until another device takes them', () => {
+    const store = open();
+    const add = (label: string) =>
+      store.createDevice({ driverId: 'x', label, enabled: true, config: {}, secrets: {} }).id;
+    const former = (id: string) => store.getDevice(id)?.formerNames;
+    const a = add('dLive (sim)');
+    store.updateDevice(a, { label: 'Main mixer' });
+    store.updateDevice(a, { label: 'MAIN mixer!' }); // same name to a reference
+    store.updateDevice(a, { enabled: false });
+    expect(former(a)).toEqual(['dlive-sim']);
+    store.updateDevice(a, { label: 'Front mixer' });
+    expect(former(a)).toEqual(['dlive-sim', 'main-mixer']);
+
+    // The export carries them.
+    const target = open();
+    target.importConfig(store.exportConfig({ includeSecrets: false }), { restoreSettings: false });
+    expect(target.getDevice(a)?.formerNames).toEqual(['dlive-sim', 'main-mixer']);
+
+    // Back to an earlier name: it is current again.
+    store.updateDevice(a, { label: 'Main mixer' });
+    expect(former(a)).toEqual(['dlive-sim', 'front-mixer']);
+
+    const b = add('dLive (sim)');
+    expect(former(a)).toEqual(['front-mixer']);
+    store.updateDevice(b, { label: 'Front mixer' });
+    expect(former(a)).toEqual([]);
+    expect(former(b)).toEqual(['dlive-sim']);
   });
 
   it('leaves secrets out of exports unless asked', () => {

@@ -61,11 +61,11 @@ const hiddenNow = computed(() => !ctx.bool('visibility', true));
 const visible = computed(() => !!bridge || !hiddenNow.value);
 const disabled = computed(() => ctx.bool('disabled', false));
 
-/** The first slot that has an entity decides whether the widget is offline. */
+/** The first slot the config names an entity for decides whether the widget is offline. */
 const primary = computed(() => {
   for (const name of Object.keys(ctx.spec.value?.slots ?? {})) {
     const slot = ctx.slot(name);
-    if (slot.id.value !== undefined) return slot;
+    if (slot.configured.value) return slot;
   }
   return undefined;
 });

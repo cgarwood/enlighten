@@ -22,6 +22,8 @@ export interface DeviceRecord {
   id: string;
   driverId: string;
   label: string;
+  /** Slugs of its earlier labels. References by those names keep working. */
+  formerNames: string[];
   enabled: boolean;
   config: DeviceConfig;
   createdAt: number;
@@ -62,6 +64,7 @@ export const ConfigExportSchema = z.strictObject({
       id: z.string().regex(SEGMENT_PATTERN),
       driverId: z.string().min(1),
       label: z.string(),
+      formerNames: z.array(z.string().regex(SEGMENT_PATTERN)).optional(),
       enabled: z.boolean(),
       config: z.record(z.string(), ConfigValueSchema),
       secrets: z.record(z.string(), z.string()).optional(),
@@ -165,18 +168,21 @@ export class ConfigStore {
       id,
       driverId: input.driverId,
       label: input.label,
+      formerNames: [],
       enabled: input.enabled,
       config: input.config,
       createdAt: now,
       updatedAt: now,
     };
     this.#db.transaction((tx) => {
+      this.#takeNames(id, [slugify(input.label)]);
       tx.insert(devices).values(record).run();
       tx.insert(deviceSecrets).values({ deviceId: id, secrets: input.secrets }).run();
     });
     return record;
   }
 
+  /** A new label's old name is remembered, so references by that name keep working. */
   updateDevice(
     id: string,
     patch: Partial<Pick<DeviceRecord, 'label' | 'enabled' | 'config'>> & {
@@ -184,9 +190,18 @@ export class ConfigStore {
     },
   ): DeviceRecord | undefined {
     const { secrets, ...fields } = patch;
+    const before = this.getDevice(id);
+    if (!before) return undefined;
+    const oldName = slugify(before.label);
+    const newName = slugify(patch.label ?? before.label);
+    const renamed = oldName !== newName;
+    const formerNames = renamed
+      ? [...before.formerNames.filter((n) => n !== oldName && n !== newName), oldName]
+      : before.formerNames;
     this.#db.transaction((tx) => {
+      if (renamed) this.#takeNames(id, [oldName, newName]);
       tx.update(devices)
-        .set({ ...fields, updatedAt: Date.now() })
+        .set({ ...fields, formerNames, updatedAt: Date.now() })
         .where(eq(devices.id, id))
         .run();
       if (secrets) {
@@ -203,6 +218,15 @@ export class ConfigStore {
     return this.#db.delete(devices).where(eq(devices.id, id)).run().changes > 0;
   }
 
+  /** A name means the device that had it last: other devices no longer answer to it. */
+  #takeNames(id: string, names: string[]): void {
+    for (const other of this.listDevices()) {
+      const kept = other.formerNames.filter((name) => !names.includes(name));
+      if (other.id === id || kept.length === other.formerNames.length) continue;
+      this.#db.update(devices).set({ formerNames: kept }).where(eq(devices.id, other.id)).run();
+    }
+  }
+
   // --- export / import --------------------------------------------------------------------
 
   exportConfig(options: { includeSecrets: boolean }): ConfigExport {
@@ -215,6 +239,7 @@ export class ConfigStore {
         id: device.id,
         driverId: device.driverId,
         label: device.label,
+        ...(device.formerNames.length > 0 ? { formerNames: device.formerNames } : {}),
         enabled: device.enabled,
         config: device.config,
         ...(options.includeSecrets ? { secrets: this.getSecrets(device.id) } : {}),
@@ -237,6 +262,7 @@ export class ConfigStore {
             id: device.id,
             driverId: device.driverId,
             label: device.label,
+            formerNames: device.formerNames ?? [],
             enabled: device.enabled,
             config: device.config,
             createdAt: now,

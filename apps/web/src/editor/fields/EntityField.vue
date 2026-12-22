@@ -4,6 +4,7 @@
  * and every entity the server knows, and what the reference resolves to underneath.
  */
 import { computed, useId } from 'vue';
+import { slugify } from '@enlighten/core';
 import { resolveRef } from '@enlighten/core/dashboard';
 import { useEditor } from '../context.ts';
 
@@ -16,12 +17,6 @@ const props = defineProps<{
 const emit = defineEmits<{ 'update:modelValue': [value: string | undefined] }>();
 const editor = useEditor();
 const listId = useId();
-
-const slug = (text: string) =>
-  text
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '');
 
 const refs = computed(() => editor.dashboard.value?.refs);
 
@@ -43,7 +38,7 @@ const suggestions = computed(() => {
   for (const entity of editor.entities.value) {
     if (!fits(entity.id)) continue;
     out.push({
-      value: `${slug(entity.deviceLabel)}/${entity.key}`,
+      value: `${slugify(entity.deviceLabel)}/${entity.key}`,
       label: `${entity.deviceLabel} · ${entity.name}`,
     });
   }

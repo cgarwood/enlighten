@@ -37,6 +37,12 @@ export const DeviceStatuses = [
 ] as const;
 export type DeviceStatus = (typeof DeviceStatuses)[number];
 
+/** Something in the config that refers to a device, shown before the device is removed. */
+export interface DeviceUse {
+  kind: 'dashboard' | 'automation' | 'script' | 'scene' | 'service-lock';
+  name: string;
+}
+
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
 export interface DriverManifest {

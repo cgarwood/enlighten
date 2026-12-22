@@ -8,7 +8,9 @@ import {
   type DeviceConfig,
   type DeviceSecrets,
   type DeviceStatus,
+  slugify,
 } from '@enlighten/core';
+import { SYSTEM_DEVICE_ID } from '../automation/system-device.ts';
 import type { CommandTarget } from '../commands/router.ts';
 import type { ConfigExport, ConfigStore, DeviceRecord } from '../db/config-store.ts';
 import type { Logger } from '../logger.ts';
@@ -118,9 +120,11 @@ export class DeviceManager {
     );
     if (!checked.ok) throw new DeviceError(400, 'The configuration is not valid', checked.errors);
 
+    const label = input.label.trim();
+    if (label) this.#checkName(label);
     const device = this.#config.createDevice({
       driverId: driver.manifest.id,
-      label: input.label.trim() || driver.manifest.name,
+      label: label || this.#freeName(driver.manifest.name),
       enabled: input.enabled ?? true,
       config: checked.value.config,
       secrets: checked.value.secrets,
@@ -135,6 +139,8 @@ export class DeviceManager {
     const device = this.#config.getDevice(id);
     if (!device) throw new DeviceError(404, `No device "${id}"`);
     const driver = this.#drivers.get(device.driverId);
+    const label = patch.label?.trim() || device.label;
+    if (slugify(label) !== slugify(device.label)) this.#checkName(label, id);
 
     let config = device.config;
     let secrets: DeviceSecrets | undefined;
@@ -151,7 +157,6 @@ export class DeviceManager {
       secrets = checked.value.secrets;
     }
 
-    const label = patch.label === undefined ? device.label : patch.label.trim() || device.label;
     const enabled = patch.enabled ?? device.enabled;
     const updated = this.#config.updateDevice(id, {
       label,
@@ -204,6 +209,32 @@ export class DeviceManager {
     for (const device of this.#config.listDevices()) await this.#stop(device.id);
     this.#config.importConfig(data, options);
     this.startAll();
+  }
+
+  /**
+   * Whether another device goes by this name. Dashboards and automations name devices by their
+   * label, and wouldn't know which of the two is meant.
+   */
+  #nameTaken(label: string, exceptId?: string): boolean {
+    const name = slugify(label);
+    // Labels without any Latin letters or digits all look alike; those need the device's id.
+    if (name === slugify('')) return false;
+    if (name === SYSTEM_DEVICE_ID) return true;
+    return this.#config.listDevices().some((d) => d.id !== exceptId && slugify(d.label) === name);
+  }
+
+  #checkName(label: string, exceptId?: string): void {
+    if (!this.#nameTaken(label, exceptId)) return;
+    throw new DeviceError(400, 'That name is taken', {
+      label: 'Another device already has this name, or one that differs only in punctuation',
+    });
+  }
+
+  /** `name`, or "name 2", "name 3"… when that is taken. */
+  #freeName(name: string): string {
+    let free = name;
+    for (let n = 2; this.#nameTaken(free); n++) free = `${name} ${n}`;
+    return free;
   }
 
   #start(device: DeviceRecord): void {

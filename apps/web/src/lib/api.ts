@@ -3,6 +3,7 @@ import type {
   AuthStatus,
   DeviceConfig,
   DeviceStatus,
+  DeviceUse,
   DriverManifest,
   PairingStatus,
   PanelInfo,
@@ -123,6 +124,7 @@ export const api = {
       secrets?: Record<string, string>;
     },
   ) => request<DeviceInfo>('PUT', `/api/devices/${id}`, body),
+  deviceUsage: (id: string) => request<DeviceUse[]>('GET', `/api/devices/${id}/usage`),
   deleteDevice: (id: string) => request<void>('DELETE', `/api/devices/${id}`),
 
   dashboards: () => request<DashboardSummary[]>('GET', '/api/dashboards'),

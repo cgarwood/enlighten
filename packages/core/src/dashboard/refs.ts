@@ -5,21 +5,56 @@
  * - an **alias** from `entities.yaml` or the dashboard's `entities:` (`vip1`), so swapping a
  *   device means re-pointing one alias, not editing every panel;
  * - **`device/key`**, where `device` is the device's id or the slug of its label
- *   (`dlive-sim/ip-1` for a device labelled "dLive (sim)");
+ *   (`dlive-sim/ip-1` for a device labelled "dLive (sim)"). After a rename the old slug still
+ *   works, until another device takes it;
  * - a **full id**, `site/room/device/key`.
  *
  * The server builds a {@link RefTable} for each dashboard and sends it with the dashboard, so
  * panels resolve references the same way when they evaluate expressions.
  */
-import { isEntityId, isValidSegment, type EntityId } from '../ids.ts';
+import { isEntityId, isValidSegment, slugify, type EntityId } from '../ids.ts';
 
 export interface RefTable {
   site: string;
   room: string;
   /** Alias → the reference it stands for (any of the three forms). */
   aliases: Record<string, string>;
-  /** Device id or label slug → device id. */
+  /** Device id, label slug or former label slug → device id. */
   devices: Record<string, string>;
+}
+
+/** What references need to know about a device. */
+export interface NamedDevice {
+  id: string;
+  label: string;
+  /** Slugs of the labels it had before, which references may still use. */
+  formerNames?: string[] | undefined;
+}
+
+/**
+ * The names references may use for each device. An id always means that device, and a current
+ * name comes before a former one. A name that two devices share is left out: guessing could
+ * control the wrong device.
+ */
+export function deviceTable(devices: readonly NamedDevice[]): Record<string, string> {
+  const unique = (names: [name: string, id: string][]) => {
+    const found = new Map<string, string | undefined>();
+    for (const [name, id] of names) {
+      found.set(name, found.has(name) && found.get(name) !== id ? undefined : id);
+    }
+    return found;
+  };
+  const current = unique(devices.map((d) => [slugify(d.label), d.id]));
+  const former = unique(
+    devices.flatMap((d) => (d.formerNames ?? []).map((n): [string, string] => [n, d.id])),
+  );
+  const table: Record<string, string> = {};
+  for (const [name, id] of [...former, ...current]) {
+    if (id === undefined) delete table[name];
+    else table[name] = id;
+  }
+  for (const { id } of devices) table[id] = id;
+  return table;
 }
 
 export type RefResult = { ok: true; id: EntityId } | { ok: false; error: string };

@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { NamedDevice } from '@enlighten/core/dashboard';
 import type { AuthPrincipal } from '../auth/principal.ts';
 import { AutomationService } from '../automation/service.ts';
 import { ServiceLock } from '../automation/service-lock.ts';
@@ -24,7 +25,7 @@ const tech = {
 const panel = (name: string) =>
   ({ kind: 'panel', panel: { id: `p-${name}`, name } }) as AuthPrincipal;
 
-function service(devices = [{ id: 'k3x9', label: 'dLive (sim)' }]) {
+function service(devices: NamedDevice[] = [{ id: 'k3x9', label: 'dLive (sim)' }]) {
   return new DashboardService({
     root,
     room: () => ({ site: { id: 'demo' }, room: { id: 'main' } }),
@@ -155,6 +156,22 @@ describe('DashboardService', () => {
       'No device "dlive-sim" in "dlive-sim/ip-1"',
     );
     expect(changed).toBe(true);
+  });
+
+  it('keeps references by a former name, and says which dashboards use a device', () => {
+    write(
+      'main/dashboard.yaml',
+      'title: Main\npages: [{ id: a, title: A, widgets: [{ type: fader, entity: dlive-sim/ip-1 }] }]\n',
+    );
+    write('empty/dashboard.yaml', 'title: Empty\npages: [{ id: a, title: A, widgets: [] }]\n');
+    const dashboards = service([
+      { id: 'k3x9', label: 'Main mixer', formerNames: ['dlive-sim'] },
+      { id: 'other', label: 'Lights' },
+    ]);
+    dashboards.reload();
+    expect(dashboards.issues().issues).toEqual([]);
+    expect(dashboards.usesOf('k3x9')).toEqual([{ id: 'main', title: 'Main' }]);
+    expect(dashboards.usesOf('other')).toEqual([]);
   });
 });
 

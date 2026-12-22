@@ -134,14 +134,27 @@ export function viewOf(id: EntityId | undefined): EntityView | null {
   return snapshot ? entityView(snapshot) : null;
 }
 
+/** Why an entity can't be used right now, in a few words; undefined when it can. */
+export function unavailableReason(id: EntityId | undefined): string | undefined {
+  // The reference names no device or alias there is: it was removed, or there's a typo.
+  if (id === undefined) return 'Not set up';
+  if (live.connection !== 'connected') return 'Not connected';
+  const availability = live.entities.get(id)?.availability;
+  if (!availability) return 'Not found';
+  return availability.online ? undefined : (availability.reason ?? 'Offline');
+}
+
 /** One slot of a widget: the entity bound to it and helpers for one of its capabilities. */
 export interface SlotHandle {
+  /** The config names an entity for this slot, whether or not there is one. */
+  configured: ComputedRef<boolean>;
   id: ComputedRef<EntityId | undefined>;
   snapshot: ComputedRef<EntitySnapshot | undefined>;
   has(capability: CapabilityType): boolean;
   state<T = Record<string, unknown>>(capability: StatefulCapabilityType): T | undefined;
   /** Connected, entity known and online. */
   available: ComputedRef<boolean>;
+  /** Why it can't be used, in a few words. Undefined when it can, or isn't configured. */
   reason: ComputedRef<string | undefined>;
   /** The value a pending command asked for (undefined for commands without one). */
   pending(capability: CapabilityType): unknown;
@@ -167,16 +180,15 @@ export function useWidget(widget: () => WidgetConfig) {
   function slot(name: string): SlotHandle {
     let handle = handles.get(name);
     if (handle) return handle;
-    const id = computed(() => {
-      const ref = slotRef(widget(), name);
-      return ref === undefined ? undefined : runtime.resolve(ref);
-    });
+    const ref = computed(() => slotRef(widget(), name));
+    const id = computed(() => (ref.value === undefined ? undefined : runtime.resolve(ref.value)));
     const snapshot = computed(() =>
       id.value === undefined
         ? undefined
         : (live.entities.get(id.value) as EntitySnapshot | undefined),
     );
     handle = {
+      configured: computed(() => ref.value !== undefined),
       id,
       snapshot,
       has: (capability) => Object.hasOwn(snapshot.value?.definition.capabilities ?? {}, capability),
@@ -187,12 +199,8 @@ export function useWidget(widget: () => WidgetConfig) {
         () => live.connection === 'connected' && snapshot.value?.availability.online === true,
       ),
       reason: computed(() => {
-        if (id.value === undefined) return undefined;
-        if (live.connection !== 'connected') return 'Not connected';
-        if (!snapshot.value) return 'Not found';
-        return snapshot.value.availability.online
-          ? undefined
-          : (snapshot.value.availability.reason ?? 'Offline');
+        if (ref.value === undefined) return undefined;
+        return unavailableReason(id.value);
       }),
       pending: (capability) => (id.value ? pendingFor(id.value, capability)?.target : undefined),
       isPending: (capability) =>

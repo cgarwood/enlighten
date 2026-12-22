@@ -2,8 +2,10 @@
 /** A bare admin page: list, add, edit, enable/disable and remove devices. */
 import {
   defaultConfig,
+  slugify,
   type DeviceConfig,
   type DeviceStatus,
+  type DeviceUse,
   type DriverManifest,
 } from '@enlighten/core';
 import {
@@ -79,6 +81,13 @@ const errors = ref<Record<string, string>>({});
 const formError = ref<string>();
 const saving = ref(false);
 
+const renaming = computed(
+  () =>
+    editing.value !== undefined &&
+    label.value.trim() !== '' &&
+    slugify(label.value) !== slugify(editing.value.label),
+);
+
 const driver = computed(() => drivers.value.find((d) => d.id === driverId.value));
 
 function startAdd() {
@@ -153,6 +162,23 @@ async function setEnabled(device: DeviceInfo, enabled: boolean) {
 // --- remove -------------------------------------------------------------------------------
 
 const removing = ref<DeviceInfo>();
+/** What uses the device being removed; undefined while loading, null if that failed. */
+const uses = ref<DeviceUse[] | null>();
+const USE_KINDS: Record<DeviceUse['kind'], string> = {
+  dashboard: 'dashboard',
+  automation: 'automation',
+  script: 'script',
+  scene: 'scene',
+  'service-lock': 'rules',
+};
+
+async function startRemove(device: DeviceInfo) {
+  removing.value = device;
+  uses.value = undefined;
+  const found = await api.deviceUsage(device.id).catch(() => null);
+  if (removing.value?.id === device.id) uses.value = found;
+}
+
 async function confirmRemove() {
   if (!removing.value) return;
   await api.deleteDevice(removing.value.id);
@@ -206,7 +232,7 @@ const buttonClass = 'h-11 rounded-lg px-4 font-semibold';
         <button
           type="button"
           class="h-11 rounded-lg px-3 text-sm text-ink-300 hover:bg-ink-700 hover:text-live"
-          @click="removing = device"
+          @click="startRemove(device)"
         >
           Remove
         </button>
@@ -246,6 +272,10 @@ const buttonClass = 'h-11 rounded-lg px-4 font-semibold';
                 :placeholder="driver?.name"
                 class="h-11 rounded-lg border border-ink-600 bg-ink-900 px-3 outline-none focus:border-accent"
               />
+              <span v-if="errors.label" class="text-sm text-live">{{ errors.label }}</span>
+              <span v-else-if="renaming" class="text-sm text-ink-400">
+                Dashboards and automations that use the old name keep working.
+              </span>
             </label>
             <ConfigForm
               v-if="driver"
@@ -285,6 +315,21 @@ const buttonClass = 'h-11 rounded-lg px-4 font-semibold';
           <DialogDescription class="mt-2 text-sm text-ink-300">
             Its entities disappear from every panel. This cannot be undone.
           </DialogDescription>
+          <div class="mt-4 text-sm text-ink-300">
+            <p v-if="uses === undefined" class="text-ink-400">Checking what uses it…</p>
+            <p v-else-if="uses === null" class="text-pending">
+              Couldn't check which dashboards and automations use it.
+            </p>
+            <p v-else-if="uses.length === 0">No dashboard or automation uses it.</p>
+            <template v-else>
+              <p class="text-pending">These use it, and those parts will stop working:</p>
+              <ul class="mt-2 max-h-48 list-disc overflow-y-auto pl-5">
+                <li v-for="use in uses" :key="`${use.kind}:${use.name}`">
+                  {{ use.name }} <span class="text-ink-400">({{ USE_KINDS[use.kind] }})</span>
+                </li>
+              </ul>
+            </template>
+          </div>
           <div class="mt-6 flex justify-end gap-2">
             <DialogClose :class="[buttonClass, 'bg-ink-700']">Cancel</DialogClose>
             <button

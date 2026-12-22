@@ -224,6 +224,29 @@ describe('server with the simulator driver', () => {
     expect(unknown.status).toBe(400);
   });
 
+  it('gives every device a name of its own', async () => {
+    const add = (label: string) =>
+      api('/api/devices', {
+        method: 'POST',
+        body: JSON.stringify({ driverId: 'simulator', label, enabled: false }),
+      });
+    const taken = { label: expect.stringContaining('already has this name') as string };
+    expect(await add('sim MIXER!')).toMatchObject({ status: 400, body: { fields: taken } });
+    expect((await add('Enlighten')).status).toBe(400);
+
+    const first = (await add('')).body as { id: string; label: string };
+    const second = (await add('')).body as { id: string; label: string };
+    expect(second.label).toBe(`${first.label} 2`);
+    const rename = (label: string) =>
+      api(`/api/devices/${second.id}`, { method: 'PUT', body: JSON.stringify({ label }) });
+    expect(await rename('Sim mixer')).toMatchObject({ status: 400, body: { fields: taken } });
+    expect((await rename(second.label.toUpperCase())).status).toBe(200);
+
+    expect(await api(`/api/devices/${first.id}/usage`)).toMatchObject({ status: 200, body: [] });
+    expect((await api('/api/devices/nope/usage')).status).toBe(404);
+    for (const { id } of [first, second]) await api(`/api/devices/${id}`, { method: 'DELETE' });
+  });
+
   it('exports and re-imports the configuration', async () => {
     const exported = await api('/api/config/export');
     expect(exported.body).toMatchObject({

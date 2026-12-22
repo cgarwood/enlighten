@@ -5,6 +5,8 @@ export const devices = sqliteTable('devices', {
   id: text('id').primaryKey(),
   driverId: text('driver_id').notNull(),
   label: text('label').notNull(),
+  /** Slugs of its earlier labels, which dashboards and automations may still use. */
+  formerNames: text('former_names', { mode: 'json' }).$type<string[]>().notNull(),
   enabled: integer('enabled', { mode: 'boolean' }).notNull(),
   config: text('config', { mode: 'json' }).$type<DeviceConfig>().notNull(),
   createdAt: integer('created_at').notNull(),
@@ -106,4 +108,5 @@ export const MIGRATIONS: string[] = [
      adopted_by TEXT,
      last_seen_at INTEGER
    );`,
+  `ALTER TABLE devices ADD COLUMN former_names TEXT NOT NULL DEFAULT '[]';`,
 ];

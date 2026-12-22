@@ -8,7 +8,7 @@ import fastifyStatic from '@fastify/static';
 import fastifyWebsocket, { type WebSocket } from '@fastify/websocket';
 import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { WEBSOCKET_PATH } from '@enlighten/core';
+import { slugify, WEBSOCKET_PATH, type DeviceUse } from '@enlighten/core';
 import { AutomationService } from './automation/service.ts';
 import { ServiceLock } from './automation/service-lock.ts';
 import { SYSTEM_DEVICE_ID, SYSTEM_DEVICE_LABEL, SystemDevice } from './automation/system-device.ts';
@@ -470,6 +470,17 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     },
   );
 
+  /** What would stop working without this device. */
+  app.get<{ Params: { id: string } }>('/api/devices/:id/usage', async (request, reply) => {
+    const { id } = request.params;
+    if (!devices.get(id)) return reply.code(404).send({ error: `No device "${id}"` });
+    const uses: DeviceUse[] = [
+      ...(dashboards?.usesOf(id) ?? []).map((d) => ({ kind: 'dashboard' as const, name: d.title })),
+      ...(automations?.usesOf(id) ?? []),
+    ];
+    return uses;
+  });
+
   app.post('/api/devices', async (request, reply) => {
     const body = DeviceCreateBody.safeParse(request.body);
     if (!body.success) return badRequest(reply, body.error);
@@ -647,9 +658,13 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
       { label: 'Music (sim)', profile: 'music' },
       { label: 'Power (sim)', profile: 'power' },
     ];
-    const labels = new Set(config.listDevices().map((device) => device.label));
+    // A renamed one still counts, by its former name.
+    const names = new Set(
+      config.listDevices().flatMap((d) => [slugify(d.label), ...d.formerNames]),
+    );
     for (const { label, profile } of seeds) {
-      if (!labels.has(label)) devices.create({ driverId: 'simulator', label, config: { profile } });
+      if (names.has(slugify(label))) continue;
+      devices.create({ driverId: 'simulator', label, config: { profile } });
     }
   }
 
