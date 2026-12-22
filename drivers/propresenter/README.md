@@ -145,6 +145,8 @@ media, go to playlist item, and looks all work. Different from 22.0.1, or new:
   in that state shows none. Repeated three times. Not handled yet.
 - On one machine a playlist item with a one-slide arrangement always reports a null id, so `slides` stays
   empty for it; `playlist` is right. Cause unknown. Not handled yet.
+- `audience-screens` is always off on a machine that outputs through an SDI card (a Blackmagic one
+  here): ProPresenter's toggle only covers GPU outputs. Leave it off panels for such a machine.
 - At the end of a playlist item, next only moves the focus to the next item, and a second press
   shows it; previous does the same at the start. With one-slide items every step takes two presses.
 
