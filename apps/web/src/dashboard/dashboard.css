@@ -1565,6 +1565,19 @@ button.logo {
   text-align: left;
   touch-action: none;
 }
+.lockscreen .emergency.done {
+  border-color: var(--on);
+  background: color-mix(in srgb, var(--on) 12%, transparent);
+  color: var(--on);
+}
+.lockscreen .emergency.failed {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  color: var(--danger);
+}
+.lockscreen .emergency.failed span:not(.fill) {
+  color: var(--text);
+}
 .lockscreen .emergency b {
   display: block;
   font-size: 17px;

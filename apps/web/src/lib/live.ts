@@ -434,7 +434,9 @@ export function sendCommand(command: Command, options: SendOptions = {}): string
       CONFIRM_TIMEOUT_MS,
     ),
   );
-  send({ type: 'command', id, command });
+  // Nothing is queued: a command that goes out minutes later would surprise everyone.
+  if (socket?.readyState !== WebSocket.OPEN) fail(k, id, 'Not connected to the server');
+  else send({ type: 'command', id, command });
   return id;
 }
 

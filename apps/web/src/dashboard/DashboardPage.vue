@@ -260,6 +260,16 @@ const connectionText = computed(() =>
       : 'Reconnecting…',
 );
 
+/** Nothing else on screen says the connection is lost: the title bar is hidden or covered. */
+const connectionNotice = computed(() =>
+  standbyShown.value ||
+  lockShown.value ||
+  sequencer.visible.value ||
+  !dashboard.value?.shell.title_bar
+    ? connectionText.value
+    : undefined,
+);
+
 // ---------- Standby, lock and presets ----------
 
 const text = (value: unknown, fallback = '') => {
@@ -543,6 +553,9 @@ watch(
     <p v-if="pressFailure" class="notice failed" role="alert">
       {{ pressed ? `${pressed}: ` : '' }}{{ pressFailure }}
     </p>
+    <p v-else-if="connectionNotice" class="notice" role="status">
+      <span class="dot warn" />{{ connectionNotice }}
+    </p>
     <p v-else-if="pressPending" class="notice" role="status">
       <span class="spin" />{{ pressed || 'Working' }}…
     </p>
@@ -564,7 +577,7 @@ watch(
 .dash .notice {
   position: fixed;
   left: 50%;
-  top: 20px;
+  top: 8px;
   transform: translateX(-50%);
   z-index: 9;
   display: flex;

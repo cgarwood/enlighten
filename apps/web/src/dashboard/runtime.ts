@@ -25,7 +25,7 @@ import {
   type WidgetScope,
   type WidgetSpec,
 } from '@enlighten/core/dashboard';
-import { useFeedback, type SentCommand } from './feedback.ts';
+import { confirmationOf, useFeedback, type SentCommand } from './feedback.ts';
 import { failureFor, live, pendingFor, sendCommand, type SendOptions } from '../lib/live.ts';
 
 /** Run dashboard actions; shared by widgets, the shell and presets. */
@@ -58,12 +58,12 @@ export function runActions(
           sent.push({ entityId: undefined, capability, commandId: undefined });
           break;
         }
-        const commandId = sendCommand({
-          entityId: id,
-          capability,
-          action: name,
-          params: action.params ?? {},
-        } as never);
+        const params = action.params ?? {};
+        const confirmedBy = confirmationOf(action.call, params);
+        const commandId = sendCommand(
+          { entityId: id, capability, action: name, params } as never,
+          confirmedBy ? { confirmedBy } : {},
+        );
         sent.push({ entityId: id, capability, commandId });
         break;
       }

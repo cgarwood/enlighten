@@ -4,7 +4,7 @@
  * press-and-hold emergency button that works while locked, and a keypad for the PIN. The
  * server checks the PIN; this screen never knows it.
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   durationMs,
   evaluateBoolean,
@@ -15,6 +15,7 @@ import {
 import { api, ApiError } from '../lib/api.ts';
 import BrandBlock from './BrandBlock.vue';
 import DashIcon from './DashIcon.vue';
+import { useFeedback } from './feedback.ts';
 import type { DashboardRuntime } from './runtime.ts';
 
 const props = defineProps<{
@@ -91,11 +92,47 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
 
 // ---------- Emergency: press and hold ----------
 
+/** How long the result stays: a failure long enough to read and act on. */
+const DONE_MS = 4_000;
+const FAILED_MS = 30_000;
+
 const holding = ref(false);
-const done = ref(false);
+const { outcome, failure, follow } = useFeedback();
+/** The result on the button; undefined when it is ready to press. */
+const result = ref<'sending' | 'done' | 'failed'>();
+const reason = ref<string>();
 const holdMs = computed(() => durationMs(props.lock.emergency?.hold) ?? 2000);
 let holdTimer = 0;
-let doneTimer = 0;
+let resultTimer = 0;
+
+function showResult(next: typeof result.value) {
+  window.clearTimeout(resultTimer);
+  result.value = next;
+  if (next === undefined || next === 'sending') return;
+  resultTimer = window.setTimeout(
+    () => (result.value = undefined),
+    next === 'done' ? DONE_MS : FAILED_MS,
+  );
+}
+watch(outcome, showResult);
+watch(failure, (message) => message !== undefined && (reason.value = message));
+const emergencyTitle = computed(() => {
+  const emergency = props.lock.emergency;
+  if (result.value === 'sending') return 'Sending…';
+  if (result.value === 'done') return emergency?.done ?? 'Done';
+  if (result.value === 'failed') return `${emergency?.title}: didn’t work`;
+  return emergency?.title;
+});
+const emergencySubtitle = computed(() => {
+  const emergency = props.lock.emergency;
+  if (result.value === 'failed') {
+    return `${reason.value ?? 'No answer'}. ${emergency?.failed ?? 'Hold to try again, or use the room’s own controls.'}`;
+  }
+  return (
+    emergency?.subtitle ??
+    `Press and hold for ${Math.round(holdMs.value / 100) / 10} seconds. Works while locked.`
+  );
+});
 
 function holdStart(event: PointerEvent) {
   (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
@@ -105,10 +142,11 @@ function holdStart(event: PointerEvent) {
     holding.value = false;
     const emergency = props.lock.emergency;
     if (!emergency) return;
-    props.runtime.run(emergency.tap);
-    done.value = true;
-    window.clearTimeout(doneTimer);
-    doneTimer = window.setTimeout(() => (done.value = false), 4000);
+    const sent = props.runtime.run(emergency.tap);
+    follow(sent);
+    reason.value = failure.value;
+    // Nothing to wait for, e.g. it only opens a page. Otherwise `outcome` says.
+    showResult(sent.length === 0 ? 'done' : outcome.value);
   }, holdMs.value);
 }
 function holdEnd() {
@@ -117,7 +155,7 @@ function holdEnd() {
 }
 onBeforeUnmount(() => {
   window.clearTimeout(holdTimer);
-  window.clearTimeout(doneTimer);
+  window.clearTimeout(resultTimer);
 });
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'];
@@ -147,7 +185,7 @@ const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'];
           v-if="lock.emergency"
           type="button"
           class="emergency"
-          :class="{ holding }"
+          :class="[result, { holding }]"
           :style="{ '--hold': `${holdMs}ms` }"
           @pointerdown="holdStart"
           @pointerup="holdEnd"
@@ -158,11 +196,8 @@ const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'];
           <span class="fill" />
           <DashIcon :name="lock.emergency.icon ?? 'alert'" />
           <div>
-            <b>{{ done ? (lock.emergency.done ?? 'Done') : lock.emergency.title }}</b>
-            <span>{{
-              lock.emergency.subtitle ??
-              `Press and hold for ${Math.round(holdMs / 100) / 10} seconds. Works while locked.`
-            }}</span>
+            <b role="status">{{ emergencyTitle }}</b>
+            <span>{{ emergencySubtitle }}</span>
           </div>
         </button>
       </section>

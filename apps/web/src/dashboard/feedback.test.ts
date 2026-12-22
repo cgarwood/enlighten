@@ -16,7 +16,7 @@ vi.mock('../lib/live.ts', () => ({
   failureFor: (id: string, capability: string) => fake.live.failures.get(`${id}#${capability}`),
   serverNow: () => Date.now(),
 }));
-const { useFeedback } = await import('./feedback.ts');
+const { confirmationOf, useFeedback } = await import('./feedback.ts');
 
 const PROJECTOR = 's/r/d/projector' as EntityId;
 const SCRIPT = 's/r/d/script' as EntityId;
@@ -69,6 +69,30 @@ describe('button feedback', () => {
     expect(feedback.failure.value).toBe('Projector: Offline');
     vi.advanceTimersByTime(10_000);
     expect(feedback.failure.value).toBeUndefined();
+  });
+
+  it('keeps saying it failed after the reason has gone', () => {
+    fake.live.pending.set(`${PROJECTOR}#power`, { commandId: 'c1' });
+    expect(feedback.outcome.value).toBeUndefined();
+    feedback.follow([power('c1')]);
+    expect(feedback.outcome.value).toBe('sending');
+    fake.live.pending.clear();
+    fake.live.failures.set(`${PROJECTOR}#power`, { commandId: 'c1', message: 'Offline' });
+    expect(feedback.outcome.value).toBe('failed');
+    fake.live.failures.clear();
+    vi.advanceTimersByTime(10_000);
+    expect(feedback.outcome.value).toBe('failed');
+
+    feedback.follow([power('c2')]);
+    expect(feedback.outcome.value).toBe('done');
+  });
+
+  it('takes the asked-for state as confirmation, not just any', () => {
+    const full = confirmationOf('level.set', { value: 1 })!;
+    expect([full({ value: 0.4 }), full({ value: 0.998 })]).toEqual([false, true]);
+    const on = confirmationOf('power.set', { state: 'on' })!;
+    expect([on({ state: 'off' }), on({ state: 'turning-on' })]).toEqual([false, true]);
+    expect(confirmationOf('trigger.fire', {})).toBeUndefined();
   });
 
   it('says when a reference names nothing, on every press', () => {

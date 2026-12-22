@@ -169,6 +169,22 @@ describe('the live connection', () => {
     expect([...live.live.entities.keys()]).toEqual(['a', 'c']);
   });
 
+  it('fails a command at once when there is no connection to send it on', () => {
+    FakeSocket.last.accept();
+    FakeSocket.last.drop();
+    const id = live.sendCommand({
+      entityId: 's/r/d/a',
+      capability: 'mute',
+      action: 'set',
+      params: { muted: true },
+    });
+    expect(live.pendingFor('s/r/d/a', 'mute')).toBeUndefined();
+    expect(live.failureFor('s/r/d/a', 'mute')).toMatchObject({
+      commandId: id,
+      message: 'Not connected to the server',
+    });
+  });
+
   it('refetches dashboards after a reconnect only if they changed', () => {
     const reconnect = (version: string) => {
       FakeSocket.last.drop();

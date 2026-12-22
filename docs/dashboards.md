@@ -410,7 +410,8 @@ lock:
     visibility: { entity: stage-rack, state: true }
   emergency: # press and hold; works while locked
     title: House lights to full
-    done: House lights are at full
+    done: House lights are at full # shown once the lights report it
+    failed: Use the wall switch by the side door. # what to do if it didn't work
     hold: 2s
     tap: { action: call, entity: house-lights, call: level.set, params: { value: 1 } }
 ```

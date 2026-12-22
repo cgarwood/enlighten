@@ -370,8 +370,10 @@ export const Lock = z.strictObject({
       icon: z.string().optional(),
       /** How long to hold (default 2s). */
       hold: Duration.optional(),
-      /** Shown for a few seconds after it ran. */
+      /** Shown for a few seconds after it worked. */
       done: z.string().optional(),
+      /** What to do instead when it didn't, e.g. "Use the wall switch by the side door". */
+      failed: z.string().optional(),
       tap: Actions,
     })
     .optional(),
