@@ -3,8 +3,9 @@
  *
  * It loads the driver, implements `DriverContext` by sending IPC messages to the server, and
  * owns the connection lifecycle: it calls `init`, retries with backoff when connecting fails
- * or the connection is lost, applies config changes and carries out commands. It is a plain
- * class (see child.ts for the process wiring) so it can be tested in-process.
+ * or the connection is lost, applies config changes and carries out commands. A driver that
+ * `managesConnection` is only started and stopped; its own status says if it is connected. It is a
+ * plain class (see child.ts for the process wiring) so it can be tested in-process.
  */
 import {
   anyListenerMatches,
@@ -27,6 +28,7 @@ import type {
   AssetOutcome,
   BrowseOutcome,
   ChildMessage,
+  ConfigFieldsOutcome,
   ParentMessage,
   TelemetryItem,
 } from './ipc.ts';
@@ -62,6 +64,8 @@ export class DriverHost {
 
   #phase: Phase = 'idle';
   #instance: DriverInstance | undefined;
+  /** The driver reconnects by itself; see `DriverManifest.managesConnection`. */
+  #managesConnection = false;
   #config: DeviceConfig = {};
   #secrets: DeviceSecrets = {};
   /** Increases on every connection attempt, so stale attempts can tell they are stale. */
@@ -116,6 +120,13 @@ export class DriverHost {
       case 'asset':
         this.#send({ t: 'asset-result', id: message.id, result: await this.#asset(message.path) });
         return;
+      case 'config-fields':
+        this.#send({
+          t: 'config-fields-result',
+          id: message.id,
+          result: await this.#configFields(message.load),
+        });
+        return;
       case 'subscriptions':
         this.#subscriptions = Array.isArray(message.subscriptions) ? message.subscriptions : [];
         if (this.#phase === 'connected') this.#notifySubscriptions();
@@ -137,10 +148,8 @@ export class DriverHost {
     if (this.#phase !== 'idle') return;
     this.#config = config;
     this.#secrets = secrets;
-    let driver: Driver;
     try {
-      driver = await this.#load(entry);
-      this.#instance = driver.create(this.#context(deviceId));
+      await this.#create(deviceId, entry);
     } catch (error) {
       this.#phase = 'failed';
       this.#log('error', `Driver failed to load: ${describeError(error)}`);
@@ -148,6 +157,20 @@ export class DriverHost {
       return;
     }
     await this.#connect();
+  }
+
+  async #create(deviceId: string, entry: string): Promise<DriverInstance> {
+    const driver = await this.#load(entry);
+    this.#managesConnection = driver.manifest.managesConnection ?? false;
+    return (this.#instance = driver.create(this.#context(deviceId)));
+  }
+
+  /** Whether the device can be used: a self-connecting driver may be running but not connected. */
+  #usable(): boolean {
+    return (
+      this.#phase === 'connected' &&
+      (!this.#managesConnection || isConnectedStatus(this.#driverStatus))
+    );
   }
 
   #context(deviceId: string): DriverContext {
@@ -158,6 +181,8 @@ export class DriverHost {
       log: (level, message) => this.#log(level, message),
       updateStatus: (status, message) => {
         if (!live()) return;
+        // Such a driver says "disconnected" while being destroyed; that would hide why it was.
+        if (this.#managesConnection && this.#phase === 'waiting') return;
         this.#driverStatus = status;
         this.#heldWarning = undefined;
         if (status === 'unknown_warning' && this.#phase === 'connecting') {
@@ -179,7 +204,7 @@ export class DriverHost {
         if (live()) this.#queueTelemetry({ key, capability, values });
       },
       emitEvent: (key, capability, event) => {
-        if (this.#phase !== 'connected') return;
+        if (!this.#usable()) return;
         const fields = event as Record<string, unknown>;
         if (!anyListenerMatches(this.#subscriptions, key, capability, fields)) return;
         if (this.#allowEvent()) this.#send({ t: 'event', key, capability, event });
@@ -209,6 +234,7 @@ export class DriverHost {
         ? this.#driverStatus
         : 'connection_failure';
       this.#status(status, message);
+      this.#phase = 'waiting';
       await this.#safeDestroy();
       this.#scheduleRetry(generation);
       return;
@@ -218,7 +244,10 @@ export class DriverHost {
     this.#phase = 'connected';
     this.#connectedAt = this.#now();
     // A driver that reported nothing, or only "connecting", is now connected.
-    if (this.#driverStatus === undefined || this.#driverStatus === 'connecting') {
+    if (
+      !this.#managesConnection &&
+      (this.#driverStatus === undefined || this.#driverStatus === 'connecting')
+    ) {
       this.#status('ok');
     }
     const warning = this.#heldWarning as { message: string | undefined } | undefined;
@@ -299,7 +328,7 @@ export class DriverHost {
 
   async #command(command: LocalCommand): Promise<CommandResult> {
     const instance = this.#instance;
-    if (!instance || this.#phase !== 'connected') {
+    if (!instance || !this.#usable()) {
       return { ok: false, error: { code: 'unavailable', message: 'The device is not connected' } };
     }
     try {
@@ -314,9 +343,25 @@ export class DriverHost {
     }
   }
 
+  async #configFields(load?: {
+    deviceId: string;
+    driverEntry: string;
+  }): Promise<ConfigFieldsOutcome> {
+    try {
+      const instance =
+        this.#instance ?? (load && (await this.#create(load.deviceId, load.driverEntry)));
+      if (!instance?.getConfigFields) {
+        return { ok: false, error: { code: 'unsupported', message: 'It has no settings form' } };
+      }
+      return { ok: true, fields: await instance.getConfigFields() };
+    } catch (error) {
+      return { ok: false, error: this.#failure('Getting the settings form', error) };
+    }
+  }
+
   async #browse(request: LocalBrowseRequest): Promise<BrowseOutcome> {
     const instance = this.#instance;
-    if (!instance || this.#phase !== 'connected') {
+    if (!instance || !this.#usable()) {
       return { ok: false, error: { code: 'unavailable', message: 'The device is not connected' } };
     }
     if (!instance.handleBrowse) {
@@ -331,7 +376,7 @@ export class DriverHost {
 
   async #asset(path: string): Promise<AssetOutcome> {
     const instance = this.#instance;
-    if (!instance || this.#phase !== 'connected') {
+    if (!instance || !this.#usable()) {
       return { ok: false, error: { code: 'unavailable', message: 'The device is not connected' } };
     }
     if (!instance.fetchAsset) {
@@ -403,6 +448,10 @@ export class DriverHost {
   #log(level: 'debug' | 'info' | 'warn' | 'error', message: string): void {
     this.#send({ t: 'log', level, message });
   }
+}
+
+function isConnectedStatus(status: DriverStatus | undefined): boolean {
+  return status === 'ok' || status === 'unknown_warning';
 }
 
 function isFailureStatus(status: DriverStatus | undefined): status is DriverStatus {

@@ -6,9 +6,7 @@
  * short time it is left stopped until an admin restarts the device. Either way the server
  * itself keeps running.
  */
-import { fork, type ChildProcess } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import { createInterface } from 'node:readline';
+import type { ChildProcess } from 'node:child_process';
 import type {
   CommandError,
   CommandResult,
@@ -22,9 +20,8 @@ import type { AssetReply, BrowseReply, CommandTarget } from '../commands/router.
 import type { Logger } from '../logger.ts';
 import type { StateStore } from '../state/store.ts';
 import { Backoff, type BackoffOptions } from './backoff.ts';
-import type { ChildMessage, ParentMessage } from './ipc.ts';
-
-const CHILD_ENTRY = fileURLToPath(new URL('./child.ts', import.meta.url));
+import { forkDriverHost } from './fork.ts';
+import type { ChildMessage, ConfigFieldsOutcome, ParentMessage } from './ipc.ts';
 
 export interface DeviceProcessOptions {
   deviceId: string;
@@ -145,6 +142,11 @@ export class DeviceProcess implements CommandTarget {
     return this.#request((id) => ({ t: 'asset', id, path }), failed);
   }
 
+  /** Ask a running driver with `dynamicConfig` for its settings form. Not validated yet. */
+  configFields(): Promise<ConfigFieldsOutcome> {
+    return this.#request((id) => ({ t: 'config-fields', id }), failed);
+  }
+
   /** Send a request to the child and wait for the answer with the same id. */
   #request<T>(build: (id: number) => ParentMessage, fail: (error: CommandError) => T): Promise<T> {
     if (!this.#child) {
@@ -170,27 +172,11 @@ export class DeviceProcess implements CommandTarget {
   }
 
   #spawn(): void {
-    // `node --watch` (used by `pnpm dev`) sets this so its process reports every import; a
-    // driver child would send those reports to us over IPC instead, so don't pass it on.
-    const { WATCH_REPORT_DEPENDENCIES: _watch, ...env } = process.env;
-    const child = fork(CHILD_ENTRY, [], {
-      // Node runs the TypeScript sources directly; don't inherit the parent's loaders.
-      execArgv: [],
-      env,
-      stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-      serialization: 'json',
-    });
+    const child = forkDriverHost(this.#log);
     this.#child = child;
     this.#spawnedAt = Date.now();
     this.#lastPong = this.#spawnedAt;
     this.#exited = new Promise((resolve) => child.once('exit', () => resolve()));
-
-    const pipeLines = (stream: NodeJS.ReadableStream | null, level: 'info' | 'warn') => {
-      if (!stream) return;
-      createInterface({ input: stream }).on('line', (line) => this.#log[level](line));
-    };
-    pipeLines(child.stdout, 'info');
-    pipeLines(child.stderr, 'warn');
 
     child.on('message', (message: ChildMessage) => this.#receive(message));
     child.on('error', (error) => this.#log.error(`Driver process error: ${error.message}`));
@@ -238,6 +224,7 @@ export class DeviceProcess implements CommandTarget {
         break;
       case 'command-result':
       case 'browse-result':
+      case 'config-fields-result':
         this.#settle(message.id, message.result);
         break;
       case 'asset-result': {

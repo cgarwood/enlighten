@@ -522,6 +522,23 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
 
   app.get('/api/drivers', async () => drivers.list().map((d) => d.manifest));
 
+  /** The settings form for adding a device, for drivers with `dynamicConfig` as for the rest. */
+  app.get<{ Params: { id: string } }>('/api/drivers/:id/config-fields', async (request, reply) => {
+    try {
+      return await devices.driverConfigFields(request.params.id);
+    } catch (error) {
+      return deviceError(reply, error);
+    }
+  });
+
+  app.get<{ Params: { id: string } }>('/api/devices/:id/config-fields', async (request, reply) => {
+    try {
+      return await devices.deviceConfigFields(request.params.id);
+    } catch (error) {
+      return deviceError(reply, error);
+    }
+  });
+
   app.get('/api/devices', async () => devices.list());
 
   app.get<{ Params: { id: string } }>('/api/devices/:id', async (request, reply) => {
@@ -575,7 +592,7 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     if (!body.success) return badRequest(reply, body.error);
     try {
       const { enabled, config: deviceConfig, secrets, ...rest } = body.data;
-      const device = devices.create({
+      const device = await devices.create({
         ...rest,
         ...(enabled === undefined ? {} : { enabled }),
         ...(deviceConfig === undefined ? {} : { config: deviceConfig }),
@@ -753,7 +770,7 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     );
     for (const { label, profile } of seeds) {
       if (names.has(slugify(label))) continue;
-      devices.create({ driverId: 'simulator', label, config: { profile } });
+      await devices.create({ driverId: 'simulator', label, config: { profile } });
     }
   }
 

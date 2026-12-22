@@ -3,6 +3,7 @@
 import {
   defaultConfig,
   slugify,
+  type ConfigField,
   type DeviceConfig,
   type DeviceStatus,
   type DeviceUse,
@@ -90,6 +91,34 @@ const renaming = computed(
 
 const driver = computed(() => drivers.value.find((d) => d.id === driverId.value));
 
+/** The settings form; undefined while a driver that makes its own is being asked for it. */
+const fields = ref<ConfigField[]>();
+const fieldsError = ref<string>();
+/** Increases on every load, so that a slow answer can't fill in another driver's form. */
+let fieldsLoad = 0;
+
+async function loadFields() {
+  const load = ++fieldsLoad;
+  const device = editing.value;
+  const type = driver.value;
+  fieldsError.value = undefined;
+  fields.value = type?.dynamicConfig ? undefined : (type?.configFields ?? []);
+  if (type?.dynamicConfig) {
+    try {
+      const loaded = await (device
+        ? api.deviceConfigFields(device.id)
+        : api.driverConfigFields(type.id));
+      if (load !== fieldsLoad) return;
+      fields.value = loaded;
+    } catch (error) {
+      if (load !== fieldsLoad) return;
+      fieldsError.value = error instanceof Error ? error.message : String(error);
+      return;
+    }
+  }
+  if (!device) config.value = defaultConfig(fields.value ?? []).config;
+}
+
 function startAdd() {
   editing.value = undefined;
   driverId.value = drivers.value[0]?.id ?? '';
@@ -106,14 +135,16 @@ function startEdit(device: DeviceInfo) {
   secrets.value = {};
   errors.value = {};
   formError.value = undefined;
+  void loadFields();
   open.value = true;
 }
 
 function resetForm() {
-  config.value = driver.value ? defaultConfig(driver.value.configFields).config : {};
+  config.value = {};
   secrets.value = {};
   errors.value = {};
   formError.value = undefined;
+  void loadFields();
 }
 
 async function save() {
@@ -128,8 +159,8 @@ async function save() {
     if (editing.value) {
       await api.updateDevice(editing.value.id, {
         label: label.value,
-        config: config.value,
-        secrets: typedSecrets,
+        // Without its form, only the name can have changed.
+        ...(fields.value ? { config: config.value, secrets: typedSecrets } : {}),
       });
     } else {
       await api.createDevice({
@@ -278,20 +309,27 @@ const buttonClass = 'h-11 rounded-lg px-4 font-semibold';
               </span>
             </label>
             <ConfigForm
-              v-if="driver"
+              v-if="fields"
               v-model:config="config"
               v-model:secrets="secrets"
-              :fields="driver.configFields"
+              :fields="fields"
               :errors="errors"
               :secrets-set="editing?.secretsSet ?? []"
             />
+            <div v-else-if="fieldsError" class="flex items-center gap-4">
+              <p class="min-w-0 flex-1 text-sm text-live">{{ fieldsError }}</p>
+              <button type="button" :class="[buttonClass, 'bg-ink-700']" @click="loadFields">
+                Try again
+              </button>
+            </div>
+            <p v-else class="text-sm text-ink-400">Loading the settings…</p>
             <p v-if="formError" class="text-sm text-live">{{ formError }}</p>
             <div class="mt-2 flex justify-end gap-2">
               <DialogClose :class="[buttonClass, 'bg-ink-700']">Cancel</DialogClose>
               <button
                 type="submit"
                 :class="[buttonClass, 'bg-accent text-ink-950 disabled:opacity-50']"
-                :disabled="saving || !driver"
+                :disabled="saving || !driver || (!editing && !fields)"
               >
                 {{ editing ? 'Save' : 'Add' }}
               </button>

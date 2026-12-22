@@ -1,6 +1,7 @@
 /** The REST API: signing in, pairing panels, and admin configuration. */
 import type {
   AuthStatus,
+  ConfigField,
   DeviceConfig,
   DeviceStatus,
   DeviceUse,
@@ -107,6 +108,11 @@ export const api = {
   removeUser: (id: string) => request<void>('DELETE', `/api/users/${id}`),
 
   drivers: () => request<DriverManifest[]>('GET', '/api/drivers'),
+  /** The settings form of a driver, or of a device that exists. */
+  driverConfigFields: (id: string) =>
+    request<ConfigField[]>('GET', `/api/drivers/${encodeURIComponent(id)}/config-fields`),
+  deviceConfigFields: (id: string) =>
+    request<ConfigField[]>('GET', `/api/devices/${id}/config-fields`),
   devices: () => request<DeviceInfo[]>('GET', '/api/devices'),
   createDevice: (body: {
     driverId: string;

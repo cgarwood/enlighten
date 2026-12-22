@@ -52,7 +52,19 @@ export interface DriverManifest {
   version: string;
   manufacturer?: string;
   description?: string;
+  /** The settings form. Leave empty with `dynamicConfig`. */
   configFields: ConfigField[];
+  /**
+   * The settings form comes from the driver's `getConfigFields`, because it is only known once
+   * the driver's code runs. The server asks for it before a device exists.
+   */
+  dynamicConfig?: boolean;
+  /**
+   * The driver connects and reconnects by itself. `init` then only starts it, and the device is
+   * as connected as the driver's `updateStatus` says: the host never assumes `ok`. For wrapping
+   * code that can't work the usual way, such as a Companion module.
+   */
+  managesConnection?: boolean;
 }
 
 /** What a driver can tell the server. Every call is cheap and never throws. */
@@ -118,6 +130,12 @@ export interface DriverInstance {
    * Companion's `init`.
    */
   init(config: DeviceConfig, secrets: DeviceSecrets): Promise<void>;
+
+  /**
+   * The settings form, for a driver with `dynamicConfig`. Same as Companion's `getConfigFields`.
+   * Also called before `init`, when there are no settings yet, so it must not contact anything.
+   */
+  getConfigFields?(): Promise<ConfigField[]>;
 
   /** Disconnect and release every resource, including timers and sockets. Must not throw. */
   destroy(): Promise<void>;

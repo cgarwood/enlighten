@@ -7,6 +7,7 @@ import type {
   BrowseResult,
   CommandError,
   CommandResult,
+  ConfigField,
   DeviceConfig,
   DeviceSecrets,
   DeviceStatus,
@@ -30,6 +31,11 @@ export type ParentMessage =
   | { t: 'command'; id: number; command: LocalCommand }
   | { t: 'browse'; id: number; request: LocalBrowseRequest }
   | { t: 'asset'; id: number; path: string }
+  /**
+   * Ask for the settings form of a driver with `dynamicConfig`. With `load`, a process that was
+   * never started loads the driver just to answer this; the driver is not initialised.
+   */
+  | { t: 'config-fields'; id: number; load?: { deviceId: string; driverEntry: string } }
   /** What automations watch this device's entities for; replaces the previous list. */
   | { t: 'subscriptions'; subscriptions: EventSubscription[] }
   | { t: 'ping' }
@@ -53,11 +59,16 @@ export type ChildMessage =
   | { t: 'command-result'; id: number; result: CommandResult }
   | { t: 'browse-result'; id: number; result: BrowseOutcome }
   | { t: 'asset-result'; id: number; result: AssetOutcome }
+  | { t: 'config-fields-result'; id: number; result: ConfigFieldsOutcome }
   | { t: 'pong' }
   | { t: 'stopped' };
 
 /** A browse answer as it crosses IPC; the server validates `result` before using it. */
 export type BrowseOutcome = { ok: true; result: BrowseResult } | { ok: false; error: CommandError };
+
+/** A settings form as it crosses IPC; the server validates `fields` before using them. */
+export type ConfigFieldsOutcome =
+  { ok: true; fields: ConfigField[] } | { ok: false; error: CommandError };
 
 /** An asset as it crosses IPC: the bytes as base64, since the channel carries JSON. */
 export type AssetOutcome =

@@ -88,19 +88,26 @@ same thing.
 
 ## Lifecycle
 
-| Method                           | When it is called                           | What to do                                                                                              |
-| -------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `create(ctx)`                    | Once per process                            | Build your instance. Don't connect yet.                                                                 |
-| `init(config, secrets)`          | To connect, and again after every reconnect | Connect, call `setEntities`, report initial state, then resolve. Reject if the device can't be reached. |
-| `handleCommand(command)`         | While connected                             | Send the command. Resolve when the device has accepted it.                                              |
-| `configUpdated(config, secrets)` | Optional; when the admin edits the device   | Apply the change in place. If omitted, the host calls `destroy()` then `init()`.                        |
-| `destroy()`                      | Before every reconnect, and on stop         | Close sockets, clear timers, remove listeners. Must not throw.                                          |
-| `subscriptionsChanged(list)`     | Optional; after `init`, and on each change  | Note which events automations watch for, if that saves work (see [Events](#events)).                    |
+| Method                           | When it is called                             | What to do                                                                                              |
+| -------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `create(ctx)`                    | Once per process                              | Build your instance. Don't connect yet.                                                                 |
+| `init(config, secrets)`          | To connect, and again after every reconnect   | Connect, call `setEntities`, report initial state, then resolve. Reject if the device can't be reached. |
+| `handleCommand(command)`         | While connected                               | Send the command. Resolve when the device has accepted it.                                              |
+| `getConfigFields()`              | Only with `dynamicConfig`; also before `init` | Return the settings form (see [Config fields](#config-fields)). Don't contact anything.                 |
+| `configUpdated(config, secrets)` | Optional; when the admin edits the device     | Apply the change in place. If omitted, the host calls `destroy()` then `init()`.                        |
+| `destroy()`                      | Before every reconnect, and on stop           | Close sockets, clear timers, remove listeners. Must not throw.                                          |
+| `subscriptionsChanged(list)`     | Optional; after `init`, and on each change    | Note which events automations watch for, if that saves work (see [Events](#events)).                    |
 
 **Reconnecting is the host's job, not yours.** If `init` rejects, or you call
 `ctx.connectionLost(reason)`, the host calls `destroy()`, waits with exponential backoff, and
 calls `init()` again. Don't write your own retry loop, and turn off any retry loop in a library
 you use (see the ATEM driver), so every device follows one policy and one status display.
+
+**Wrapping code that reconnects by itself.** If that can't be turned off, set
+`managesConnection: true` in the manifest. `init` then only starts the driver, and may resolve before
+the device is connected. The device is as connected as your last `ctx.updateStatus`: until you report
+`ok` or `unknown_warning` its entities are offline and commands are refused. The host retries only
+when `init` rejects. This is meant for hosting Companion modules; other drivers shouldn't need it.
 
 **Status.** The host reports `connecting` before each `init`, `ok` when it resolves, and
 `connection_failure` with the error message when it rejects. Call `ctx.updateStatus` yourself
@@ -311,25 +318,31 @@ All fields also take `id`, `label`, `tooltip?`, `description?` and `width?` (col
 The server validates config against these fields before saving and before starting the
 driver.
 
+If the form is only known once your code runs, set `dynamicConfig: true` in the manifest, leave
+`configFields` empty and return the form from `getConfigFields()`. To add a device, the server loads
+the driver in a process of its own and calls `create` and `getConfigFields`, but never `init`: nothing
+may be contacted before an admin has saved the settings. It checks the form and refuses one with
+unknown field types or repeated ids.
+
 ## How this maps to Companion
 
 The interface follows Companion's module model so that a later Companion module host can run
 Companion modules behind the same interface with a thin adapter:
 
-| Companion `InstanceBase`                      | Enlighten                                                 |
-| --------------------------------------------- | --------------------------------------------------------- |
-| `getConfigFields()`                           | `manifest.configFields`                                   |
-| `init(config, isFirstInit, secrets)`          | `init(config, secrets)`                                   |
-| `configUpdated(config, secrets)`              | `configUpdated(config, secrets)`                          |
-| `destroy()`                                   | `destroy()`                                               |
-| `updateStatus(status, message)`               | `ctx.updateStatus(status, message)`; same status values   |
-| `log(level, message)`                         | `ctx.log(level, message)`                                 |
-| `setActionDefinitions` + action callbacks     | Capability actions, handled in `handleCommand`            |
-| `setFeedbackDefinitions`, `checkFeedbacks`    | Entity state, reported with `updateState`                 |
-| `setVariableDefinitions`, `setVariableValues` | Read-only capabilities such as `status` and `now-playing` |
+| Companion `InstanceBase`                      | Enlighten                                                            |
+| --------------------------------------------- | -------------------------------------------------------------------- |
+| `getConfigFields()`                           | `manifest.configFields`, or `getConfigFields()` with `dynamicConfig` |
+| `init(config, isFirstInit, secrets)`          | `init(config, secrets)`                                              |
+| `configUpdated(config, secrets)`              | `configUpdated(config, secrets)`                                     |
+| `destroy()`                                   | `destroy()`                                                          |
+| `updateStatus(status, message)`               | `ctx.updateStatus(status, message)`; same status values              |
+| `log(level, message)`                         | `ctx.log(level, message)`                                            |
+| `setActionDefinitions` + action callbacks     | Capability actions, handled in `handleCommand`                       |
+| `setFeedbackDefinitions`, `checkFeedbacks`    | Entity state, reported with `updateState`                            |
+| `setVariableDefinitions`, `setVariableValues` | Read-only capabilities such as `status` and `now-playing`            |
 
 Where they differ: Companion modules reconnect by themselves, while Enlighten drivers leave it
-to the host; and Enlighten actions are typed capability actions rather than free-form actions.
+to the host (unless they set `managesConnection`); and Enlighten actions are typed capability actions rather than free-form actions.
 Device-specific actions that fit no capability (ATEM macros, for example) are not covered yet.
 
 ## Testing a driver

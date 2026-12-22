@@ -5,6 +5,8 @@
  */
 import {
   validateConfig,
+  validateConfigFields,
+  type ConfigField,
   type DeviceConfig,
   type DeviceSecrets,
   type DeviceStatus,
@@ -15,8 +17,9 @@ import type { CommandTarget } from '../commands/router.ts';
 import type { ConfigExport, ConfigStore, DeviceRecord } from '../db/config-store.ts';
 import type { Logger } from '../logger.ts';
 import type { StateStore } from '../state/store.ts';
+import { askConfigFields } from './config-fields.ts';
 import { DeviceProcess, type DeviceProcessOptions } from './device-process.ts';
-import type { DriverRegistry } from './registry.ts';
+import type { DriverRegistry, RegisteredDriver } from './registry.ts';
 
 /** A device as the admin API shows it. Secret values are never included. */
 export interface DeviceInfo {
@@ -110,14 +113,46 @@ export class DeviceManager {
     return device && this.#info(device);
   }
 
-  create(input: DeviceInput): DeviceInfo {
+  /** The settings form for a new device with this driver. */
+  async driverConfigFields(driverId: string): Promise<ConfigField[]> {
+    const driver = this.#drivers.get(driverId);
+    if (!driver) throw new DeviceError(404, `No driver "${driverId}"`);
+    return this.#configFields(driver);
+  }
+
+  /** The settings form of a device. */
+  async deviceConfigFields(id: string): Promise<ConfigField[]> {
+    const device = this.#config.getDevice(id);
+    if (!device) throw new DeviceError(404, `No device "${id}"`);
+    const driver = this.#drivers.get(device.driverId);
+    if (!driver) throw new DeviceError(400, `Driver "${device.driverId}" is not installed`);
+    return this.#configFields(driver, id);
+  }
+
+  /** From the manifest, or else from the driver: the device's own if it runs, or a fresh one. */
+  async #configFields(driver: RegisteredDriver, deviceId?: string): Promise<ConfigField[]> {
+    if (!driver.manifest.dynamicConfig) return driver.manifest.configFields;
+    const running = deviceId === undefined ? undefined : this.#running.get(deviceId);
+    let outcome = await running?.configFields();
+    if (!outcome?.ok) {
+      outcome = await askConfigFields({
+        driverEntry: driver.entry,
+        log: this.#log.child({ driver: driver.manifest.id }),
+      });
+    }
+    const checked = outcome.ok
+      ? validateConfigFields(outcome.fields)
+      : { ok: false as const, error: outcome.error.message };
+    if (checked.ok) return checked.value;
+    this.#log.warn(`No settings form from driver ${driver.manifest.id}: ${checked.error}`);
+    throw new DeviceError(502, `The driver could not say what its settings are: ${checked.error}`);
+  }
+
+  async create(input: DeviceInput): Promise<DeviceInfo> {
     const driver = this.#drivers.get(input.driverId);
     if (!driver) throw new DeviceError(400, `Unknown driver "${input.driverId}"`);
-    const checked = validateConfig(
-      driver.manifest.configFields,
-      input.config ?? {},
-      input.secrets ?? {},
-    );
+    const fields = await this.#configFields(driver);
+    const checked = validateConfig(fields, input.config ?? {}, input.secrets ?? {});
     if (!checked.ok) throw new DeviceError(400, 'The configuration is not valid', checked.errors);
 
     const label = input.label.trim();
@@ -136,22 +171,21 @@ export class DeviceManager {
   }
 
   async update(id: string, patch: DevicePatch): Promise<DeviceInfo> {
+    // First, as it can take a moment: everything below must see the device as it is now.
+    const fields =
+      patch.config === undefined && patch.secrets === undefined
+        ? undefined
+        : await this.deviceConfigFields(id);
     const device = this.#config.getDevice(id);
     if (!device) throw new DeviceError(404, `No device "${id}"`);
-    const driver = this.#drivers.get(device.driverId);
     const label = patch.label?.trim() || device.label;
     if (slugify(label) !== slugify(device.label)) this.#checkName(label, id);
 
     let config = device.config;
     let secrets: DeviceSecrets | undefined;
-    if (patch.config !== undefined || patch.secrets !== undefined) {
-      if (!driver) throw new DeviceError(400, `Driver "${device.driverId}" is not installed`);
+    if (fields) {
       const mergedSecrets = { ...this.#config.getSecrets(id), ...patch.secrets };
-      const checked = validateConfig(
-        driver.manifest.configFields,
-        patch.config ?? device.config,
-        mergedSecrets,
-      );
+      const checked = validateConfig(fields, patch.config ?? device.config, mergedSecrets);
       if (!checked.ok) throw new DeviceError(400, 'The configuration is not valid', checked.errors);
       config = checked.value.config;
       secrets = checked.value.secrets;

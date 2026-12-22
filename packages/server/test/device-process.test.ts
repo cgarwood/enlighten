@@ -83,6 +83,28 @@ describe('DeviceProcess', () => {
     expect(device.running).toBe(false);
   });
 
+  it('follows the status of a driver that reconnects by itself', async () => {
+    const { store, device } = startDevice('', {
+      driverEntry: new URL('./fixtures/self-connecting-driver.ts', import.meta.url).href,
+      config: { delay: 100 },
+    });
+    const online = () => store.get(CH1)?.availability.online;
+    // init has resolved by the time it declares the entity, but it isn't connected yet.
+    await until(() => store.get(CH1) !== undefined);
+    expect(online()).toBe(false);
+    await until(() => online() === true);
+    const { pid } = device;
+
+    await device.sendCommand(TOGGLE);
+    await until(() => store.deviceStatus('dev1')?.message === 'Lost it');
+    expect(online()).toBe(false);
+    await expect(device.sendCommand(TOGGLE)).resolves.toMatchObject({
+      error: { code: 'unavailable' },
+    });
+    await until(() => online() === true);
+    expect(device.pid).toBe(pid);
+  });
+
   it('stops a driver cleanly', async () => {
     const { store, device } = startDevice('normal');
     await until(() => store.get(CH1)?.availability.online === true);

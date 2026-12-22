@@ -8,6 +8,7 @@ import {
   validateActionParams,
   validateCapabilityState,
   validateConfig,
+  validateConfigFields,
   validateLocalEntityDefinition,
   ClientMessage,
   type Command,
@@ -189,5 +190,26 @@ describe('protocol', () => {
       ClientMessage.safeParse({ type: 'telemetry-subscribe', entities: [], maxRateHz: 500 })
         .success,
     ).toBe(false);
+  });
+});
+
+describe('validateConfigFields', () => {
+  const host = { type: 'textinput', id: 'host', label: 'Host', regex: '/^a+$/' };
+
+  it('keeps a good form and drops properties it does not know', () => {
+    expect(validateConfigFields([{ ...host, isVisibleExpression: 'true' }])).toEqual({
+      ok: true,
+      value: [host],
+    });
+  });
+
+  it.each([
+    ['not a list', {}],
+    ['an unknown type', [{ type: 'bonjour-device', id: 'a', label: 'A' }]],
+    ['a repeated id', [host, host]],
+    ['a pattern that does not compile', [{ ...host, regex: '/(/' }]],
+    ['an unusable id', [{ ...host, id: '__proto__' }]],
+  ])('refuses %s', (_what, form) => {
+    expect(validateConfigFields(form).ok).toBe(false);
   });
 });

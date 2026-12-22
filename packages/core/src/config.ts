@@ -7,6 +7,8 @@
  * values are kept apart from the rest of the config: they are stored separately, passed to
  * the driver separately and left out of exports unless the admin opts in.
  */
+import { z } from 'zod';
+import type { ValidationResult } from './capabilities.ts';
 
 interface FieldBase {
   id: string;
@@ -58,6 +60,73 @@ export interface StaticTextField extends FieldBase {
 
 export type ConfigField =
   TextInputField | SecretTextField | NumberField | CheckboxField | DropdownField | StaticTextField;
+
+const fieldBase = {
+  // Settings are kept in plain objects by field id.
+  id: z
+    .string()
+    .min(1)
+    .refine((id) => id !== '__proto__', 'is not a usable id'),
+  label: z.string(),
+  tooltip: z.string().optional(),
+  description: z.string().optional(),
+  width: z.number().optional(),
+};
+
+const RegexSource = z.string().refine((source) => {
+  try {
+    parseRegex(source);
+    return true;
+  } catch {
+    return false;
+  }
+}, 'is not a valid regular expression');
+
+const ConfigFieldsShape = z
+  .array(
+    z.discriminatedUnion('type', [
+      z.object({
+        ...fieldBase,
+        type: z.literal('textinput'),
+        default: z.string().optional(),
+        minLength: z.number().optional(),
+        regex: RegexSource.optional(),
+      }),
+      z.object({
+        ...fieldBase,
+        type: z.literal('secret-text'),
+        default: z.string().optional(),
+        minLength: z.number().optional(),
+      }),
+      z.object({
+        ...fieldBase,
+        type: z.literal('number'),
+        default: z.number(),
+        min: z.number(),
+        max: z.number(),
+        step: z.number().optional(),
+      }),
+      z.object({ ...fieldBase, type: z.literal('checkbox'), default: z.boolean() }),
+      z.object({
+        ...fieldBase,
+        type: z.literal('dropdown'),
+        choices: z.array(z.object({ id: z.union([z.string(), z.number()]), label: z.string() })),
+        default: z.union([z.string(), z.number()]),
+      }),
+      z.object({ ...fieldBase, type: z.literal('static-text'), value: z.string() }),
+    ]),
+  )
+  .refine((fields) => new Set(fields.map((f) => f.id)).size === fields.length, {
+    message: 'two fields have the same id',
+  });
+
+/** Validate a settings form a driver sent (`getConfigFields`). Unknown properties are dropped. */
+export function validateConfigFields(input: unknown): ValidationResult<ConfigField[]> {
+  const result = ConfigFieldsShape.safeParse(input);
+  return result.success
+    ? { ok: true, value: result.data as ConfigField[] }
+    : { ok: false, error: z.prettifyError(result.error) };
+}
 
 export type ConfigValue = string | number | boolean;
 export type DeviceConfig = Record<string, ConfigValue>;

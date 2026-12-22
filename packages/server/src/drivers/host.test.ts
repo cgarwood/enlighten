@@ -364,6 +364,59 @@ describe('DriverHost', () => {
     expect(statuses()).toEqual(['unknown_error: Driver failed to load']);
   });
 
+  describe('with a driver that manages its own connection', () => {
+    beforeEach(() => {
+      host = new DriverHost({
+        send: (m) => sent.push(m),
+        load: async () => ({
+          manifest: {
+            id: 'm',
+            name: 'M',
+            version: '1',
+            configFields: [],
+            managesConnection: true,
+          },
+          create: (ctx) => (driver = new ScriptedDriver(ctx)),
+        }),
+        backoff: { initialMs: 1_000, maxMs: 8_000, jitter: 0 },
+      });
+    });
+    const command = async () => {
+      await host.handle({ t: 'command', id: 1, command: MUTE });
+      return sent.at(-1);
+    };
+
+    it('leaves the status to the driver, and refuses commands until it is connected', async () => {
+      await start();
+      expect(statuses()).toEqual(['connecting']);
+      expect(await command()).toMatchObject({ result: { error: { code: 'unavailable' } } });
+
+      driver.ctx.updateStatus('ok');
+      expect(await command()).toMatchObject({ result: { ok: true } });
+
+      driver.ctx.updateStatus('disconnected', 'Cable');
+      expect(await command()).toMatchObject({ result: { error: { code: 'unavailable' } } });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(driver.initCalls).toBe(1);
+      expect(driver.destroyCalls).toBe(0);
+      expect(statuses().at(-1)).toBe('disconnected: Cable');
+
+      driver.ctx.updateStatus('unknown_warning', 'Old firmware');
+      expect(await command()).toMatchObject({ result: { ok: true } });
+    });
+
+    it('still retries when it fails to start, and keeps the reason on show', async () => {
+      await start();
+      driver.failInit = new Error('No such module');
+      driver.destroy = async () => driver.ctx.updateStatus('disconnected');
+      await host.handle({ t: 'config', config: {}, secrets: {} });
+      expect(statuses().at(-1)).toBe('connection_failure: No such module');
+      driver.failInit = undefined;
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(statuses().at(-1)).toBe('connecting');
+    });
+  });
+
   it('answers pings', async () => {
     await host.handle({ t: 'ping' });
     expect(sent).toEqual([{ t: 'pong' }]);
