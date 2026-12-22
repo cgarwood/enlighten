@@ -15,6 +15,7 @@ import { manifest as onyx } from '@enlighten/driver-onyx/manifest';
 import { manifest as propresenter } from '@enlighten/driver-propresenter/manifest';
 import { manifest as rosstalk } from '@enlighten/driver-rosstalk/manifest';
 import { manifest as roku } from '@enlighten/driver-roku/manifest';
+import { manifest as shelly } from '@enlighten/driver-shelly/manifest';
 import { manifest as simulator } from '@enlighten/driver-simulator/manifest';
 import { manifest as videohub } from '@enlighten/driver-videohub/manifest';
 import { manifest as wakeOnLan } from '@enlighten/driver-wake-on-lan/manifest';
@@ -59,5 +60,6 @@ export function builtInDrivers(): DriverRegistry {
     { manifest: artnet, entry: entryOf('@enlighten/driver-artnet') },
     { manifest: rosstalk, entry: entryOf('@enlighten/driver-rosstalk') },
     { manifest: roku, entry: entryOf('@enlighten/driver-roku') },
+    { manifest: shelly, entry: entryOf('@enlighten/driver-shelly') },
   ]);
 }

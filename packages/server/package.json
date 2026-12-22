@@ -25,6 +25,7 @@
     "@enlighten/driver-propresenter": "workspace:*",
     "@enlighten/driver-rosstalk": "workspace:*",
     "@enlighten/driver-roku": "workspace:*",
+    "@enlighten/driver-shelly": "workspace:*",
     "@enlighten/driver-simulator": "workspace:*",
     "@enlighten/driver-videohub": "workspace:*",
     "@enlighten/driver-wake-on-lan": "workspace:*",

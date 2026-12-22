@@ -131,6 +131,7 @@ otherwise; see the comments in [docker-compose.yml](docker-compose.yml).
 | `drivers/dlive`         | Allen & Heath dLive over MIDI/TCP ([setup](drivers/dlive/README.md), [hardware tests](drivers/dlive/TESTING.md))                                        |
 | `drivers/homeassistant` | Home Assistant over its WebSocket API ([setup and entities](drivers/homeassistant/README.md))                                                           |
 | `drivers/roku`          | Roku TVs and players over ECP (HTTP 8060) ([setup and entities](drivers/roku/README.md), [hardware tests](drivers/roku/TESTING.md))                     |
+| `drivers/shelly`        | Shelly relays, switches and plugs over the local network ([setup and entities](drivers/shelly/README.md), [hardware tests](drivers/shelly/TESTING.md))  |
 | `apps/web`              | Browser UI: operator panel and admin pages (Vue 3, Tailwind)                                                                                            |
 | `docs/`                 | [Driver interface](docs/driver-interface.md), [client protocol](docs/protocol.md), [dashboards](docs/dashboards.md), [automations](docs/automations.md) |
 

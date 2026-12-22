@@ -156,6 +156,19 @@ importers:
         specifier: workspace:*
         version: link:../../packages/core
 
+  drivers/shelly:
+    dependencies:
+      '@enlighten/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      ws:
+        specifier: ^8.23.3
+        version: 8.23.3
+    devDependencies:
+      '@types/ws':
+        specifier: ^8.18.2
+        version: 8.18.2
+
   drivers/simulator:
     dependencies:
       '@enlighten/core':
@@ -222,6 +235,9 @@ importers:
       '@enlighten/driver-rosstalk':
         specifier: workspace:*
         version: link:../../drivers/rosstalk
+      '@enlighten/driver-shelly':
+        specifier: workspace:*
+        version: link:../../drivers/shelly
       '@enlighten/driver-simulator':
         specifier: workspace:*
         version: link:../../drivers/simulator
