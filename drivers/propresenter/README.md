@@ -136,6 +136,18 @@ came through the asset route, and a 186-item media playlist paged correctly. Sho
 hiding a message, a prop on and off, setting and clearing the stage message, and changing a
 stage screen's layout (and back) each came back through the stream.
 
+Against **ProPresenter 21.4 on two Macs** (2026-12-22): next, previous, go to slide, clear slide and
+media, go to playlist item, and looks all work. Different from 22.0.1, or new:
+
+- **After a look change, the live slide is no longer reported** (`presentation/slide_index` is null and
+  `presentation/active` has a null id, though the slide layer is on) until a slide is triggered.
+  The stream sends nothing, so a connected driver keeps showing the right slide; one that connects
+  in that state shows none. Repeated three times. Not handled yet.
+- On one machine a playlist item with a one-slide arrangement always reports a null id, so `slides` stays
+  empty for it; `playlist` is right. Cause unknown. Not handled yet.
+- At the end of a playlist item, next only moves the focus to the next item, and a second press
+  shows it; previous does the same at the start. With one-slide items every step takes two presses.
+
 **Not yet verified:** the `overrunning` and `overran` timer states (a timer that allows
 overrun); audio playback, as no audio playlist was set up; capture (it would start a
 recording); and message text fields, as no message on the test machine had any.
