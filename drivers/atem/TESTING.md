@@ -81,12 +81,22 @@ downstream keyer, and a `trigger` for each named macro.
 
 ## Findings
 
-Nothing yet. Record the date, model, firmware (ATEM Software Control's version), and the answer
-to each step.
+2026-12-22, ATEM 1 M/E Production Studio 4K, protocol 8.1.1 (steps 1 to 3, in part):
+
+- The library knows the model and connects at once. 1 M/E, 4 upstream and 2 downstream keyers,
+  4 macros (all unnamed), no built-in streaming or recording. One input has an empty name.
+- Preview, program and upstream keyer changes made on site arrive while the probe listens. A cut
+  arrives as one update holding both program and preview.
+
+- The driver's preview, cut, auto and direct program commands all worked, each reported back within
+  50 ms. An unknown source is refused.
+- After an auto transition (1 s here), program and preview change in the state at the **end**.
+
+Not checked yet: a renamed input, steps 4.1 to 4.4, and how many connections are free.
 
 | Question                                                    | Step | Driver assumption                                  |
 | ----------------------------------------------------------- | ---- | -------------------------------------------------- |
 | Does the library know this model and firmware?              | 1.1  | Yes                                                |
 | Are the per-M/E availability flags right?                   | 1.2  | Yes; they decide the source list                   |
-| What is reported during an auto transition?                 | 1.3  | Program and preview are shown as reported          |
+| What is reported during an auto transition?                 | 1.3  | Program and preview are shown as reported: right   |
 | Is a lost connection noticed, and does the host recover it? | 4.1  | The library's `disconnected` event, then reconnect |

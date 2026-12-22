@@ -93,7 +93,8 @@ export function createAtemDriver(options: AtemDriverOptions = {}) {
           .sort((a, b) => a!.inputId - b!.inputId)
           .map((input) => ({
             id: inputId(input!.inputId),
-            label: input!.longName || input!.shortName,
+            // Someone can blank both names on the switcher.
+            label: input!.longName || input!.shortName || `Input ${input!.inputId}`,
           }));
 
       const entities = (): LocalEntityDefinition[] => {

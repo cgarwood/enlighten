@@ -172,6 +172,18 @@ describe('ATEM driver', () => {
     expect(record.state.get('me1-program/source-select')).toMatchObject({
       options: expect.arrayContaining([{ id: 'in-2', label: 'Pastor cam' }]),
     });
+
+    // An input can have no name at all, as one does on a real switcher.
+    fake.change(
+      (s) => {
+        s.inputs[2]!.longName = '';
+        s.inputs[2]!.shortName = '';
+      },
+      ['inputs.2'],
+    );
+    expect(record.state.get('me1-program/source-select')).toMatchObject({
+      options: expect.arrayContaining([{ id: 'in-2', label: 'Input 2' }]),
+    });
   });
 
   it('hands reconnection to the host and stops the library on destroy', async () => {
