@@ -49,6 +49,11 @@ const FaderProps = {
   /** Lowest and highest position a panel may set, 0–1. Admin-set fader floor and ceiling. */
   min: z.number().min(0).max(1).optional(),
   max: z.number().min(0).max(1).optional(),
+  /**
+   * `relative` (the default): the fader moves as far as the finger does, from where it was, and
+   * a tap changes nothing. `jump`: it goes to where it is touched.
+   */
+  touch: z.enum(['relative', 'jump']).optional(),
   /** Draw a dB scale using this desk's fader law. */
   scale: z.enum(['dlive', 'none']).optional(),
   meter: z.boolean().optional(),

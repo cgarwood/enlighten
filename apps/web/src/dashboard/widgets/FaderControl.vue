@@ -1,22 +1,31 @@
 <script setup lang="ts">
 /**
- * The touch fader itself, drawn as in the mockups. While dragging it shows the finger and
+ * The touch fader itself, drawn as in the mockups. It moves with the finger from where it was,
+ * so touching it by accident changes nothing (unless `jump`; see faderDrag.ts). While dragging it shows the finger and
  * sends throttled updates; afterwards the pending value until the device confirms.
  * Positions are 0–1; `min` and `max` are the admin's floor and ceiling.
  */
 import { computed, ref } from 'vue';
 import type { SlotHandle } from '../runtime.ts';
+import { startDrag, type FaderDrag } from './faderDrag.ts';
 
 const props = defineProps<{
   handle: SlotHandle;
   orientation?: 'vertical' | 'horizontal' | undefined;
   min?: number | undefined;
   max?: number | undefined;
+  /** Go to where it is touched, instead of moving with the finger. */
+  jump?: boolean | undefined;
 }>();
+/** How far a finger must move, in px, before the fader does. */
+const THRESHOLD_PX = 6;
+
 const emit = defineEmits<{ dragging: [value: number | undefined] }>();
 
 const el = ref<HTMLDivElement>();
 const dragging = ref<number | undefined>();
+/** The finger that has hold of the fader; others are ignored. */
+let held: { pointer: number; drag: FaderDrag } | undefined;
 let lastSent = 0;
 let trailing: number | undefined;
 
@@ -58,33 +67,56 @@ function update(value: number, final = false) {
   }
 }
 
-function positionAt(event: PointerEvent): number {
+/** Where the finger is along the track, 0–1 or beyond its ends, and the track's length. */
+function positionAt(event: PointerEvent): { at: number; length: number } {
   const rect = el.value!.getBoundingClientRect();
-  let raw: number;
   if (vertical.value) {
     const pad = 22;
-    raw = 1 - (event.clientY - rect.top - pad) / (rect.height - 2 * pad);
-  } else {
-    raw = (event.clientX - rect.left) / rect.width;
+    const length = Math.max(1, rect.height - 2 * pad);
+    return { at: 1 - (event.clientY - rect.top - pad) / length, length };
   }
-  return Math.max(floor.value, Math.min(ceiling.value, raw));
+  const length = Math.max(1, rect.width);
+  return { at: (event.clientX - rect.left) / length, length };
 }
 
 function down(event: PointerEvent) {
-  if (!props.handle.available.value) return;
+  if (held || !props.handle.available.value) return;
+  // Where the page scrolls, a swipe across the fader is a scroll: only its knob moves it.
+  if (
+    event.pointerType === 'touch' &&
+    vertical.value &&
+    getComputedStyle(el.value!).touchAction !== 'none' &&
+    !(event.target as Element).closest('.thumb')
+  ) {
+    return;
+  }
   el.value!.setPointerCapture(event.pointerId);
+  const { at, length } = positionAt(event);
+  held = {
+    pointer: event.pointerId,
+    drag: startDrag({
+      at,
+      value: shown.value,
+      min: floor.value,
+      max: ceiling.value,
+      threshold: THRESHOLD_PX / length,
+      jump: props.jump,
+    }),
+  };
   move(event);
 }
 function move(event: PointerEvent) {
-  if (!el.value?.hasPointerCapture(event.pointerId)) return;
-  const value = Math.round(positionAt(event) * 1000) / 1000;
+  if (held?.pointer !== event.pointerId) return;
+  const value = held.drag.move(positionAt(event).at);
+  if (value === undefined || value === dragging.value) return;
   dragging.value = value;
   emit('dragging', value);
   update(value);
 }
 function up(event: PointerEvent) {
+  if (held?.pointer !== event.pointerId) return;
+  held = undefined;
   if (dragging.value === undefined) return;
-  el.value?.releasePointerCapture(event.pointerId);
   update(dragging.value, true);
   dragging.value = undefined;
   emit('dragging', undefined);
@@ -97,6 +129,7 @@ function up(event: PointerEvent) {
     class="fader"
     :class="[
       vertical ? 'v' : 'bar',
+      { jump },
       { 'is-pending': handle.isPending('level') && dragging === undefined },
     ]"
     :style="{ '--v': shown * 100, '--limit': ceiling * 100 }"
@@ -109,6 +142,7 @@ function up(event: PointerEvent) {
     @pointermove="move"
     @pointerup="up"
     @pointercancel="up"
+    @lostpointercapture="up"
   >
     <div class="track"><div class="fill" /></div>
     <div v-if="max !== undefined && max < 1" class="limit" />

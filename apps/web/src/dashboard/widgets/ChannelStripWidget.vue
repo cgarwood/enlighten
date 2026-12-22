@@ -102,7 +102,13 @@ async function tapMute() {
           <span :style="{ '--p': 0 }">−∞</span>
         </template>
       </div>
-      <FaderControl :handle="level" :min="min" :max="max" @dragging="dragging = $event" />
+      <FaderControl
+        :handle="level"
+        :min="min"
+        :max="max"
+        :jump="widget.touch === 'jump'"
+        @dragging="dragging = $event"
+      />
       <MeterBars v-if="showMeter" :handle="meter" />
       <span v-else />
     </div>

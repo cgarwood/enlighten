@@ -130,25 +130,25 @@ Keys every widget takes:
 Widgets whose entity is offline turn grey with the reason; a command the device refuses
 shows its error on the widget for a few seconds.
 
-| Type            | Slots (capabilities)                                                               | Own keys                                                                         |
-| --------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `group`         | —                                                                                  | `widgets`, `columns` (default 1), `rows`, `gap`, `card`, `tabs`, `defaults`      |
-| `label`         | `target` (any)                                                                     | `text`, `size` (sm/md/lg/xl), `align`                                            |
-| `button`        | `target` (trigger, switch, power, mute, source-select)                             | `option`, `active`, `variant` (solid/soft/outline/stripe), `compact`             |
-| `toggle`        | `target` (mute, power, switch)                                                     | `on_label`, `off_label`, `on_icon`, `off_icon`                                   |
-| `fader`         | `level`, `meter`                                                                   | `orientation`, `min`, `max`, `scale` (dlive/none), `meter`, `readout`            |
-| `channel-strip` | `level`, `mute`, `meter`; `battery`, `rf`, `pack` (sensors, only through `bind`)   | as `fader`, plus `low_battery` (default 20)                                      |
-| `source-picker` | `select` (source-select)                                                           | `options` (ids or `{id, label, icon, visibility}`), `columns`, `tone`, `compact` |
-| `status`        | `target` (status, sensor, power, switch, transport)                                | `text`, `severity` (ok/warning/error)                                            |
-| `clock`         | `clock`                                                                            | `format` (auto/mm:ss/h:mm:ss), `controls`, `compact`                             |
-| `light`         | `level`, `power` (power or switch)                                                 | `label`, `levels` (% list, `{value, label}` items, or `false`)                   |
-| `preset`        | `run` (run)                                                                        | `steps`, `page`, `note`, `open_label`                                            |
-| `now-playing`   | `track` (now-playing), `transport`, `clock` (playhead), `playlist` (source-select) | `playlists`                                                                      |
-| `slide-grid`    | `sequence` (sequence)                                                              | `columns`, `show` (image/text/both), `controls`, `sections`, `follow`            |
-| `cue-list`      | `sequence` (sequence)                                                              | `controls`, `numbers`, `search`, `follow`                                        |
-| `browser`       | `browse` (browse)                                                                  | `root`, `columns`, `search`                                                      |
-| `message`       | `message` (message)                                                                | `suggestions` (values by field name)                                             |
-| `text-entry`    | `text` (text)                                                                      | `placeholder`, `presets`, `clear` (default true)                                 |
+| Type            | Slots (capabilities)                                                               | Own keys                                                                                       |
+| --------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `group`         | —                                                                                  | `widgets`, `columns` (default 1), `rows`, `gap`, `card`, `tabs`, `defaults`                    |
+| `label`         | `target` (any)                                                                     | `text`, `size` (sm/md/lg/xl), `align`                                                          |
+| `button`        | `target` (trigger, switch, power, mute, source-select)                             | `option`, `active`, `variant` (solid/soft/outline/stripe), `compact`                           |
+| `toggle`        | `target` (mute, power, switch)                                                     | `on_label`, `off_label`, `on_icon`, `off_icon`                                                 |
+| `fader`         | `level`, `meter`                                                                   | `orientation`, `min`, `max`, `touch` (relative/jump), `scale` (dlive/none), `meter`, `readout` |
+| `channel-strip` | `level`, `mute`, `meter`; `battery`, `rf`, `pack` (sensors, only through `bind`)   | as `fader`, plus `low_battery` (default 20)                                                    |
+| `source-picker` | `select` (source-select)                                                           | `options` (ids or `{id, label, icon, visibility}`), `columns`, `tone`, `compact`               |
+| `status`        | `target` (status, sensor, power, switch, transport)                                | `text`, `severity` (ok/warning/error)                                                          |
+| `clock`         | `clock`                                                                            | `format` (auto/mm:ss/h:mm:ss), `controls`, `compact`                                           |
+| `light`         | `level`, `power` (power or switch)                                                 | `label`, `levels` (% list, `{value, label}` items, or `false`)                                 |
+| `preset`        | `run` (run)                                                                        | `steps`, `page`, `note`, `open_label`                                                          |
+| `now-playing`   | `track` (now-playing), `transport`, `clock` (playhead), `playlist` (source-select) | `playlists`                                                                                    |
+| `slide-grid`    | `sequence` (sequence)                                                              | `columns`, `show` (image/text/both), `controls`, `sections`, `follow`                          |
+| `cue-list`      | `sequence` (sequence)                                                              | `controls`, `numbers`, `search`, `follow`                                                      |
+| `browser`       | `browse` (browse)                                                                  | `root`, `columns`, `search`                                                                    |
+| `message`       | `message` (message)                                                                | `suggestions` (values by field name)                                                           |
+| `text-entry`    | `text` (text)                                                                      | `placeholder`, `presets`, `clear` (default true)                                               |
 
 `slide-grid`, `cue-list` and `browser` are the presentation remote, styled after the
 ProPresenter mockup. `slide-grid` shows a sequence's items as pictures (ProPresenter `slides`),
@@ -184,6 +184,11 @@ when the device gives them (ProPresenter macros do). `variant: stripe` is left-a
 bar in its colour down the left edge, as macros look in ProPresenter; `compact` makes a smaller
 button for a row of minor actions, and a smaller `source-picker` for a side pane. `min`/`max`
 on faders are positions 0–1: the admin's floor and ceiling.
+
+A fader moves as far as the finger does, from where it was, so an accidental tap changes
+nothing. With `touch: jump` it goes to where it is touched, which suits a dimmer more than a
+mixer. On a page that scrolls, a vertical fader moves only by its knob, and a swipe beside it
+scrolls.
 
 ## Dynamic values
 

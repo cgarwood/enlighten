@@ -53,6 +53,7 @@ const readout = computed(() => {
         :orientation="orientation"
         :min="min"
         :max="max"
+        :jump="widget.touch === 'jump'"
         @dragging="dragging = $event"
       />
       <MeterBars v-if="showMeter && !horizontal" :handle="meter" />

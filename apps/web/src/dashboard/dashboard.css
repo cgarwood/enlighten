@@ -593,6 +593,14 @@ button.logo {
   touch-action: none;
   cursor: pointer;
 }
+/* Leave the page its scrolling: across a bar, and beside the knob where the page scrolls. */
+.fader.bar,
+.content.scrolls .fader.v:not(.jump) {
+  touch-action: pan-y;
+}
+.content.scrolls .fader.v .thumb {
+  touch-action: none;
+}
 .fader .track {
   position: absolute;
   background: var(--surface-3);
