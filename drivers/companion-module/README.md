@@ -9,7 +9,12 @@ To use a Companion you already run, see the [Companion driver](../companion/READ
 
 ## Installing a module
 
-Download the module's package, a `.tgz` file, then on the server's machine:
+Download the module's package, a `.tgz` file. Then, as an admin, open **Admin › Devices ›
+Companion modules**, choose **Install module** and pick the file. The module is then a type under
+**Admin › Devices › Add device**, marked "(Companion module)". A module can be removed on the same page
+once no device uses it.
+
+Without a browser, on the server's machine; restart the server after:
 
 ```sh
 pnpm --filter @enlighten/server admin install-module <full path to file.tgz>
@@ -19,16 +24,15 @@ docker compose cp <file.tgz> enlighten:/tmp/module.tgz
 docker compose exec enlighten node packages/server/src/cli.ts install-module /tmp/module.tgz
 ```
 
-Restart the server. The module is then a type under **Admin › Devices**, marked "(Companion
-module)". Modules are kept in `companion-modules` in the data folder (`ENLIGHTEN_MODULES`).
+Modules are kept in `companion-modules` in the data folder (`ENLIGHTEN_MODULES`).
 
 **Only install modules you trust**, from Companion's own store or the module's developers. A module
 is a program: see [What a module can reach](#what-a-module-can-reach).
 
 One version of each module can be installed. Another version can give the same action a different
 meaning (Videohub's inputs count from 0 in version 2.6.0 and from 1 in 3.3.0), so upgrading is done by hand:
-note which automations, scripts and buttons use the module, delete its folder, install the new
-version and check each of them.
+note which automations, scripts and buttons use the module, disable its devices, delete its folder,
+install the new version, enable the devices again and check each use. The devices keep their settings.
 
 ## Settings
 

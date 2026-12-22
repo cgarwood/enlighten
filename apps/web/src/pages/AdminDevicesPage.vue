@@ -235,9 +235,17 @@ const buttonClass = 'h-11 rounded-lg px-4 font-semibold';
         <h1 class="text-2xl font-semibold">Devices</h1>
         <p class="text-sm text-ink-400">{{ live.site?.name }} · {{ live.room?.name }}</p>
       </div>
-      <button type="button" :class="[buttonClass, 'bg-accent text-ink-950']" @click="startAdd">
-        Add device
-      </button>
+      <div class="flex shrink-0 items-center gap-2">
+        <RouterLink
+          to="/admin/modules"
+          :class="[buttonClass, 'flex items-center text-ink-300 hover:bg-ink-700']"
+        >
+          Companion modules
+        </RouterLink>
+        <button type="button" :class="[buttonClass, 'bg-accent text-ink-950']" @click="startAdd">
+          Add device
+        </button>
+      </div>
     </header>
 
     <p v-if="loadError" class="text-live">{{ loadError }}</p>

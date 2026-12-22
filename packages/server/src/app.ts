@@ -4,6 +4,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { createReadStream, existsSync } from 'node:fs';
+import { Readable } from 'node:stream';
 import fastifyStatic from '@fastify/static';
 import fastifyWebsocket, { type WebSocket } from '@fastify/websocket';
 import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
@@ -31,6 +32,7 @@ import { readRaw, writeRaw } from './dashboards/raw.ts';
 import { AssetCache } from './drivers/assets.ts';
 import { DeviceError, DeviceManager } from './drivers/device-manager.ts';
 import type { DeviceProcessOptions } from './drivers/device-process.ts';
+import { ModuleManager } from './drivers/modules.ts';
 import { builtInDrivers, DriverRegistry, moduleDrivers } from './drivers/registry.ts';
 import type { Logger } from './logger.ts';
 import { StateStore } from './state/store.ts';
@@ -156,6 +158,14 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     log: log.child({ component: 'devices' }),
     ...(options.processOptions ? { processOptions: options.processOptions } : {}),
   });
+  const moduleManager = options.modulesDir
+    ? new ModuleManager({
+        folder: options.modulesDir,
+        drivers,
+        devices,
+        log: log.child({ component: 'modules' }),
+      })
+    : undefined;
   // The server's own entities: the service lock, automations, scripts and scenes.
   const system = new SystemDevice(state);
   const lock: ServiceLock = new ServiceLock({
@@ -544,6 +554,38 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
   app.get<{ Params: { id: string } }>('/api/devices/:id/config-fields', async (request, reply) => {
     try {
       return await devices.deviceConfigFields(request.params.id);
+    } catch (error) {
+      return deviceError(reply, error);
+    }
+  });
+
+  // --- Companion modules --------------------------------------------------------------------
+
+  app.get('/api/modules', async () => moduleManager?.list() ?? { modules: [], problems: [] });
+
+  await app.register(async (scope) => {
+    // Straight to a file: a package is too large to hold as a request body.
+    scope.addContentTypeParser('application/octet-stream', (_request, payload, done) =>
+      done(null, payload),
+    );
+    scope.post('/api/modules', async (request, reply) => {
+      if (!moduleManager) return reply.code(404).send({ error: 'This server takes no modules' });
+      if (!(request.body instanceof Readable)) {
+        return reply.code(415).send({ error: 'Send the package as application/octet-stream' });
+      }
+      try {
+        return await reply.code(201).send(await moduleManager.install(request.body));
+      } catch (error) {
+        return deviceError(reply, error);
+      }
+    });
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/modules/:id', async (request, reply) => {
+    try {
+      if (!moduleManager) throw new DeviceError(404, 'This server takes no modules');
+      moduleManager.remove(request.params.id);
+      return await reply.code(204).send();
     } catch (error) {
       return deviceError(reply, error);
     }

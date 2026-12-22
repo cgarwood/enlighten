@@ -101,6 +101,15 @@ export class DeviceManager {
     }
   }
 
+  /** A driver was installed while running: start the devices that were waiting for it. */
+  driverInstalled(driverId: string): void {
+    for (const device of this.#config.listDevices()) {
+      if (device.driverId === driverId && device.enabled && !this.#running.has(device.id)) {
+        this.#start(device);
+      }
+    }
+  }
+
   async stopAll(): Promise<void> {
     await Promise.all([...this.#running.values()].map((p) => p.stop()));
     this.#running.clear();

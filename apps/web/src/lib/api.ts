@@ -6,6 +6,7 @@ import type {
   DeviceStatus,
   DeviceUse,
   DriverManifest,
+  InstalledModule,
   PairingStatus,
   PanelInfo,
   PendingPairing,
@@ -58,7 +59,9 @@ export async function request<T>(
     ...(signal ? { signal } : {}),
     ...(body === undefined
       ? {}
-      : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }),
+      : body instanceof Blob
+        ? { body, headers: { 'content-type': 'application/octet-stream' } }
+        : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }),
   });
   const text = await response.text();
   const data = text ? (JSON.parse(text) as unknown) : undefined;
@@ -113,6 +116,10 @@ export const api = {
     request<ConfigField[]>('GET', `/api/drivers/${encodeURIComponent(id)}/config-fields`),
   deviceConfigFields: (id: string) =>
     request<ConfigField[]>('GET', `/api/devices/${id}/config-fields`),
+  /** Companion modules: `problems` says what is wrong with folders that can't be used. */
+  modules: () => request<{ modules: InstalledModule[]; problems: string[] }>('GET', '/api/modules'),
+  installModule: (file: File) => request<InstalledModule>('POST', '/api/modules', file),
+  removeModule: (id: string) => request<void>('DELETE', `/api/modules/${encodeURIComponent(id)}`),
   devices: () => request<DeviceInfo[]>('GET', '/api/devices'),
   createDevice: (body: {
     driverId: string;

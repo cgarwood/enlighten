@@ -43,6 +43,21 @@ export interface DeviceUse {
   name: string;
 }
 
+/** An installed Companion module, as the admin API lists it. */
+export interface InstalledModule {
+  id: string;
+  name: string;
+  version: string;
+  /** The version of Companion's module API it is made for. */
+  apiVersion: string;
+  /** The driver it became. */
+  driverId: string;
+  /** Labels of the devices that use it. */
+  devices: string[];
+  /** It was put there by hand or from the command line, and the server hasn't read it yet. */
+  needsRestart: boolean;
+}
+
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
 export interface DriverManifest {

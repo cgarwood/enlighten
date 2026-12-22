@@ -75,7 +75,7 @@ async function run(): Promise<number> {
         return 1;
       }
       console.log(`Installed ${module.name}, version ${module.version}, in ${module.dir}`);
-      console.log('Restart the server, then add it under Admin › Devices.');
+      console.log('If the server is running, restart it. Then add it under Admin › Devices.');
       return 0;
     }
     default:
