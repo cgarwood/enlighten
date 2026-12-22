@@ -12,9 +12,9 @@ export const manifest: DriverManifest = {
       id: 'baseUrl',
       label: 'Base URL',
       description:
-        'e.g. http://10.0.0.20:8080/api. Requests name a path under it, so a panel can only reach this device.',
+        'e.g. http://10.0.0.20:8080/api. Requests name a path under it, so a panel can only reach what is below it. Put a login in the fields below, not in the URL.',
       minLength: 1,
-      regex: '/^https?:\\/\\/[^\\s/?#]+(\\/[^\\s?#]*)?$/',
+      regex: '/^https?:\\/\\/[^\\s/?#@]+(\\/[^\\s?#]*)?$/',
     },
     {
       type: 'textinput',

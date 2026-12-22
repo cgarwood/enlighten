@@ -19,21 +19,41 @@ export interface BuiltRequest {
   init: { method: string; headers: Headers; body?: string };
 }
 
+/** Check the configured base URL. Never repeats it, as a wrong one may hold a password. */
+export function parseBaseUrl(text: string): URL {
+  if (!URL.canParse(text)) throw new Error('The base URL is not a valid URL');
+  const url = new URL(text);
+  if (url.username !== '' || url.password !== '') {
+    throw new Error(
+      'Take the login out of the base URL and use the user name and password fields instead',
+    );
+  }
+  return url;
+}
+
+/**
+ * A ".." segment next to a separator written as %2F or %5C. URL parsers leave these alone, but
+ * some servers decode them and then go up a folder. Real ids may contain a plain %2F.
+ */
+const HIDDEN_PARENT = /(?:[/\\]|%2f|%5c)(?:\.|%2e){2}(?:[/\\]|%2f|%5c|$)/i;
+
 /**
  * The URL for `path` under the base URL: `http://h/api` + `/scenes/1` is `http://h/api/scenes/1`.
- * The result must stay on the base URL's origin, whatever the path says (`/\other-host` is
- * read as `//other-host` by URL parsers), since commands can come from panels.
+ * The result must stay under the base URL, whatever the path says (`/../admin` goes up, and
+ * `/\other-host` is read as `//other-host` by URL parsers), since commands can come from panels
+ * and carry the device's login.
  */
 export function buildUrl(
   baseUrl: string,
   path: string | undefined,
   query: RequestParams['query'],
 ): URL {
-  const base = new URL(baseUrl);
+  const base = parseBaseUrl(baseUrl);
   const prefix = base.pathname.replace(/\/+$/, '');
   const url = path === undefined ? new URL(base.href) : new URL(prefix + path, base.origin);
-  if (url.origin !== base.origin) {
-    throw new DriverError('invalid_params', 'The path must stay on this device');
+  const under = url.pathname === prefix || url.pathname.startsWith(`${prefix}/`);
+  if (url.origin !== base.origin || !under || HIDDEN_PARENT.test(url.pathname)) {
+    throw new DriverError('invalid_params', "The path must stay under the device's base URL");
   }
   for (const [key, value] of Object.entries(query ?? {})) url.searchParams.set(key, String(value));
   return url;

@@ -20,9 +20,9 @@ import {
   type DriverInstance,
   type LocalCommand,
 } from '@enlighten/core';
-import { reasonOf } from '@enlighten/driver-kit';
+import { messageOf, reasonOf } from '@enlighten/driver-kit';
 import { manifest } from './manifest.ts';
-import { buildRequest, describeRequest, type Auth } from './request.ts';
+import { buildRequest, describeRequest, parseBaseUrl, type Auth } from './request.ts';
 
 export { manifest };
 
@@ -102,6 +102,12 @@ export function createHttpDriver(
   return {
     async init(config, secrets) {
       settings = settingsOf(config, secrets);
+      try {
+        parseBaseUrl(settings.baseUrl);
+      } catch (error) {
+        ctx.updateStatus('bad_config', messageOf(error));
+        throw error;
+      }
       lifetime = new AbortController();
       ctx.setEntities([
         { key: 'http', name: 'HTTP', capabilities: { http: {} } },

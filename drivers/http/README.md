@@ -13,7 +13,7 @@ written where it is used, in an automation or on a dashboard button.
 
 | Field                   | Meaning                                                                                                   |
 | ----------------------- | --------------------------------------------------------------------------------------------------------- |
-| Base URL                | e.g. `http://10.0.0.20:8080/api`. Requests give a path under it.                                          |
+| Base URL                | e.g. `http://10.0.0.20:8080/api`. Requests give a path under it. A login in the URL is refused.           |
 | User name, password     | Basic authentication, if the device needs it.                                                             |
 | Bearer token            | Sent as `Authorization: Bearer …`.                                                                        |
 | API key header, API key | A key sent in a header of your choosing, such as `X-API-Key`.                                             |
@@ -36,7 +36,8 @@ Passwords, tokens and keys are secrets: stored apart from the rest and left out 
 ```
 
 A request succeeds when the device answers 2xx or 3xx. Redirects are not followed, and a path
-can't name another host, so a dashboard button can only reach this device. A 4xx or 5xx answer
+can't name another host or climb out of the base URL with `..`, so a dashboard button can only
+reach what is under it. A 4xx or 5xx answer
 fails the action with the status (`POST /api/power: 403 Forbidden`); no answer within the
 timeout fails it as timed out. Templates work in any field:
 `body: { level: '{{ trigger.value / 127 }}' }`.

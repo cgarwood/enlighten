@@ -92,6 +92,27 @@ describe('HTTP driver', () => {
     expect(record.state.get('last-response/status')).toMatchObject({ severity: 'warning' });
   });
 
+  it('shows a base URL with a login in it as bad config, without the password', async () => {
+    const { ctx, record } = recordingContext();
+    driver = createHttpDriver(ctx);
+    const baseUrl = base.replace('http://', 'http://tech:hunter2@');
+    await expect(driver.init({ baseUrl, timeout: 4, healthPath: '' }, {})).rejects.toThrow(
+      /user name and password fields/,
+    );
+    expect(record.statuses.at(-1)).toMatch(/^bad_config: Take the login out/);
+    expect(JSON.stringify([record.statuses, record.logs, record.updates])).not.toContain('hunter2');
+  });
+
+  it('sends nothing for a path that climbs out of the base URL', async () => {
+    const { ctx } = recordingContext();
+    driver = createHttpDriver(ctx);
+    await driver.init({ baseUrl: base, timeout: 4, healthPath: '' }, { token: 't' });
+    await expect(
+      driver.handleCommand(request({ path: '/../admin/users/1' })),
+    ).rejects.toMatchObject({ code: 'invalid_params' });
+    expect(seen).toEqual([]);
+  });
+
   it('gives up on a device that does not answer in time', async () => {
     const { ctx } = recordingContext();
     driver = createHttpDriver(ctx);
