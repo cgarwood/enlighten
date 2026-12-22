@@ -62,5 +62,21 @@ the config's list it is added to the options as "Scene n".
 
 ## Verified so far
 
-Nothing against hardware yet. Everything was built from the protocol document and tested
-against a fake MixRack. See [TESTING.md](TESTING.md) for the plan.
+On 2026-12-22, against a real dLive (model and firmware not noted yet), base MIDI channel 12:
+
+- Name, fader and mute queries are answered for an input, a main and a DCA, within about 20 ms.
+- Names are padded with nulls to 8 characters. The driver strips them.
+- Replies use running status (`BB 63 00 62 17 06 00`), which the driver decodes.
+- A mute group answers a mute query, but not a name query.
+- Changes made on the desk arrive unprompted: mutes, and faders about 50 times a second while moving.
+
+- The driver's mutes and faders land and read back exactly, confirmed within 0.1 s. LV 107 is 0 dB in
+  the driver's law; the dB shown on the desk was not compared.
+- Changes sent on one connection are reported to the others.
+- 100 fader commands in 5 s: none refused, and the last value was right.
+- Scene recalls (7, then 1) work. The desk sends the scene number and then the changed names, faders and
+  mutes, all within 0.7 s. After going back, every fader and mute matched the start.
+- Main 2 answers as main 1 (a stereo LR pair). Mains 3 to 6 don't exist on this desk and never answer.
+
+Not checked yet: a scene recalled on the desk itself, the dB scale against the desk's display, the Surface switched off, and
+reconnecting. See [TESTING.md](TESTING.md) for the plan.

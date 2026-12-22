@@ -251,7 +251,9 @@ export class DliveDecoder {
     // After the 8-byte header: 0N, command, ...
     const [midi, command, note] = data.slice(8);
     if (command === 0x02 && midi !== undefined && note !== undefined) {
-      const name = String.fromCharCode(...data.slice(11, -1)).trim();
+      // Names come padded to 8 characters with nulls, which trim() leaves alone.
+      const text = data.slice(11, -1).filter((b) => b !== 0);
+      const name = String.fromCharCode(...text).trim();
       return { type: 'name', address: { midi, note }, name };
     }
     return undefined;

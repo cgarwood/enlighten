@@ -133,6 +133,16 @@ describe('MIDI parsing and decoding', () => {
     expect(decodeAll('BA 00 00 CA 05')).toEqual([]);
   });
 
+  it('strips the nulls a real MixRack pads names with', () => {
+    expect(decodeAll('F0 00 00 1A 50 10 01 00 0B 02 00 4B 69 63 6B 00 00 00 00 F7')).toMatchObject([
+      { type: 'name', name: 'Kick' },
+    ]);
+    // An unnamed channel is empty, so the driver falls back to "Input 1".
+    expect(decodeAll('F0 00 00 1A 50 10 01 00 0B 02 00 00 00 00 00 00 00 00 00 F7')).toMatchObject([
+      { type: 'name', name: '' },
+    ]);
+  });
+
   it('decodes a channel name reply', () => {
     const name = Buffer.from('Pastor', 'ascii').toString('hex');
     expect(decodeAll(`F0 00 00 1A 50 10 01 00 0B 02 03 ${name} F7`)).toEqual([

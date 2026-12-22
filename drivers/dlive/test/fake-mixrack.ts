@@ -92,7 +92,8 @@ export class FakeMixRack extends FakeTcpServer {
   #query(socket: Socket, data: number[]) {
     const [midi = 0, command, a, b, c] = data.slice(8);
     if (command === 0x01 && a !== undefined) {
-      const name = this.channel(`${midi}:${a}`).name;
+      // Padded with nulls to 8 characters, as a real MixRack does.
+      const name = this.channel(`${midi}:${a}`).name.padEnd(8, '\0');
       socket.write(Buffer.from([...HEADER, midi, 0x02, a, ...Buffer.from(name, 'ascii'), 0xf7]));
     } else if (command === 0x05 && a === 0x0b && b === 0x17 && c !== undefined) {
       socket.write(this.#faderBytes(midi, c));
