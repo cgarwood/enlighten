@@ -11,7 +11,9 @@ import { tags } from '@lezer/highlight';
 import { basicSetup } from 'codemirror';
 import type { Issue } from '@enlighten/core/dashboard';
 import type { RefInfo } from './api.ts';
+import { moduleActions, moduleOptions } from '../lib/moduleActions.ts';
 import { suggest } from './complete.ts';
+import { modulePlace, placeStep, suggestActions, suggestOptions } from './moduleSteps.ts';
 
 const props = defineProps<{ label: string; issues: Issue[]; refs: RefInfo[] }>();
 const emit = defineEmits<{ change: [text: string] }>();
@@ -57,9 +59,25 @@ const colors = HighlightStyle.define([
   { tag: [tags.punctuation, tags.separator, tags.squareBracket, tags.brace], color: '#a3abbd' },
 ]);
 
-function complete(context: CompletionContext) {
+async function complete(context: CompletionContext) {
   const { doc } = context.state;
   const line = doc.lineAt(context.pos);
+  const place = modulePlace(
+    doc.toString().split('\n'),
+    line.number - 1,
+    context.pos - line.from,
+    props.refs,
+  );
+  if (place) {
+    if (place.at !== 'action' && !place.action) return null;
+    // The module may not be running; then there is nothing to suggest.
+    const options = await (
+      place.at === 'action'
+        ? moduleActions(place.entityId).then((found) => suggestActions(place, found))
+        : moduleOptions(place.entityId, place.action!).then((found) => suggestOptions(place, found))
+    ).catch(() => []);
+    return { from: context.pos - place.typed, options, validFor: /^[\w./-]*$/ };
+  }
   const above = doc.sliceString(0, line.from).split('\n').slice(0, -1);
   const found = suggest(line.text.slice(0, context.pos - line.from), above, props.refs);
   if (!found) return null;
@@ -108,6 +126,25 @@ defineExpose({
     quiet = true;
     view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
     quiet = false;
+  },
+  /** Add a step near the cursor. Returns false if the file has no list of steps. */
+  addStep(step: string): boolean {
+    if (!view) return false;
+    const { doc, selection } = view.state;
+    const lines = doc.toString().split('\n');
+    const spot = placeStep(lines, doc.lineAt(selection.main.head).number - 1, step);
+    if (!spot) return false;
+    const atEnd = spot.line >= doc.lines;
+    const from = atEnd ? doc.length : doc.line(spot.line + 1).from;
+    const insert = atEnd && doc.length > 0 && lines.at(-1) !== '' ? `\n${spot.text}` : spot.text;
+    const changes = [{ from, insert }];
+    if (spot.replace !== undefined) {
+      const line = doc.line(spot.line);
+      changes.unshift({ from: line.from, to: line.to, insert: spot.replace } as never);
+    }
+    view.dispatch({ changes, scrollIntoView: true });
+    view.focus();
+    return true;
   },
   goTo(line: number) {
     if (!view) return;

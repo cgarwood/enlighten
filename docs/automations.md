@@ -254,20 +254,20 @@ there (a projector warming up), follow it with `wait_template`.
 sends, and what to send goes in `data`, as with Home Assistant's `rest_command` or MIDI
 services. Nothing is defined on the device beforehand.
 
-| Action                   | `data`                                                                                                                  |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| `midi.noteOn`, `noteOff` | `channel` (1–16), `note`, `velocity` (default 127 on, 0 off)                                                            |
-| `midi.controlChange`     | `channel`, `controller`, `value`                                                                                        |
-| `midi.programChange`     | `channel`, `program` (0–127, as sent; many devices show 1–128)                                                          |
-| `midi.pitchBend`         | `channel`, `value` (-8192…8191)                                                                                         |
-| `midi.send`              | `bytes`: a raw message, e.g. SysEx `[240, …, 247]`                                                                      |
-| `dmx.set`                | `channel`, `value` or `values` (from `channel` on), `universe`, `fade` (seconds)                                        |
-| `dmx.blackout`           | `universe`, `fade`                                                                                                      |
-| `rosstalk.send`          | `command`: one line, e.g. `GPI 5`, `CC 2:7`, `MEM 3:1`                                                                  |
-| `http.request`           | `method`, `path` (under the device's base URL), `query`, `headers`, `body`                                              |
-| `companion.press`        | `page`, `row`, `column` of a [Companion](../drivers/companion/README.md) button; also `down`, `up`, `rotate`, `setStep` |
-| `module.run`             | `action` and `options` of a [Companion module](../drivers/companion-module/README.md)                                   |
-| `power.set`              | `state: on` wakes a [Wake-on-LAN](../drivers/wake-on-lan/README.md) computer                                            |
+| Action                   | `data`                                                                                                                               |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `midi.noteOn`, `noteOff` | `channel` (1–16), `note`, `velocity` (default 127 on, 0 off)                                                                         |
+| `midi.controlChange`     | `channel`, `controller`, `value`                                                                                                     |
+| `midi.programChange`     | `channel`, `program` (0–127, as sent; many devices show 1–128)                                                                       |
+| `midi.pitchBend`         | `channel`, `value` (-8192…8191)                                                                                                      |
+| `midi.send`              | `bytes`: a raw message, e.g. SysEx `[240, …, 247]`                                                                                   |
+| `dmx.set`                | `channel`, `value` or `values` (from `channel` on), `universe`, `fade` (seconds)                                                     |
+| `dmx.blackout`           | `universe`, `fade`                                                                                                                   |
+| `rosstalk.send`          | `command`: one line, e.g. `GPI 5`, `CC 2:7`, `MEM 3:1`                                                                               |
+| `http.request`           | `method`, `path` (under the device's base URL), `query`, `headers`, `body`                                                           |
+| `companion.press`        | `page`, `row`, `column` of a [Companion](../drivers/companion/README.md) button; also `down`, `up`, `rotate`, `setStep`              |
+| `module.run`             | `action` and `options` of a [Companion module](../drivers/companion-module/README.md); **Add module action** in the editor writes it |
+| `power.set`              | `state: on` wakes a [Wake-on-LAN](../drivers/wake-on-lan/README.md) computer                                                         |
 
 ```yaml
 - action: midi.programChange

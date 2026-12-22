@@ -194,8 +194,13 @@ describe('AutomationEditor', () => {
   it('names entities for completion as config would', () => {
     expect(service.refs()).toEqual(
       expect.arrayContaining([
-        { ref: 'mixer-sim/amp', name: 'Amp rack', capabilities: ['switch'] },
-        { ref: 'script.off', name: 'Room off', capabilities: ['run'] },
+        expect.objectContaining({
+          ref: 'mixer-sim/amp',
+          id: expect.stringMatching(/\/k3x9\/amp$/) as string,
+          name: 'Amp rack',
+          capabilities: ['switch'],
+        }),
+        expect.objectContaining({ ref: 'script.off', name: 'Room off', capabilities: ['run'] }),
       ]),
     );
   });

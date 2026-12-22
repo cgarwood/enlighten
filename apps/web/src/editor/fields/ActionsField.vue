@@ -9,6 +9,7 @@ import { refResolver } from '@enlighten/core/dashboard';
 import { useEditor } from '../context.ts';
 import { shapeOf } from '../fields.ts';
 import EntityField from './EntityField.vue';
+import ModuleActionField from './ModuleActionField.vue';
 import SchemaForm from './SchemaForm.vue';
 
 const props = defineProps<{ modelValue: unknown; defaultEntity?: string | undefined }>();
@@ -45,12 +46,16 @@ const pages = computed(
 );
 const topics = computed(() => editor.workspace.value?.help ?? []);
 
-/** `capability.action` choices for the entity an action names. */
-function calls(action: Action): string[] {
+/** The entity an action names, or else the widget's. */
+function entityOf(action: Action) {
   const ref = (action.entity as string | undefined) ?? props.defaultEntity;
   const refs = editor.dashboard.value?.refs;
   const id = ref && refs ? refResolver(refs)(ref) : undefined;
-  const entity = editor.entities.value.find((e) => e.id === id);
+  return editor.entities.value.find((e) => e.id === id);
+}
+/** `capability.action` choices for the entity an action names. */
+function calls(action: Action): string[] {
+  const entity = entityOf(action);
   const caps = (entity?.capabilities ?? Object.keys(CAPABILITIES)) as CapabilityType[];
   return caps.flatMap((cap) =>
     Object.keys((CAPABILITIES[cap]?.actions ?? {}) as Record<string, unknown>).map(
@@ -128,8 +133,14 @@ function paramsShape(call: unknown) {
             {{ action.call }}
           </option>
         </select>
+        <ModuleActionField
+          v-if="action.call === 'module.run'"
+          :entity-id="entityOf(action)?.id"
+          :model-value="(action.params as Record<string, never>) ?? {}"
+          @update:model-value="set(i, { ...action, params: $event })"
+        />
         <SchemaForm
-          v-if="paramsShape(action.call) && Object.keys(paramsShape(action.call)!).length"
+          v-else-if="paramsShape(action.call) && Object.keys(paramsShape(action.call)!).length"
           :shape="paramsShape(action.call)!"
           :value="(action.params as Record<string, unknown>) ?? {}"
           compact

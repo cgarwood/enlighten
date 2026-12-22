@@ -3,8 +3,13 @@ import { Trigger } from '@enlighten/core/automation';
 import { suggest } from './complete.ts';
 
 const refs = [
-  { ref: 'vip1', name: 'VIP 1', capabilities: ['level'] },
-  { ref: 'scene.walk_in', name: 'Walk-in', capabilities: ['trigger'] },
+  { ref: 'vip1', id: 's/r/mixer/vip1', name: 'VIP 1', capabilities: ['level'] },
+  {
+    ref: 'scene.walk_in',
+    id: 's/r/enlighten/scene.walk_in',
+    name: 'Walk-in',
+    capabilities: ['trigger'],
+  },
 ];
 const labels = (before: string, above: string[] = []) =>
   suggest(before, above, refs)?.options.map((o) => o.label);

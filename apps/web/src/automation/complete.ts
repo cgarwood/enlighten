@@ -5,6 +5,8 @@ import type { RefInfo } from './api.ts';
 export interface Suggestion {
   label: string;
   detail?: string;
+  /** What is written, if not the label. */
+  apply?: string;
 }
 
 const TRIGGERS = [

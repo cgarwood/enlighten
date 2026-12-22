@@ -10,8 +10,11 @@ import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import type { DeviceUse } from '@enlighten/core';
 import type { Issue } from '@enlighten/core/dashboard';
 import AppDialog from '../components/ui/AppDialog.vue';
+import ModuleActionField from '../editor/fields/ModuleActionField.vue';
+import '../editor/editor.css';
 import { dateTime } from '../lib/format.ts';
 import { automationApi, LOCK_FILE, template, type OpenFile, type RefInfo } from './api.ts';
+import { moduleStep } from './moduleSteps.ts';
 import YamlEditor from './YamlEditor.vue';
 
 const route = useRoute();
@@ -148,6 +151,28 @@ onMounted(async () => {
   }
 });
 
+// ---------- Adding what a Companion module does ----------
+
+const modules = computed(() => {
+  const seen = new Set<string>();
+  // An alias comes before the entity's own name, and is the one to use.
+  return refs.value.filter(
+    (r) => r.capabilities.includes('module') && !seen.has(r.id) && seen.add(r.id),
+  );
+});
+const hasSteps = /^(automations|scripts)\//.test(file);
+const adding = ref<{ ref: string; params: InstanceType<typeof ModuleActionField>['modelValue'] }>();
+const addError = ref<string>();
+function startAdding() {
+  addError.value = undefined;
+  adding.value = { ref: modules.value[0]!.ref, params: {} };
+}
+function addStep() {
+  const { ref: name, params } = adding.value!;
+  if (editor.value?.addStep(moduleStep(name, params))) adding.value = undefined;
+  else addError.value = 'This file has no “actions:” or “sequence:” list to add it to.';
+}
+
 // ---------- Publishing ----------
 
 const versions = ref(false);
@@ -261,6 +286,14 @@ const button =
       </span>
       <div class="ml-auto flex flex-wrap items-center gap-2">
         <button
+          v-if="hasSteps && modules.length"
+          type="button"
+          :class="button"
+          @click="startAdding"
+        >
+          Add module action
+        </button>
+        <button
           type="button"
           :class="button"
           :disabled="!opened?.history.length"
@@ -341,6 +374,44 @@ const button =
         </li>
       </ul>
     </section>
+
+    <AppDialog
+      v-if="adding"
+      :open="true"
+      title="Add module action"
+      description="Something a Companion module does. It is added after the step the cursor is in."
+      @update:open="(o) => !o && (adding = undefined)"
+    >
+      <div class="space-y-3">
+        <select
+          class="ed-input"
+          aria-label="Module"
+          :value="adding.ref"
+          @change="adding = { ref: ($event.target as HTMLSelectElement).value, params: {} }"
+        >
+          <option v-for="m in modules" :key="m.id" :value="m.ref">
+            {{ m.ref }} · {{ m.name }}
+          </option>
+        </select>
+        <ModuleActionField
+          :entity-id="modules.find((m) => m.ref === adding!.ref)?.id"
+          :model-value="adding.params"
+          @update:model-value="adding = { ...adding!, params: $event }"
+        />
+        <p v-if="addError" class="text-sm text-live" role="alert">{{ addError }}</p>
+        <div class="flex justify-end gap-2">
+          <button type="button" :class="button" @click="adding = undefined">Cancel</button>
+          <button
+            type="button"
+            class="rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-ink-950 disabled:opacity-40"
+            :disabled="!adding.params.action"
+            @click="addStep"
+          >
+            Add
+          </button>
+        </div>
+      </div>
+    </AppDialog>
 
     <AppDialog
       v-model:open="versions"

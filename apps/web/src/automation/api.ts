@@ -30,6 +30,7 @@ export interface OpenFile {
 
 export interface RefInfo {
   ref: string;
+  id: string;
   name: string;
   capabilities: string[];
 }

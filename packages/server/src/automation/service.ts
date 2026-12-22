@@ -112,6 +112,7 @@ interface Loaded {
 /** An entity as references name it, for completing them while typing. */
 export interface RefInfo {
   ref: string;
+  id: string;
   name: string;
   capabilities: string[];
 }
@@ -721,7 +722,12 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
     const add = (ref: string, id: EntityId) => {
       const definition = this.#options.store.get(id)?.definition;
       if (!definition) return;
-      out.push({ ref, name: definition.name, capabilities: Object.keys(definition.capabilities) });
+      out.push({
+        ref,
+        id,
+        name: definition.name,
+        capabilities: Object.keys(definition.capabilities),
+      });
     };
     for (const alias of Object.keys(table.aliases)) {
       const id = this.#resolve(alias);
