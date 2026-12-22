@@ -12,7 +12,13 @@
  * is on is the `service-lock` entity, kept across restarts.
  */
 import { EventEmitter } from 'node:events';
-import type { Actor, CommandOrigin, EntityId } from '@enlighten/core';
+import {
+  listsPanel,
+  type Actor,
+  type CommandOrigin,
+  type EntityId,
+  type PanelIdentity,
+} from '@enlighten/core';
 import type { CommandFailure, RawCommand } from '../commands/router.ts';
 import type { Logger } from '../logger.ts';
 import type { SystemDevice, SystemEntity, SystemEntitySource } from './system-device.ts';
@@ -30,8 +36,10 @@ export interface ServiceLockOptions {
   log: Logger;
   load: () => unknown;
   save: (value: { on: boolean; since: number | null }) => void;
+  /** The panel as it is now; a connection only knows the name it had when it connected. */
+  panel?: (id: string) => PanelIdentity | undefined;
   /** Entities the emergency buttons of this panel's dashboards use; always allowed. */
-  emergencyEntities?: (panel: { id: string; name: string }) => Set<EntityId>;
+  emergencyEntities?: (panel: PanelIdentity) => Set<EntityId>;
 }
 
 export interface PanelLockState {
@@ -101,16 +109,20 @@ export class ServiceLock extends EventEmitter<{ changed: [] }> implements System
     this.emit('changed');
   }
 
-  #appliesTo(panel: { id: string; name: string }): boolean {
-    const { panels } = this.#rules;
-    return panels === 'all' || panels.includes(panel.name) || panels.includes(panel.id);
+  /** A panel was adopted, renamed or removed: the rules may hold different ones now. */
+  panelsChanged(): void {
+    this.emit('changed');
+  }
+
+  #panel(actor: Actor): PanelIdentity {
+    return this.#options.panel?.(actor.id) ?? { id: actor.id, name: actor.name };
   }
 
   /** Whether the lock holds this connection's person or panel right now. */
   stateFor(actor: Actor | undefined): PanelLockState {
     if (!this.#on || actor?.kind !== 'panel') return { locked: false };
-    const panel = { id: actor.id, name: actor.name };
-    if (!this.#appliesTo(panel) || this.#exempt.has(panel.id)) return { locked: false };
+    if (this.#exempt.has(actor.id)) return { locked: false };
+    if (!listsPanel(this.#rules.panels, this.#panel(actor))) return { locked: false };
     return { locked: true, ...(this.#since === null ? {} : { since: this.#since }) };
   }
 
@@ -120,7 +132,7 @@ export class ServiceLock extends EventEmitter<{ changed: [] }> implements System
     const actor = origin.actor;
     if (!this.stateFor(actor).locked || !actor) return undefined;
     if (this.#rules.allow.has(command.entityId)) return undefined;
-    const emergency = this.#options.emergencyEntities?.({ id: actor.id, name: actor.name });
+    const emergency = this.#options.emergencyEntities?.(this.#panel(actor));
     if (emergency?.has(command.entityId as EntityId)) return undefined;
     return {
       ok: false,

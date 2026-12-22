@@ -24,10 +24,24 @@ export interface UserInfo {
   updatedAt: number;
 }
 
-/** An adopted wall panel (tablet or kiosk). */
-export interface PanelInfo {
+/** What dashboards' `access` and the service lock's `panels` go by. */
+export interface PanelIdentity {
   id: string;
   name: string;
+  /** Names it had before, which those lists may still use. */
+  formerNames?: string[] | undefined;
+}
+
+/** Whether a list of panels (names or ids, or `all`) includes this one. */
+export function listsPanel(list: 'all' | string[], panel: PanelIdentity): boolean {
+  return (
+    list === 'all' ||
+    [panel.id, panel.name, ...(panel.formerNames ?? [])].some((name) => list.includes(name))
+  );
+}
+
+/** An adopted wall panel (tablet or kiosk). */
+export interface PanelInfo extends PanelIdentity {
   createdAt: number;
   /** User id of the admin who adopted it. */
   adoptedBy?: string;

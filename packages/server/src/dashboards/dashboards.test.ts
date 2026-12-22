@@ -128,6 +128,10 @@ describe('DashboardService', () => {
     expect(dashboards.list(panel('Booth left')).map((d) => d.id)).toEqual(['booth', 'lobby']);
     expect(dashboards.list(panel('Stage')).map((d) => d.id)).toEqual(['lobby']);
     expect(dashboards.get('booth', panel('Stage'))).toBeUndefined();
+    const renamed = { id: 'p1', name: 'Stage', formerNames: ['Booth left'] };
+    expect(
+      dashboards.get('booth', { kind: 'panel', panel: renamed } as unknown as AuthPrincipal),
+    ).toBeDefined();
   });
 
   it('serves theme assets but never YAML or anything outside', () => {

@@ -55,6 +55,8 @@ export const sessions = sqliteTable('sessions', {
 export const panels = sqliteTable('panels', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
+  /** Its earlier names, which dashboards and the service lock may still use. */
+  formerNames: text('former_names', { mode: 'json' }).$type<string[]>().notNull(),
   tokenHash: text('token_hash').notNull().unique(),
   createdAt: integer('created_at').notNull(),
   /** User id of the adopting admin; not a foreign key, so removing the user keeps the panel. */
@@ -109,4 +111,5 @@ export const MIGRATIONS: string[] = [
      last_seen_at INTEGER
    );`,
   `ALTER TABLE devices ADD COLUMN former_names TEXT NOT NULL DEFAULT '[]';`,
+  `ALTER TABLE panels ADD COLUMN former_names TEXT NOT NULL DEFAULT '[]';`,
 ];

@@ -12,6 +12,7 @@ import {
   PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
   USERNAME_PATTERN,
+  type PanelIdentity,
   type UserInfo,
   type UserRole,
 } from '@enlighten/core';
@@ -57,9 +58,7 @@ export interface UserPatch {
   password?: string;
 }
 
-export interface PanelRecord {
-  id: string;
-  name: string;
+export interface PanelRecord extends PanelIdentity {
   createdAt: number;
   adoptedBy?: string;
   lastSeenAt?: number;
@@ -89,6 +88,7 @@ function toPanelRecord(row: PanelRow): PanelRecord {
   return {
     id: row.id,
     name: row.name,
+    ...(row.formerNames.length > 0 ? { formerNames: row.formerNames } : {}),
     createdAt: row.createdAt,
     ...(row.adoptedBy ? { adoptedBy: row.adoptedBy } : {}),
     ...(row.lastSeenAt ? { lastSeenAt: row.lastSeenAt } : {}),
@@ -325,13 +325,17 @@ export class AuthStore {
     const token = newToken();
     const row: PanelRow = {
       id: randomUUID(),
-      name: checkName('name', name),
+      name: this.#checkPanelName(name),
+      formerNames: [],
       tokenHash: hashToken(token),
       createdAt: this.#now(),
       adoptedBy: adoptedBy ?? null,
       lastSeenAt: null,
     };
-    this.#db.insert(panels).values(row).run();
+    this.#db.transaction((tx) => {
+      this.#takePanelNames(row.id, [row.name]);
+      tx.insert(panels).values(row).run();
+    });
     return { panel: toPanelRecord(row), token };
   }
 
@@ -344,14 +348,43 @@ export class AuthStore {
     return row && toPanelRecord(row);
   }
 
+  /**
+   * The old name is remembered: dashboards and the service lock list panels by name, and must
+   * keep including this one. Otherwise a rename could quietly unlock it.
+   */
   renamePanel(id: string, name: string): PanelRecord {
-    const changes = this.#db
-      .update(panels)
-      .set({ name: checkName('name', name) })
-      .where(eq(panels.id, id))
-      .run().changes;
-    if (!changes) throw new AuthError(404, 'No such panel');
+    const before = this.getPanel(id);
+    if (!before) throw new AuthError(404, 'No such panel');
+    const next = this.#checkPanelName(name, id);
+    if (next === before.name) return before;
+    const formerNames = [
+      ...(before.formerNames ?? []).filter((n) => n !== before.name && n !== next),
+      before.name,
+    ];
+    this.#db.transaction((tx) => {
+      this.#takePanelNames(id, [before.name, next]);
+      tx.update(panels).set({ name: next, formerNames }).where(eq(panels.id, id)).run();
+    });
     return this.getPanel(id)!;
+  }
+
+  #checkPanelName(value: string, exceptId?: string): string {
+    const name = checkName('name', value);
+    const same = (other: string) => other.toLowerCase() === name.toLowerCase();
+    if (this.listPanels().some((p) => p.id !== exceptId && same(p.name))) {
+      throw new AuthError(400, 'That name is taken', { name: 'Another panel has this name' });
+    }
+    return name;
+  }
+
+  /** A name means the panel that had it last: other panels no longer answer to it. */
+  #takePanelNames(id: string, names: string[]): void {
+    for (const other of this.listPanels()) {
+      const former = other.formerNames ?? [];
+      const kept = former.filter((name) => !names.includes(name));
+      if (other.id === id || kept.length === former.length) continue;
+      this.#db.update(panels).set({ formerNames: kept }).where(eq(panels.id, other.id)).run();
+    }
   }
 
   /** Remove a panel; its token stops working at once. */

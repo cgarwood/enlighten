@@ -61,7 +61,7 @@ shell:
   clock: true
   logo: themes/logo.png # relative to the dashboards folder, or a URL
 access:
-  panels: all # or a list of adopted panel names / ids
+  panels: all # or a list of adopted panel names / ids; a renamed panel stays included
   technicians: all # or a list of usernames; admins always see every dashboard
 entities: { mic1: vip1 } # aliases for this dashboard only
 defaults: { channel-strip: { max: 0.92 } } # see "Defaults"

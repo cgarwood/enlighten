@@ -220,6 +220,7 @@ async function remove() {
     <AppDialog
       :open="renaming !== undefined"
       :title="`Rename ${renaming?.name}`"
+      description="Dashboards and the service lock that list the old name still include it."
       @update:open="(value: boolean) => !value && (renaming = undefined)"
     >
       <form class="flex flex-col gap-4" @submit.prevent="rename">

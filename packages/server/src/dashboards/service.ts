@@ -27,7 +27,13 @@ import {
 import path from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { parseEntityId, slugify, type EntityId } from '@enlighten/core';
+import {
+  listsPanel,
+  parseEntityId,
+  slugify,
+  type EntityId,
+  type PanelIdentity,
+} from '@enlighten/core';
 import {
   publicDashboard,
   deviceTable,
@@ -400,6 +406,11 @@ export class DashboardService extends EventEmitter<{ changed: [] }> {
     this.#resolve();
   }
 
+  /** A panel was adopted, renamed or removed: panels may see other dashboards now. */
+  panelsChanged(): void {
+    this.emit('changed');
+  }
+
   issues(): { issues: Issue[]; loadedAt: number } {
     this.#resolve();
     return { issues: this.#issues, loadedAt: this.#loadedAt };
@@ -416,12 +427,7 @@ export class DashboardService extends EventEmitter<{ changed: [] }> {
 
   #allowed(dashboard: ResolvedDashboard, principal: AuthPrincipal): boolean {
     if (principal.kind === 'panel') {
-      const { panels } = dashboard.access;
-      return (
-        panels === 'all' ||
-        panels.includes(principal.panel.name) ||
-        panels.includes(principal.panel.id)
-      );
+      return listsPanel(dashboard.access.panels, principal.panel);
     }
     if (principal.user.role === 'admin') return true;
     const { technicians } = dashboard.access;
@@ -463,7 +469,7 @@ export class DashboardService extends EventEmitter<{ changed: [] }> {
    * Entities the lock screens' emergency buttons use, on the dashboards this panel shows. They
    * stay usable while the service lock holds the panel.
    */
-  emergencyEntities(panel: { id: string; name: string }): Set<EntityId> {
+  emergencyEntities(panel: PanelIdentity): Set<EntityId> {
     this.#resolve();
     const principal = { kind: 'panel', panel } as AuthPrincipal;
     const ids = new Set<EntityId>();

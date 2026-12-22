@@ -148,7 +148,8 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     log: log.child({ component: 'lock' }),
     load: () => config.getValue('service-lock'),
     save: (value) => config.setValue('service-lock', value),
-    // Only called for commands, by which time `dashboards` (below) exists.
+    // Only called for connected panels, by which time `auth` and `dashboards` (below) exist.
+    panel: (id) => auth.getPanel(id),
     emergencyEntities: (panel) => dashboards?.emergencyEntities(panel) ?? new Set(),
   });
   const targetFor = (deviceId: string) =>
@@ -419,6 +420,11 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     if (request.method !== 'GET' && /^\/api\/(devices|settings|config\/import)/.test(route)) {
       automations?.devicesChanged();
       dashboards?.devicesChanged();
+    }
+    // Dashboards and the service lock list panels by name.
+    if (request.method !== 'GET' && route.startsWith('/api/panels')) {
+      lock.panelsChanged();
+      dashboards?.panelsChanged();
     }
   });
 

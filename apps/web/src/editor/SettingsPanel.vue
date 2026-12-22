@@ -2,7 +2,7 @@
 /** The dashboard's own settings: title, theme, shell, who sees it, help, aliases, defaults. */
 import { computed, onMounted, ref } from 'vue';
 import { DashboardFile, Shell, HelpConfig } from '@enlighten/core/dashboard';
-import type { PanelInfo, UserInfo } from '@enlighten/core';
+import { listsPanel, type PanelIdentity, type UserInfo } from '@enlighten/core';
 import { api } from '../lib/api.ts';
 import { useEditor } from './context.ts';
 import { shapeOf } from './fields.ts';
@@ -46,26 +46,40 @@ const images = computed(() =>
 );
 
 // ---------- Access ----------
-const panels = ref<PanelInfo[]>([]);
-const users = ref<UserInfo[]>([]);
+const ACCESS_KEYS = ['panels', 'technicians'] as const;
+type AccessKey = (typeof ACCESS_KEYS)[number];
+/** Everyone each list can name; undefined until loaded. */
+const known = ref<Partial<Record<AccessKey, PanelIdentity[]>>>({});
+const technician = (u: UserInfo) => ({ id: u.id, name: u.username });
 onMounted(async () => {
-  [panels.value, users.value] = await Promise.all([
-    api.panels().catch(() => []),
-    api.users().catch(() => []),
+  const [panels, users] = await Promise.all([
+    api.panels().catch(() => undefined),
+    api.users().catch(() => undefined),
   ]);
+  known.value = {
+    ...(panels ? { panels } : {}),
+    ...(users ? { technicians: users.filter((u) => u.role === 'technician').map(technician) } : {}),
+  };
 });
 const access = computed(() => (isMap(root.value.access) ? root.value.access : {}));
-const listOf = (key: 'panels' | 'technicians') => {
+const listOf = (key: AccessKey) => {
   const v = access.value[key];
   return v === undefined || v === 'all' ? 'all' : (v as string[]);
 };
-function toggle(key: 'panels' | 'technicians', name: string, on: boolean) {
+/** A panel may be listed by its id, its name, or a name it had before. */
+function toggle(key: AccessKey, who: PanelIdentity, on: boolean) {
   const current = listOf(key);
-  const list = current === 'all' ? [] : [...current];
-  const next = on ? [...new Set([...list, name])] : list.filter((n) => n !== name);
-  setIn('access', key, next);
+  const list = current === 'all' ? [] : current;
+  const others = list.filter((name) => !listsPanel([name], who));
+  setIn('access', key, on ? [...others, who.name] : others);
 }
-const technicians = computed(() => users.value.filter((u) => u.role === 'technician'));
+/** Names in the list that nobody has: removed since, or a typo. */
+const strangers = (key: AccessKey) => {
+  const list = listOf(key);
+  const people = known.value[key];
+  if (list === 'all' || !people) return [];
+  return list.filter((name) => !people.some((who) => listsPanel([name], who)));
+};
 
 // ---------- Help ----------
 const help = computed(() => root.value.help);
@@ -117,7 +131,7 @@ const fileShape = DashboardFile.shape;
     <details class="ed-section" open>
       <summary>Who sees it</summary>
       <div class="space-y-3">
-        <div v-for="key in ['panels', 'technicians'] as const" :key="key">
+        <div v-for="key in ACCESS_KEYS" :key="key">
           <div class="flex items-center justify-between">
             <span class="ed-label">{{ key === 'panels' ? 'Panels' : 'Technicians' }}</span>
             <label class="flex items-center gap-1.5 text-xs">
@@ -132,23 +146,28 @@ const fileShape = DashboardFile.shape;
             </label>
           </div>
           <div v-if="listOf(key) !== 'all'" class="ed-card space-y-1">
-            <label
-              v-for="name in key === 'panels'
-                ? panels.map((p) => p.name)
-                : technicians.map((u) => u.username)"
-              :key="name"
-              class="flex items-center gap-2"
-            >
+            <label v-for="who in known[key]" :key="who.id" class="flex items-center gap-2">
               <input
                 type="checkbox"
-                :checked="(listOf(key) as string[]).includes(name)"
-                @change="toggle(key, name, ($event.target as HTMLInputElement).checked)"
+                :checked="listsPanel(listOf(key), who)"
+                @change="toggle(key, who, ($event.target as HTMLInputElement).checked)"
+              />
+              {{ who.name }}
+            </label>
+            <label v-for="name in strangers(key)" :key="name" class="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked
+                @change="
+                  toggle(key, { id: name, name }, ($event.target as HTMLInputElement).checked)
+                "
               />
               {{ name }}
+              <span class="ed-hint">{{
+                key === 'panels' ? 'no such panel' : 'no such person'
+              }}</span>
             </label>
-            <p v-if="(key === 'panels' ? panels : technicians).length === 0" class="ed-hint">
-              None yet.
-            </p>
+            <p v-if="known[key]?.length === 0" class="ed-hint">None yet.</p>
           </div>
         </div>
         <p class="ed-hint">Admins always see every dashboard.</p>

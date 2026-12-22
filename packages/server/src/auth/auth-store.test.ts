@@ -163,4 +163,18 @@ describe('AuthStore', () => {
     expect(auth.resolvePanel(token)).toBeUndefined();
     expect(() => auth.deletePanel(panel.id)).toThrow(AuthError);
   });
+
+  it('remembers panels by their former names, until another panel takes them', () => {
+    const a = auth.createPanel('Stage left').panel.id;
+    auth.renamePanel(a, 'Booth');
+    auth.renamePanel(a, 'Booth');
+    expect(auth.getPanel(a)).toMatchObject({ name: 'Booth', formerNames: ['Stage left'] });
+    auth.renamePanel(a, 'Stage left');
+    expect(auth.getPanel(a)?.formerNames).toEqual(['Booth']);
+
+    const b = auth.createPanel('Booth').panel.id;
+    expect(auth.getPanel(a)?.formerNames).toBeUndefined();
+    expect(() => auth.renamePanel(b, 'stage LEFT')).toThrow('That name is taken');
+    expect(() => auth.createPanel('Stage left')).toThrow('That name is taken');
+  });
 });

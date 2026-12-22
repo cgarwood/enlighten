@@ -349,6 +349,8 @@ panels: [Stage left, Stage right] # adopted panels by name or id, or `all` (defa
 allow: [house-lights] # entities locked panels may still control
 ```
 
+A renamed panel is still held under its former name, until another panel takes that name.
+
 Turn it on and off with the `service-lock` entity: a toggle on a panel, the Automations page,
 or an automation:
 

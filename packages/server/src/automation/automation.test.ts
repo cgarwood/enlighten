@@ -2,7 +2,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Actor, CommandOrigin, CommandResult, LocalCommand, RunState } from '@enlighten/core';
+import type {
+  Actor,
+  CommandOrigin,
+  CommandResult,
+  LocalCommand,
+  PanelIdentity,
+  RunState,
+} from '@enlighten/core';
 import type { NamedDevice } from '@enlighten/core/dashboard';
 import { CommandRouter, type CommandTarget } from '../commands/router.ts';
 import { silentLogger } from '../logger.ts';
@@ -103,6 +110,7 @@ function setup(options: { emergency?: Set<string> } = {}) {
   lock = new ServiceLock({
     device: system,
     log: silentLogger,
+    panel: (panelId) => panels.find((p) => p.id === panelId),
     load: () => lockSaved,
     save: (value) => (lockSaved = value),
     emergencyEntities: () => (options.emergency ?? new Set()) as never,
@@ -136,7 +144,9 @@ const start = (key: string, origin: CommandOrigin = userOrigin) =>
 const settle = () => vi.advanceTimersByTimeAsync(0);
 
 let devices: NamedDevice[];
+let panels: PanelIdentity[];
 beforeEach(() => {
+  panels = [];
   devices = [
     { id: 'mixer', label: 'Mixer' },
     { id: 'midi', label: 'MIDI' },
@@ -695,6 +705,24 @@ describe('service lock', () => {
       );
     expect(await set('house')).toEqual({ ok: true });
     expect(await set('amp')).toEqual({ ok: true }); // the emergency button's entity
+  });
+
+  it('still holds a panel that was renamed, also while it is connected', async () => {
+    write('service-lock.yaml', 'panels: [Stage left]\n');
+    setup();
+    lock.set(true);
+    const renamed = { id: 'p-Stage left', name: 'Side stage' };
+    panels = [{ ...renamed, formerNames: ['Stage left'] }];
+    expect(await mute(panelOrigin('Stage left'))).toMatchObject({ ok: false });
+    // The file now has the new name, but the panel connected under the old one.
+    write('service-lock.yaml', 'panels: [Side stage]\n');
+    service.reload();
+    expect(await mute(panelOrigin('Stage left'))).toMatchObject({ ok: false });
+    // Another panel took the name: this one is no longer meant.
+    write('service-lock.yaml', 'panels: [Stage left]\n');
+    service.reload();
+    panels = [renamed];
+    expect(await mute(panelOrigin('Stage left'))).toEqual({ ok: true });
   });
 
   it('lets a panel off with the PIN until the lock next turns off', async () => {

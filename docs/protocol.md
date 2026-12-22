@@ -258,15 +258,15 @@ hashes; session and panel tokens are stored only as SHA-256 hashes.
 codes, so the admin has to read the code off the tablet itself. Each address can have 3
 requests waiting at once, and 20 in all.
 
-| Method and path          | Access | Purpose                                                                        |
-| ------------------------ | ------ | ------------------------------------------------------------------------------ |
-| `POST /api/pairing`      | Anyone | Start pairing (above).                                                         |
-| `GET /api/pairing`       | Anyone | Poll pairing (above).                                                          |
-| `GET /api/pairings`      | Admin  | Tablets waiting to pair.                                                       |
-| `GET /api/panels`        | Admin  | Adopted panels: `{ id, name, createdAt, adoptedBy?, lastSeenAt?, connected }`. |
-| `POST /api/panels`       | Admin  | `{ code, name }`: adopt → `201`. `404` if no tablet shows that code.           |
-| `PUT /api/panels/:id`    | Admin  | `{ name }`: rename.                                                            |
-| `DELETE /api/panels/:id` | Admin  | Remove; the tablet is disconnected at once and must pair again. `204`.         |
+| Method and path          | Access | Purpose                                                                                      |
+| ------------------------ | ------ | -------------------------------------------------------------------------------------------- |
+| `POST /api/pairing`      | Anyone | Start pairing (above).                                                                       |
+| `GET /api/pairing`       | Anyone | Poll pairing (above).                                                                        |
+| `GET /api/pairings`      | Admin  | Tablets waiting to pair.                                                                     |
+| `GET /api/panels`        | Admin  | Adopted panels: `{ id, name, formerNames?, createdAt, adoptedBy?, lastSeenAt?, connected }`. |
+| `POST /api/panels`       | Admin  | `{ code, name }`: adopt → `201`. `404` if no tablet shows that code.                         |
+| `PUT /api/panels/:id`    | Admin  | `{ name }`: rename. Lists that use its old name still include it.                            |
+| `DELETE /api/panels/:id` | Admin  | Remove; the tablet is disconnected at once and must pair again. `204`.                       |
 
 ### Users
 
