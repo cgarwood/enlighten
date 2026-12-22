@@ -252,7 +252,7 @@ async function runNested(env: RunEnv, actions: Action | Action[]): Promise<void>
 export async function runSteps(
   env: RunEnv,
   actions: Action[],
-  onStep: (index: number, status: RunStepStatus) => void,
+  onStep: (index: number, status: RunStepStatus, message?: string) => void,
 ): Promise<number> {
   let failed = 0;
   for (const [index, action] of actions.entries()) {
@@ -266,14 +266,14 @@ export async function runSteps(
       onStep(index, 'done');
     } catch (error) {
       if (error instanceof RunStopped) {
-        onStep(index, error.failed ? 'failed' : 'done');
+        onStep(index, error.failed ? 'failed' : 'done', error.failed ? error.message : undefined);
         throw error;
       }
       if (!(error instanceof ActionError)) {
         if (error instanceof RunCancelled) onStep(index, 'failed');
         throw error;
       }
-      onStep(index, 'failed');
+      onStep(index, 'failed', error.message);
       if (!error.proceed && !action.continue_on_error) throw new RunStopped(error.message, true);
       env.ctx.log.warn(`${env.name}: ${error.message}; going on`);
       failed++;

@@ -371,6 +371,10 @@ describe('automations', () => {
     store.updateState('mixer', 'amp', 'switch', { on: true });
     await settle();
     expect(on('house')).toBe(false); // condition failed
+    expect(run('automation.lights')?.skipped).toMatchObject({
+      trigger: 'Amp rack changed to on',
+      why: 'VIP 1 is on, not off',
+    });
 
     store.updateState('mixer', 'amp', 'switch', { on: false });
     store.updateState('mixer', 'vip1', 'mute', { muted: false });
@@ -378,6 +382,64 @@ describe('automations', () => {
     await settle();
     expect(on('house')).toBe(true);
     expect(store.get(sys('automation.lights'))?.state.switch).toEqual({ on: true });
+    // It ran since, so nothing was skipped any more.
+    expect(run('automation.lights')).toMatchObject({ reason: 'Amp rack changed to on' });
+    expect(run('automation.lights')?.skipped).toBeUndefined();
+  });
+
+  it('say which condition failed, and report bursts once a second', async () => {
+    write(
+      'automations/lights.yaml',
+      lines(
+        'triggers: { trigger: state, entity: vip1, value: level.value }',
+        'conditions:',
+        '  condition: or',
+        '  conditions:',
+        "    - { condition: time, after: '09:00', before: '12:00' }",
+        '    - { condition: numeric_state, entity: vip1, value: level.value, above: 0.9 }',
+        'actions: []',
+      ),
+    );
+    setup();
+    let published = 0;
+    store.subscribe((event) => {
+      if (event.type === 'state' && event.entityId === sys('automation.lights')) published++;
+    });
+    for (const value of [0.1, 0.2, 0.3]) {
+      store.updateState('mixer', 'vip1', 'level', { value });
+      await settle();
+    }
+    expect(published).toBe(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(published).toBe(2);
+    expect(run('automation.lights')?.skipped?.why).toBe(
+      "it wasn't after 09:00 before 12:00, and VIP 1 is 0.3, not above 0.9",
+    );
+  });
+
+  it('say which step failed, and why', async () => {
+    write(
+      'scripts/off.yaml',
+      lines(
+        'sequence:',
+        '  - alias: Projector off',
+        '    action: power.set',
+        '    target: { entity: projector }',
+        "    data: { state: 'off' }",
+        '    continue_on_error: true',
+        '  - { action: switch.set, target: { entity: amp }, data: { on: false } }',
+      ),
+    );
+    setup();
+    device.failing.add('projector');
+    await start('script.off');
+    await settle();
+    const state = run('script.off')!;
+    expect(state.message).toMatch(/^Projector off: .*Broken/);
+    expect(state.reason).toMatch(/^Started by /);
+    expect(state.steps[0]).toMatchObject({ status: 'failed' });
+    expect(state.steps[0]?.message).toContain('Broken');
+    expect(state.steps[1]).toMatchObject({ status: 'done' });
   });
 
   it("don't fire for an entity's first value, and wait out `for`", async () => {

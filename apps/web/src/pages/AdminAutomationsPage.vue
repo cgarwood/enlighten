@@ -8,6 +8,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import type { RunState } from '@enlighten/core';
 import type { Issue } from '@enlighten/core/dashboard';
 import { api, type AutomationList, type AutomationSummary } from '../lib/api.ts';
+import { dateTime } from '../lib/format.ts';
 import { failureFor, live, sendCommand, subscribe } from '../lib/live.ts';
 
 const list = ref<AutomationList>();
@@ -57,15 +58,32 @@ const STATE_LABEL: Record<RunState['state'], string> = {
 function describeRun(state: RunState | undefined): string {
   if (!state) return '';
   const when = state.endedAt ?? state.startedAt;
-  const at = when
-    ? ` ${new Date(when).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
-    : '';
+  const at = when ? ` ${dateTime(when)}` : '';
   if (state.state === 'running') {
     const done = state.steps.filter((s) => s.status !== 'waiting' && s.status !== 'doing').length;
     return `Running · step ${Math.min(done + 1, state.steps.length)} of ${state.steps.length}`;
   }
   return `${STATE_LABEL[state.state]}${at}${state.message ? ` · ${state.message}` : ''}`;
 }
+
+/** Which items show their steps. */
+const opened = ref(new Set<string>());
+function toggleSteps(key: string) {
+  if (!opened.value.delete(key)) opened.value.add(key);
+}
+const STEP_MARK: Record<RunState['steps'][number]['status'], string> = {
+  waiting: '·',
+  doing: '…',
+  done: '✓',
+  failed: '✕',
+  skipped: '–',
+};
+
+/** The last command on an item that didn't work: starting, recalling or turning on and off. */
+const failure = (entityId: string) =>
+  (['run', 'trigger', 'switch'] as const)
+    .map((capability) => failureFor(entityId, capability)?.message)
+    .find(Boolean);
 
 const issues = computed(() => list.value?.issues ?? []);
 const errors = computed(() => issues.value.filter((i) => i.severity === 'error').length);
@@ -97,6 +115,9 @@ const where = (issue: Issue) =>
           <div class="text-sm text-ink-400">
             While on, the panels in service-lock.yaml can't change anything but their emergency
             button. People who sign in are never locked.
+          </div>
+          <div v-if="failure(list.lockEntityId)" class="text-sm text-live" role="alert">
+            {{ failure(list.lockEntityId) }}
           </div>
         </div>
         <button
@@ -138,11 +159,47 @@ const where = (issue: Issue) =>
             >
               {{ describeRun(run(item)) }}
             </div>
-            <div
-              v-if="failureFor(item.entityId, item.kind === 'scene' ? 'trigger' : 'run')"
-              class="text-sm text-live"
+            <div v-if="run(item)?.skipped" class="text-sm text-ink-300">
+              Triggered {{ dateTime(run(item)!.skipped!.at) }} ({{ run(item)!.skipped!.trigger }})
+              but didn’t run: {{ run(item)!.skipped!.why }}
+            </div>
+            <div v-if="failure(item.entityId)" class="text-sm text-live" role="alert">
+              {{ failure(item.entityId) }}
+            </div>
+            <button
+              v-if="run(item)?.startedAt"
+              type="button"
+              class="mt-1 text-sm text-ink-300 hover:text-ink-100"
+              :aria-expanded="opened.has(item.key)"
+              @click="toggleSteps(item.key)"
             >
-              {{ failureFor(item.entityId, item.kind === 'scene' ? 'trigger' : 'run')?.message }}
+              {{ opened.has(item.key) ? '▾ Hide steps' : '▸ Steps' }}
+            </button>
+            <div v-if="opened.has(item.key) && run(item)?.startedAt" class="mt-1 text-sm">
+              <div class="text-ink-400">
+                {{ dateTime(run(item)!.startedAt!) }}
+                <template v-if="run(item)!.reason">· {{ run(item)!.reason }}</template>
+              </div>
+              <ol class="mt-1 space-y-0.5">
+                <li
+                  v-for="(step, i) in run(item)!.steps"
+                  :key="i"
+                  class="flex gap-2"
+                  :class="{
+                    'text-live': step.status === 'failed',
+                    'text-accent': step.status === 'doing',
+                    'text-ink-400': step.status === 'waiting' || step.status === 'skipped',
+                  }"
+                >
+                  <span class="w-4 shrink-0 text-center" :title="step.status">{{
+                    STEP_MARK[step.status]
+                  }}</span>
+                  <span
+                    >{{ step.title
+                    }}<template v-if="step.message">: {{ step.message }}</template></span
+                  >
+                </li>
+              </ol>
             </div>
           </div>
           <label v-if="item.kind === 'automation'" class="flex items-center gap-2 text-sm">

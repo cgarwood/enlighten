@@ -393,9 +393,23 @@ const RunState = z.strictObject({
   message: z.string().max(1_000).optional(),
   startedAt: z.number().optional(),
   endedAt: z.number().optional(),
+  /** What started the last run, e.g. "VIP 1 changed to true". */
+  reason: z.string().max(1_000).optional(),
+  /** A trigger since then that didn't start one, and why. */
+  skipped: z
+    .strictObject({ at: z.number(), trigger: z.string().max(1_000), why: z.string().max(1_000) })
+    .optional(),
   /** The top-level steps of the current (or last) run, for a progress screen. */
   steps: z
-    .array(z.strictObject({ title: z.string().max(200), status: z.enum(RunStepStatuses) }))
+
+    .array(
+      z.strictObject({
+        title: z.string().max(200),
+        status: z.enum(RunStepStatuses),
+        /** Why it failed. */
+        message: z.string().max(1_000).optional(),
+      }),
+    )
     .max(200),
 });
 const RunActions = {

@@ -55,7 +55,7 @@ import type { RawCommand } from '../commands/router.ts';
 import { loadYaml, SourceRegistry, YamlError } from '../dashboards/yaml.ts';
 import type { Logger } from '../logger.ts';
 import type { StateStore } from '../state/store.ts';
-import { checkConditions } from './conditions.ts';
+import { whyConditionsFail } from './conditions.ts';
 import { asList, withVars, type EngineContext } from './context.ts';
 import { Routine } from './routine.ts';
 import type { ServiceLock } from './service-lock.ts';
@@ -738,13 +738,15 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
         queueMicrotask(() => {
           if (live.disarms.length === 0) return;
           const vars = { trigger: fired };
-          if (!checkConditions(withVars(this.#ctx, vars), config.conditions)) {
-            this.#log.debug(
-              `${item.key}: triggered (${description}) but its conditions don't hold`,
-            );
+          const why = whyConditionsFail(withVars(this.#ctx, vars), config.conditions);
+          if (why !== undefined) {
+            this.#log.debug(`${item.key}: triggered (${description}) but ${why}`);
+            live.routine?.skip(description, why);
             return;
           }
-          live.routine?.start({ kind: 'automation', automationId: item.key }, description, vars);
+          const origin = { kind: 'automation' as const, automationId: item.key };
+          const result = live.routine?.start(origin, description, vars);
+          if (result && !result.ok) live.routine?.skip(description, result.error.message);
         });
       }),
     );
@@ -757,7 +759,7 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
 
   #dispose(live: Live): void {
     this.#disarm(live);
-    live.routine?.stop();
+    live.routine?.dispose();
   }
 
   /** Bring every entity of a scene to its states, each entity's commands in order. */

@@ -44,7 +44,9 @@ long form is `enlighten/script.room_off`.
 
 A `run` state says how the routine is doing: `state` is `idle` (never run), `running`, `done`,
 `failed` or `cancelled`, with `message`, `startedAt`, `endedAt`, and `steps`, the top-level
-actions with their status (`waiting`, `doing`, `done`, `failed`, `skipped`). After a run, the
+actions with their status (`waiting`, `doing`, `done`, `failed`, `skipped`) and a failed one's
+`message`. `reason` is what started it. When a trigger goes off but starts nothing, `skipped`
+says why (a condition, or it was already running) until the next run. After a run, the
 state shows how it ended until the next run starts. An automation's main value is its switch
 (on or off); a script's is its run state, so `state('script.room_off') == 'running'` works.
 

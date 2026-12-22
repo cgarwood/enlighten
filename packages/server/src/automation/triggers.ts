@@ -21,7 +21,7 @@ import {
 import { entityView, expressionRefs, mapKey, readPath } from '@enlighten/core/dashboard';
 import { isConnectedStatus, type StoreEvent } from '../state/store.ts';
 import { onWeekday } from './conditions.ts';
-import { asList, matchesAny, template, type EngineContext } from './context.ts';
+import { asList, matchesAny, nameOf, show, template, type EngineContext } from './context.ts';
 
 export type Disarm = () => void;
 /**
@@ -207,7 +207,7 @@ export function armTrigger(ctx: EngineContext, trigger: Trigger, fire: Fire): Di
           if (trigger.to !== undefined && !matchesAny(next, trigger.to)) continue;
           if (trigger.not_to !== undefined && matchesAny(next, trigger.not_to)) continue;
           holds.start(id, () =>
-            fire(`${id} changed to ${JSON.stringify(next)}`, {
+            fire(`${nameOf(ctx, id)} changed to ${show(next)}`, {
               trigger: 'state',
               entity: id,
               from: previous,
@@ -244,7 +244,7 @@ export function armTrigger(ctx: EngineContext, trigger: Trigger, fire: Fire): Di
           if (!now) holds.cancel(id);
           else if (previous === false) {
             holds.start(id, () =>
-              fire(`${id} entered the range`, {
+              fire(`${nameOf(ctx, id)} entered the range`, {
                 trigger: 'numeric_state',
                 entity: id,
                 value: currentValue(ctx, id, trigger.value),

@@ -9,6 +9,24 @@ export function timeAgo(at: number, now = Date.now()): string {
   return `${Math.round(hours / 24)} days ago`;
 }
 
+/** "9:05 PM" today, "yesterday 9:05 PM", else "Sun, Dec 20, 9:05 PM". */
+export function dateTime(at: number, now = Date.now()): string {
+  const date = new Date(at);
+  const time = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const today = new Date(now);
+  if (date.toDateString() === today.toDateString()) return time;
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  if (date.toDateString() === yesterday.toDateString()) return `yesterday ${time}`;
+  const year = date.getFullYear() === today.getFullYear() ? {} : { year: 'numeric' as const };
+  const day = date.toLocaleDateString([], {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    ...year,
+  });
+  return `${day}, ${time}`;
+}
+
 /** A rough name for the kind of device a browser runs on, from its user agent. */
 export function describeUserAgent(userAgent: string): string {
   if (/iPad/.test(userAgent)) return 'iPad';

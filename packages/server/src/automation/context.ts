@@ -39,6 +39,19 @@ export function viewOf(ctx: EngineContext, ref: string): EntityView | null {
   return snapshot ? entityView(snapshot) : null;
 }
 
+/** An entity's name for people, from a reference or id. */
+export function nameOf(ctx: EngineContext, ref: string): string {
+  const id = ctx.resolve(ref);
+  return (id && ctx.store.get(id)?.definition.name) ?? ref;
+}
+
+/** A value for people: switches are `on` and `off`, as in config, and numbers are short. */
+export function show(value: unknown): string {
+  if (typeof value === 'boolean') return value ? 'on' : 'off';
+  if (typeof value === 'number') return String(Math.round(value * 1000) / 1000);
+  return typeof value === 'string' ? value : JSON.stringify(value);
+}
+
 /** The value a trigger or condition compares: `value` path, else the entity's main value. */
 export function valueOf(view: EntityView | null, path: string | undefined): unknown {
   if (!view) return undefined;

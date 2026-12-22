@@ -2,7 +2,7 @@
  * One script or automation's runs: starting them under its run mode, cancelling them, and
  * publishing the progress of the latest one as its `run` state.
  */
-import type { CommandOrigin, CommandResult, RunState, RunStepStatus } from '@enlighten/core';
+import type { CommandOrigin, CommandResult, RunState } from '@enlighten/core';
 import type { Action, RunMode } from '@enlighten/core/automation';
 import { originLabel } from '../commands/router.ts';
 import { withVars, type EngineContext } from './context.ts';
@@ -27,6 +27,10 @@ interface Run {
   done: Promise<void>;
 }
 
+/** Triggers can come in bursts (a MIDI fader): report skipped ones at most this often. */
+const SKIP_PUBLISH_MS = 1_000;
+const MAX_TEXT = 1_000;
+
 const busy = (message: string): CommandResult => ({
   ok: false,
   error: { code: 'busy', message },
@@ -41,6 +45,7 @@ export class Routine {
   /** The run whose progress is published. */
   #shown: Run | undefined;
   #state: RunState;
+  #skipTimer: NodeJS.Timeout | undefined;
 
   constructor(options: RoutineOptions, previous?: RunState) {
     this.key = options.key;
@@ -88,6 +93,30 @@ export class Routine {
     return { ok: true };
   }
 
+  /** A trigger went off but didn't start a run: show why, until one does. */
+  skip(trigger: string, why: string): void {
+    const skipped = {
+      at: Date.now(),
+      trigger: trigger.slice(0, MAX_TEXT),
+      why: why.slice(0, MAX_TEXT),
+    };
+    this.#state = { ...this.#state, skipped };
+    if (this.#skipTimer) return;
+    this.#options.publish(this.#state);
+    this.#skipTimer = setTimeout(() => {
+      this.#skipTimer = undefined;
+      if (this.#state.skipped && this.#state.skipped !== skipped) {
+        this.#options.publish(this.#state);
+      }
+    }, SKIP_PUBLISH_MS);
+  }
+
+  /** Stop for good: the routine was removed or replaced. */
+  dispose(): void {
+    clearTimeout(this.#skipTimer);
+    this.stop();
+  }
+
   /** Cancel every run and anything queued. */
   stop(): void {
     this.#queue.length = 0;
@@ -103,6 +132,16 @@ export class Routine {
     for (const run of this.#runs) run.controller.abort();
   }
 
+  #why(origin: CommandOrigin, reason: string): string {
+    // An automation's own trigger says it all; otherwise say who.
+    const own = origin.kind === 'automation' && origin.automationId === this.key;
+    const who =
+      origin.kind === 'client' && origin.actor
+        ? `${origin.actor.kind} "${origin.actor.name}"`
+        : originLabel(origin);
+    return (own ? reason : `Started by ${who}`).slice(0, MAX_TEXT);
+  }
+
   #publish(state: RunState): void {
     this.#state = state;
     this.#options.publish(state);
@@ -112,18 +151,25 @@ export class Routine {
     const { key, name, actions } = this.#options;
     const ctx = withVars(this.#options.ctx, vars);
     const controller = new AbortController();
-    const steps: { title: string; status: RunStepStatus }[] = this.#titles.map((title) => ({
-      title,
-      status: 'waiting',
-    }));
+    const steps: RunState['steps'] = this.#titles.map((title) => ({ title, status: 'waiting' }));
     const startedAt = Date.now();
     const run: Run = { controller, done: Promise.resolve() };
     this.#runs.add(run);
     this.#shown = run;
-    const show = (state: Omit<RunState, 'steps' | 'startedAt'>) => {
-      if (this.#shown === run)
-        this.#publish({ ...state, startedAt, steps: steps.map((s) => ({ ...s })) });
+    const about = { startedAt, reason: this.#why(origin, reason) };
+    const show = (state: Omit<RunState, 'steps' | 'startedAt' | 'reason' | 'skipped'>) => {
+      if (this.#shown !== run) return;
+      const { skipped } = this.#state;
+      this.#publish({
+        ...state,
+        ...about,
+        ...(skipped ? { skipped } : {}),
+        steps: steps.map((s) => ({ ...s })),
+      });
     };
+    // A new run: what was skipped before it no longer matters.
+    const { skipped: _, ...rest } = this.#state;
+    this.#state = rest;
     show({ state: 'running' });
     ctx.log.info(`${name}: started by ${originLabel(origin)} (${reason})`);
 
@@ -139,14 +185,19 @@ export class Routine {
             name,
           },
           actions,
-          (index, status) => {
+          (index, status, message) => {
             steps[index]!.status = status;
+            if (message) steps[index]!.message = message.slice(0, MAX_TEXT);
             show({ state: 'running' });
           },
         );
         if (failed > 0) {
           state = 'failed';
-          message = `${failed} step${failed === 1 ? '' : 's'} didn't finish`;
+          const step = steps.find((s) => s.status === 'failed');
+          message =
+            failed === 1 && step
+              ? `${step.title}: ${step.message ?? "didn't finish"}`
+              : `${failed} steps didn't finish`;
         }
       } catch (error) {
         if (error instanceof RunCancelled) {
@@ -157,12 +208,19 @@ export class Routine {
           message = error.message;
         } else {
           state = 'failed';
-          message = error instanceof Error ? error.message : String(error);
+          const why = error instanceof Error ? error.message : String(error);
+          const step = steps.find((s) => s.message === why.slice(0, MAX_TEXT));
+          // Untitled steps are named after their action, which the message starts with already.
+          message = step && !why.startsWith(step.title) ? `${step.title}: ${why}` : why;
           ctx.log.error(`${name}: ${message}`);
         }
       }
       this.#runs.delete(run);
-      show({ state, ...(message ? { message } : {}), endedAt: Date.now() });
+      show({
+        state,
+        ...(message ? { message: message.slice(0, MAX_TEXT) } : {}),
+        endedAt: Date.now(),
+      });
       const level = state === 'failed' ? 'warn' : 'info';
       ctx.log[level](`${name}: ${state}${message ? ` (${message})` : ''}`);
       const next = this.#queue.shift();
