@@ -75,7 +75,11 @@ selects the input. This is step 3 of PLAN.md's Sunday power-on.
   `/launch/tvinput.hdmi2` works in about a second, and the driver now does that.
 - Volume and mute keys are accepted; nobody checked that all three presses counted.
 
-Not checked yet: a renamed input, a long time off (step 1.4), steps 2.6, 3 and 4.
+- After 30 minutes off (step 1.4), all three still answered at the first try, in about 0.3 s, still
+  `Ready`. Companion was connected to them meanwhile, which may have kept them awake.
+- Choosing HDMI 1 after those 30 minutes turned one on: on in 1.1 s, HDMI 1 confirmed in 1.7 s.
+
+Not checked yet: a night off, a renamed input, steps 2.6, 3 and 4.
 
 | Question                                     | Step | Driver assumption                                       |
 | -------------------------------------------- | ---- | ------------------------------------------------------- |

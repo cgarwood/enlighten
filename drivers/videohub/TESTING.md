@@ -73,7 +73,9 @@ Below, `CMD` stands for `node packages/server/scripts/command.ts`, and the devic
 
 - The driver's route changes are accepted and confirmed within 60 ms. An unknown input is refused.
 
-Not checked yet: accented labels, renames, locks, and reconnecting.
+- After 130 s without a network (step 4.1): shown offline in 13 s, back by itself 11 s after it returned.
+
+Not checked yet: accented labels, renames, locks, and steps 4.2 and 4.3.
 
 | Question                                      | Step | Driver assumption                     |
 | --------------------------------------------- | ---- | ------------------------------------- |

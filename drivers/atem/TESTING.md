@@ -92,7 +92,9 @@ downstream keyer, and a `trigger` for each named macro.
   50 ms. An unknown source is refused.
 - After an auto transition (1 s here), program and preview change in the state at the **end**.
 
-Not checked yet: a renamed input, steps 4.1 to 4.4, and how many connections are free.
+- After 130 s without a network (step 4.1): shown offline in 5 s, back by itself 29 s after it returned.
+
+Not checked yet: a renamed input, steps 4.2 to 4.4, and how many connections are free.
 
 | Question                                                    | Step | Driver assumption                                  |
 | ----------------------------------------------------------- | ---- | -------------------------------------------------- |

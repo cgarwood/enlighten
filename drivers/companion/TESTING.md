@@ -30,4 +30,16 @@ Signing in, adding a device and `command.ts` are explained in [CLAUDE.md](../../
 
 ## Findings
 
-Nothing yet. Record the date and Companion's version.
+2026-12-22, Companion 5.1.2, Satellite API 1.14.0 (steps 1, 2 and 4, in part):
+
+- Lists all 15 connections with their health; disabled ones have no status.
+- `companion.press` works: a toggle button, pressed twice 4 s apart, switched a ProPresenter prop on and off, each
+  within 0.2 s of the press.
+- With "Enable Button Subscriptions API" off, the probe says so and names the setting. The device itself still
+  works, without live buttons.
+
+- Live buttons: all 32 of a page arrive with text, colours and picture. `button.press` on a toggle showed
+  pressed at once and the new face within 0.25 s. A button that blinks sends a new picture every second.
+- The subscription was still open after a minute.
+
+Not checked yet: variables, down/up/rotate/setStep, an empty place, hold, and step 7.

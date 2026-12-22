@@ -82,4 +82,6 @@ On 2026-12-22, against a real dLive (model and firmware not noted yet), base MID
   mutes weren't affected). The driver keeps 40 ms between the two: with it, 100
   moves in a minute all landed while polling every second, each confirmed within 0.1 s.
 
-Not checked yet: a scene recalled on the desk itself, the Surface switched off, and reconnecting. See [TESTING.md](TESTING.md) for the plan.
+- After 130 s without a network: shown offline in 13 s, back by itself 14 s after the network returned.
+
+Not checked yet: a scene recalled on the desk itself, and the Surface switched off. See [TESTING.md](TESTING.md) for the plan.
