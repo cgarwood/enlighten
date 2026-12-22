@@ -106,3 +106,5 @@ as `trigger.universe`, `trigger.channel`, `trigger.value` and `trigger.previous`
 `src/protocol.test.ts` checks the ArtDmx and ArtPollReply byte layouts against the Art-Net 4
 specification. `test/driver.test.ts` runs the driver against UDP sockets on localhost. Neither
 proves that a real console (ONYX, grandMA, ETC) or node accepts what we send.
+
+See [TESTING.md](TESTING.md) for the plan to check it with real gear.

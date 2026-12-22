@@ -71,3 +71,5 @@ documentation; not yet run against a real Roku. Things to check on real hardware
 - the `power-mode` values each model reports when off (`DisplayOff`, `Ready`, `Suspend`);
 - that the input keys wake a TV that is off on every model;
 - the IDs that `/query/apps` gives renamed inputs and the Live TV input.
+
+See [TESTING.md](TESTING.md) for the plan to check these on a real TV.

@@ -55,3 +55,5 @@ A trigger can filter on `command` (`GPI`, upper case), `args` (`5`) or the whole
 `src/protocol.test.ts` covers line parsing; `test/driver.test.ts` runs the driver against
 local TCP peers. Neither proves how a given Ross device frames lines or whether it keeps a
 connection open; try the real device before relying on it in a service.
+
+See [TESTING.md](TESTING.md) for the plan to check it with real gear.

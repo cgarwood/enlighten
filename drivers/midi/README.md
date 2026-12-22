@@ -127,3 +127,5 @@ keyboard tells you what to write in the trigger.
 - Tested against a fake peer built from the same documents; check against a real Mac and
   rtpMIDI before relying on it. Port mode has only been tested against a fake of the native
   module.
+
+See [TESTING.md](TESTING.md) for the plan to check it with real gear.
