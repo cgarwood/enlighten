@@ -10,7 +10,7 @@ import {
   settingsForm,
   type RawField,
 } from './fields.ts';
-import { parseFeedbacks, variableFilter } from './watched.ts';
+import { variableFilter } from './watched.ts';
 
 const SOURCES = [
   { id: 1, label: 'Camera 1' },
@@ -187,19 +187,5 @@ describe('our own settings', () => {
     ]);
     expect(variableFilter('')('x')).toBe(false);
     expect(variableFilter('*')('x')).toBe(true);
-  });
-
-  it('reads feedbacks', () => {
-    expect(
-      parseFeedbacks('LED live = input_bg input=2 output=1; b=take; c = t text="a; b"'),
-    ).toEqual([
-      { name: 'led-live', feedbackId: 'input_bg', options: { input: '2', output: '1' } },
-      { name: 'b', feedbackId: 'take', options: {} },
-      { name: 'c', feedbackId: 't', options: { text: 'a; b' } },
-    ]);
-    expect(parseFeedbacks(' ; ')).toEqual([]);
-    expect(() => parseFeedbacks('input_bg')).toThrow("Can't read");
-    expect(() => parseFeedbacks('a = b input')).toThrow("Can't read");
-    expect(() => parseFeedbacks('a = b; A = c')).toThrow('Two feedbacks');
   });
 });

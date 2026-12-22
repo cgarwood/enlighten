@@ -55,6 +55,7 @@ const OWN_FIELDS: ConfigField[] = [
     type: 'textinput',
     id: FEEDBACKS_FIELD,
     label: 'Feedbacks to watch',
+    editor: 'module-feedbacks',
     description:
       'As name = feedback option=value, separated by semicolons. Each becomes a sensor. Example: led-live = input_bg input=2 output=1',
   },
@@ -354,6 +355,8 @@ function resolve(field: RawField, value: unknown): unknown {
       });
     }
     case 'colorpicker': {
+      // Everything in a watched feedback is text.
+      if (typeof value === 'string' && /^\d+$/.test(value)) return Number(value);
       const hex = typeof value === 'string' && /^#([0-9a-f]{6})$/i.exec(value);
       return hex && field.returnType !== 'string' ? parseInt(hex[1]!, 16) : value;
     }

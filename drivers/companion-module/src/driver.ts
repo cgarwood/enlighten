@@ -8,6 +8,7 @@
 import {
   DeviceStatuses,
   DriverError,
+  parseFeedbacks,
   type BrowseItem,
   type BrowseOption,
   type BrowseResult,
@@ -22,6 +23,7 @@ import {
   type LocalCommand,
   type LocalEntityDefinition,
   type LogLevel,
+  type WatchedFeedback,
 } from '@enlighten/core';
 import {
   FEEDBACKS_FIELD,
@@ -40,7 +42,7 @@ import {
   type FeedbackDefinition,
   type ModuleEvents,
 } from './process.ts';
-import { parseFeedbacks, variableFilter, type WatchedFeedback } from './watched.ts';
+import { variableFilter } from './watched.ts';
 
 const MODULE_KEY = 'module';
 /** Every variable is an entity all panels hear about; some modules have thousands. */
@@ -160,7 +162,9 @@ class ModuleDevice implements DriverInstance {
     const slash = path?.indexOf('/') ?? -1;
     const section = path === null || slash < 0 ? path : path.slice(0, slash);
     const id = path !== null && slash >= 0 ? path.slice(slash + 1) : undefined;
-    const lists = { actions: this.#actions, feedbacks: this.#feedbacks };
+    // Those that only describe how a button looks can't be watched.
+    const watchable = [...this.#feedbacks].filter(([, { type }]) => type !== 'advanced');
+    const lists = { actions: this.#actions, feedbacks: new Map(watchable) };
 
     if (section === null) {
       const folder = (path: string, label: string, count: number): BrowseItem => ({
@@ -174,7 +178,7 @@ class ModuleDevice implements DriverInstance {
         title: this.#module.name,
         items: [
           folder('actions', 'Actions', this.#actions.size),
-          folder('feedbacks', 'Feedbacks', this.#feedbacks.size),
+          folder('feedbacks', 'Feedbacks', lists.feedbacks.size),
           folder('variables', 'Variables', this.#variables.size),
         ],
       };

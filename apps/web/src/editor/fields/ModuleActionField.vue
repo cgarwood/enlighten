@@ -1,13 +1,15 @@
 <script setup lang="ts">
 /**
- * What a Companion module should do: one of its actions, and that action's options. Both come from
- * the running module. While it can't be reached, they can still be typed.
+ * What a Companion module should do: one of its actions, and that action's options. Or, with `list`,
+ * one of its feedbacks. Both come from the running module. While it can't be reached, they can still
+ * be typed.
  */
 import { computed, ref, useId, watch } from 'vue';
 import {
   moduleActions,
   moduleOptions,
   type ModuleAction,
+  type ModuleList,
   type ModuleOption,
 } from '../../lib/moduleActions.ts';
 import YamlField from './YamlField.vue';
@@ -17,7 +19,11 @@ interface Params {
   action?: string;
   options?: Options;
 }
-const props = defineProps<{ entityId: string | undefined; modelValue: Params }>();
+const props = withDefaults(
+  defineProps<{ entityId: string | undefined; modelValue: Params; list?: ModuleList }>(),
+  { list: 'actions' },
+);
+const what = computed(() => (props.list === 'actions' ? 'action' : 'feedback'));
 const emit = defineEmits<{ 'update:modelValue': [value: Params] }>();
 const listId = useId();
 
@@ -38,11 +44,11 @@ async function load() {
     return;
   }
   try {
-    const list = await moduleActions(props.entityId);
+    const list = await moduleActions(props.entityId, props.list);
     if (mine !== loads) return;
     actions.value = list;
     if (!list.some((a) => a.id === action.value)) return;
-    const found = await moduleOptions(props.entityId, action.value);
+    const found = await moduleOptions(props.entityId, action.value, props.list);
     if (mine === loads) options.value = found;
   } catch (error) {
     if (mine === loads) problem.value = error instanceof Error ? error.message : String(error);
@@ -96,6 +102,13 @@ function fromText(option: ModuleOption, text: string): unknown {
 }
 const chosen = (option: ModuleOption): unknown[] => {
   const value = values.value[option.id] ?? option.default;
+  // Written as text, choices are separated by commas.
+  if (typeof value === 'string' && !choiceOf(option, value)) {
+    return value
+      .split(',')
+      .map((part) => part.trim())
+      .filter(Boolean);
+  }
   return Array.isArray(value) ? value : value === undefined || value === '' ? [] : [value];
 };
 function toggle(option: ModuleOption, id: string | number, on: boolean) {
@@ -117,19 +130,21 @@ const text = (event: Event) => (event.target as HTMLInputElement | HTMLSelectEle
     <select
       v-if="actions"
       class="ed-input"
-      aria-label="Module action"
+      :aria-label="`Module ${what}`"
       :value="action"
       @change="choose(text($event))"
     >
-      <option value="" disabled>choose what the module does</option>
+      <option value="" disabled>
+        choose {{ list === 'actions' ? 'what the module does' : 'a feedback' }}
+      </option>
       <option v-if="action && !known" :value="action">{{ action }} (the module has no such)</option>
       <option v-for="a in actions" :key="a.id" :value="a.id">{{ a.name }}</option>
     </select>
     <input
       v-else
       class="ed-input mono"
-      aria-label="Module action"
-      placeholder="action"
+      :aria-label="`Module ${what}`"
+      :placeholder="what"
       :value="action"
       @change="choose(text($event).trim())"
     />
@@ -147,14 +162,14 @@ const text = (event: Event) => (event.target as HTMLInputElement | HTMLSelectEle
           </button>
           <button
             type="button"
-            :class="{ on: values[option.id] === true }"
+            :class="{ on: String(values[option.id]) === 'true' }"
             @click="set(option.id, true)"
           >
             Yes
           </button>
           <button
             type="button"
-            :class="{ on: values[option.id] === false }"
+            :class="{ on: String(values[option.id]) === 'false' }"
             @click="set(option.id, false)"
           >
             No
@@ -220,9 +235,9 @@ const text = (event: Event) => (event.target as HTMLInputElement | HTMLSelectEle
           </p>
         </template>
       </div>
-      <p v-if="options.length === 0" class="ed-hint">This action has no options.</p>
+      <p v-if="options.length === 0" class="ed-hint">This {{ what }} has no options.</p>
       <p v-for="id in strangers" :key="id" class="ed-error">
-        This action has no option “{{ id }}”.
+        This {{ what }} has no option “{{ id }}”.
         <button type="button" class="ed-btn small" @click="set(id, undefined)">Remove it</button>
       </p>
     </template>

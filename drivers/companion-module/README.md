@@ -40,10 +40,16 @@ The form is the module's own, with its defaults filled in. **Check the address b
 device**: some modules' default is an address that may belong to something on your network. Two
 settings are ours:
 
-| Setting            | Meaning                                                                                                                  |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| Variables to show  | Names, separated by commas, with `*` for anything: `input_*, output_1_input`. At most 200 are shown.                     |
-| Feedbacks to watch | `name = feedback option=value`, separated by semicolons: `led-live = input_bg input=2 output=1`. Quote text with spaces. |
+| Setting            | Meaning                                                                                              |
+| ------------------ | ---------------------------------------------------------------------------------------------------- |
+| Variables to show  | Names, separated by commas, with `*` for anything: `input_*, output_1_input`. At most 200 are shown. |
+| Feedbacks to watch | A list of feedbacks, each with a name and its options. See below.                                    |
+
+**Feedbacks** are chosen from a list once the device is added and connected: open its settings, then
+**Watch a feedback**. Before that, or with **Edit as text**, write them as
+`name = feedback option=value`, separated by semicolons: `led-live = input_bg input=2 output=1`. Put
+text with spaces in quotes; inside those, write `\"` for a quote and `\\` for a backslash. Text that
+can't be read isn't saved. Feedbacks that only describe how a button looks aren't in the list.
 
 ## Entities
 
@@ -131,7 +137,9 @@ Against fakes only; **never with real equipment**, and not in Docker.
 - 2026-12-21, Windows 11, Node 24.20.0: `bmd-videohub` 2.6.0 (API 1.11) and 3.3.0 (API 2.0) with our
   fake Videohub: settings, routing, variables, a feedback, a refused choice and reconnecting.
 - 2026-12-22, same computer: 3.3.0 corrected its own input and output counts, which were saved, and
-  its actions were picked in both editors. Keeping a token was tried with made-up modules only.
+  its actions were picked in both editors. Its package was installed in the browser, and a feedback
+  was chosen in the device's settings and followed a route. Keeping a token was tried with made-up
+  modules only.
 - `test/driver.test.ts` runs a made-up 1.x and 2.x module; `packages/server/test/companion-modules.test.ts`
   installs one and uses it through the server.
 

@@ -27,12 +27,22 @@ function read(entityId: string, path: string): Promise<BrowseResult> {
   return level;
 }
 
-export async function moduleActions(entityId: string): Promise<ModuleAction[]> {
-  const { items } = await read(entityId, 'actions');
+/** Feedbacks are listed and take options just as actions do. */
+export type ModuleList = 'actions' | 'feedbacks';
+
+export async function moduleActions(
+  entityId: string,
+  list: ModuleList = 'actions',
+): Promise<ModuleAction[]> {
+  const { items } = await read(entityId, list);
   return items.map(({ label, detail }) => ({ id: label, name: detail ?? label }));
 }
 
-export async function moduleOptions(entityId: string, action: string): Promise<ModuleOption[]> {
-  const { items } = await read(entityId, `actions/${action}`);
+export async function moduleOptions(
+  entityId: string,
+  action: string,
+  list: ModuleList = 'actions',
+): Promise<ModuleOption[]> {
+  const { items } = await read(entityId, `${list}/${action}`);
   return items.flatMap(({ label, option }) => (option ? [{ ...option, id: label }] : []));
 }

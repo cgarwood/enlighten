@@ -7,5 +7,6 @@ export * from './driver.ts';
 export * from './protocol.ts';
 export * from './auth.ts';
 export * from './browse.ts';
+export * from './module-feedbacks.ts';
 export * from './events.ts';
 export * from './tv.ts';

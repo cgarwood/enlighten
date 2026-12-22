@@ -154,7 +154,7 @@ describe.each(['lamps-v1', 'lamps-v2'])('a hosted module: %s', (id) => {
       (await driver.handleBrowse!({ entity: 'module', path })).items.map(
         (i) => `${i.label}: ${i.detail}`,
       );
-    expect(await browse(null)).toEqual(['Actions: 6', 'Feedbacks: 2', 'Variables: 3']);
+    expect(await browse(null)).toEqual(['Actions: 6', 'Feedbacks: 1', 'Variables: 3']);
     expect(await browse('actions')).toContain('set: Set a lamp');
     expect(await browse('actions/set')).toEqual([
       'lamp: Lamp: 1 (Lamp 1), 2 (Lamp 2), 3 (Lamp 3). Default: 1',

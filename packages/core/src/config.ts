@@ -9,6 +9,7 @@
  */
 import { z } from 'zod';
 import type { ValidationResult } from './capabilities.ts';
+import { parseFeedbacks } from './module-feedbacks.ts';
 
 interface FieldBase {
   id: string;
@@ -28,6 +29,8 @@ export interface TextInputField extends FieldBase {
   minLength?: number;
   /** A regular expression the value must match, written as in Companion: "/^\\d+$/". */
   regex?: string;
+  /** The text means something, and gets a form of its own: see module-feedbacks.ts. */
+  editor?: 'module-feedbacks';
 }
 
 export interface SecretTextField extends FieldBase {
@@ -94,6 +97,7 @@ const ConfigFieldsShape = z
         default: z.string().optional(),
         minLength: z.number().optional(),
         regex: RegexSource.optional(),
+        editor: z.literal('module-feedbacks').optional(),
       }),
       z.object({
         ...fieldBase,
@@ -177,6 +181,15 @@ function parseRegex(source: string): RegExp {
   return match ? new RegExp(match[1]!, match[2]) : new RegExp(source);
 }
 
+function feedbacksProblem(text: string): string | undefined {
+  try {
+    parseFeedbacks(text);
+    return undefined;
+  } catch (error) {
+    return (error as Error).message;
+  }
+}
+
 function asRecord(input: unknown): Record<string, unknown> {
   return typeof input === 'object' && input !== null ? (input as Record<string, unknown>) : {};
 }
@@ -217,6 +230,8 @@ export function validateConfig(
           !parseRegex(field.regex).test(text)
         ) {
           errors[field.id] = 'is not in the expected format';
+        } else if (field.type === 'textinput' && field.editor && feedbacksProblem(text)) {
+          errors[field.id] = `can't be used: ${feedbacksProblem(text)}`;
         } else if (field.type === 'secret-text') {
           secrets[field.id] = text;
         } else {

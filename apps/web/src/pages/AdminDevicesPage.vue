@@ -331,6 +331,7 @@ const buttonClass = 'h-11 rounded-lg px-4 font-semibold';
               :fields="fields"
               :errors="errors"
               :secrets-set="editing?.secretsSet ?? []"
+              :device-id="editing?.id"
             />
             <div v-else-if="fieldsError" class="flex items-center gap-4">
               <p class="min-w-0 flex-1 text-sm text-live">{{ fieldsError }}</p>

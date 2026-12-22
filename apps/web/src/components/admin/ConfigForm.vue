@@ -4,11 +4,14 @@
  * in from the server: they show whether a value is set, and are only sent when typed in.
  */
 import type { ConfigField, DeviceConfig } from '@enlighten/core';
+import FeedbacksField from './FeedbacksField.vue';
 
 defineProps<{
   fields: ConfigField[];
   errors: Record<string, string>;
   secretsSet: string[];
+  /** The device's, if there is one yet. */
+  deviceId?: string | undefined;
 }>();
 const config = defineModel<DeviceConfig>('config', { required: true });
 const secrets = defineModel<Record<string, string>>('secrets', { required: true });
@@ -38,6 +41,15 @@ const inputClass =
         />
         <span>{{ field.label }}</span>
       </label>
+
+      <FeedbacksField
+        v-else-if="field.type === 'textinput' && field.editor === 'module-feedbacks'"
+        :label="field.label"
+        :description="field.description"
+        :device-id="deviceId"
+        :model-value="String(config[field.id] ?? '')"
+        @update:model-value="config[field.id] = $event"
+      />
 
       <label v-else class="flex flex-col gap-1.5">
         <span class="text-sm text-ink-300" :title="field.tooltip">{{ field.label }}</span>
