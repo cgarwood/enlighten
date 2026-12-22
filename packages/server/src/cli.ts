@@ -5,11 +5,12 @@
  *   node src/cli.ts create-admin <username>     new admin with a random password
  *   node src/cli.ts list-users
  *
- * Uses the same ENLIGHTEN_DB as the server and can run while the server does; the server
+ * Uses the same ENLIGHTEN_DATA and ENLIGHTEN_DB as the server and can run while the server does; the server
  * signs out the changed account's open connections within a minute. In Docker:
  *
  *   docker compose exec enlighten node packages/server/src/cli.ts reset-password admin
  */
+import path from 'node:path';
 import { AuthError, AuthStore } from './auth/auth-store.ts';
 import { newCode } from './auth/secrets.ts';
 import { ConfigStore } from './db/config-store.ts';
@@ -18,7 +19,7 @@ const [command, username] = process.argv.slice(2);
 const usage = 'Usage: cli.ts reset-password <username> | create-admin <username> | list-users';
 
 const config = new ConfigStore({
-  path: process.env.ENLIGHTEN_DB ?? 'data/enlighten.db',
+  path: process.env.ENLIGHTEN_DB ?? path.join(process.env.ENLIGHTEN_DATA ?? 'data', 'enlighten.db'),
   defaultSettings: {
     siteName: process.env.ENLIGHTEN_SITE_NAME ?? 'Example Church',
     roomName: process.env.ENLIGHTEN_ROOM_NAME ?? 'Main Auditorium',

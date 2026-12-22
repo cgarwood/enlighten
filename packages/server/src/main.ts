@@ -3,12 +3,14 @@
  *
  *   PORT                  HTTP port (default 3000)
  *   HOST                  Address to listen on (default 0.0.0.0)
- *   ENLIGHTEN_DB          SQLite file (default ./data/enlighten.db)
+ *   ENLIGHTEN_DATA        Folder for everything the server keeps (default ./data). The paths
+ *                         below that start with <data> are in it unless set themselves.
+ *   ENLIGHTEN_DB          SQLite file (default <data>/enlighten.db)
  *   ENLIGHTEN_SITE_NAME   Site name on first run (default "Example Church")
  *   ENLIGHTEN_ROOM_NAME   Room name on first run (default "Main Auditorium")
  *   ENLIGHTEN_WEB_DIR     Built web app to serve (default ../../apps/web/dist)
- *   ENLIGHTEN_DASHBOARDS  Folder of dashboard YAML (default ./data/dashboards; in demo mode
- *                         ./data/demo-dashboards, copied from examples/dashboards on first
+ *   ENLIGHTEN_DASHBOARDS  Folder of dashboard YAML (default <data>/dashboards; in demo mode
+ *                         <data>/demo-dashboards, copied from examples/dashboards on first
  *                         start so the editor never rewrites the examples; delete it to reset)
  *   ENLIGHTEN_DEMO        "true" (or the --demo flag) adds any missing simulated devices,
  *                         one per simulator profile
@@ -18,20 +20,24 @@
  *                         send changes, e.g. https://enlighten.example.org behind a proxy
  *   ENLIGHTEN_TRUST_PROXY "true", or the reverse proxy's address(es), to trust its
  *                         X-Forwarded-* headers (needed behind an HTTPS proxy)
+ *   TZ                    Time zone automations run in, e.g. America/New_York (default: the
+ *                         system's, which in a container is UTC)
  *   LOG_LEVEL             pino log level (default info)
  *
  * Locked out? See src/cli.ts.
  */
 import { cpSync, existsSync } from 'node:fs';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from './app.ts';
 
 const env = process.env;
+const dataDir = env.ENLIGHTEN_DATA ?? 'data';
 const demo = env.ENLIGHTEN_DEMO === 'true' || process.argv.includes('--demo');
 
 /** Demo mode edits a copy of the example dashboards, never the examples themselves. */
 function demoDashboards(): string {
-  const dir = 'data/demo-dashboards';
+  const dir = path.join(dataDir, 'demo-dashboards');
   if (!existsSync(dir)) {
     cpSync(fileURLToPath(new URL('../../../examples/dashboards', import.meta.url)), dir, {
       recursive: true,
@@ -41,13 +47,14 @@ function demoDashboards(): string {
 }
 
 const server = await createServer({
-  dbPath: env.ENLIGHTEN_DB ?? 'data/enlighten.db',
+  dbPath: env.ENLIGHTEN_DB ?? path.join(dataDir, 'enlighten.db'),
   siteName: env.ENLIGHTEN_SITE_NAME ?? 'Example Church',
   roomName: env.ENLIGHTEN_ROOM_NAME ?? 'Main Auditorium',
   webDir:
     env.ENLIGHTEN_WEB_DIR ?? fileURLToPath(new URL('../../../apps/web/dist', import.meta.url)),
   logLevel: env.LOG_LEVEL ?? 'info',
-  dashboardsDir: env.ENLIGHTEN_DASHBOARDS ?? (demo ? demoDashboards() : 'data/dashboards'),
+  dashboardsDir:
+    env.ENLIGHTEN_DASHBOARDS ?? (demo ? demoDashboards() : path.join(dataDir, 'dashboards')),
   seedSimulator: demo,
   ...(env.ENLIGHTEN_TRUST_PROXY
     ? { trustProxy: env.ENLIGHTEN_TRUST_PROXY === 'true' ? true : env.ENLIGHTEN_TRUST_PROXY }

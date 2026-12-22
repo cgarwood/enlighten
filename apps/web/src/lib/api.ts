@@ -144,6 +144,8 @@ export interface AutomationList {
   items: AutomationSummary[];
   /** The service lock's entity. */
   lockEntityId: string;
+  /** The time zone the server runs time triggers in, e.g. "America/New_York". */
+  timeZone: string;
   issues: Issue[];
   loadedAt: number;
 }

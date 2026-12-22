@@ -135,6 +135,9 @@ entity's main value is used (power state, switch on, mute muted, selected source
 reading…). `from`, `to` and the rest take one value or a list. `for` waits until the new value
 has held that long.
 
+Times are in the server's time zone, which the **Automations** page shows. In Docker that is UTC
+unless `TZ` is set, as [docker-compose.yml](../docker-compose.yml) does.
+
 A state trigger doesn't fire for an entity's first value after the server starts or the
 device connects: that is where the entity starts, not a change. Going offline doesn't change
 an entity's value either.

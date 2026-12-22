@@ -26,9 +26,18 @@ services:
       # Used on first start only; rename later with PUT /api/settings.
       ENLIGHTEN_SITE_NAME: Example Church
       ENLIGHTEN_ROOM_NAME: Main Auditorium
-      # Adds a simulator device when there are no devices, so there is something to try.
-      ENLIGHTEN_DEMO: 'true'
+      # The room's time zone. Automations run by it ("Sundays at 9:55"); a container is
+      # otherwise on UTC.
+      TZ: America/New_York
+      # 'true' adds simulated devices and example dashboards, to try Enlighten without any gear.
+      # Not for a real room: simulated devices you remove come back at the next start.
+      ENLIGHTEN_DEMO: 'false'
       LOG_LEVEL: info
+    # Everything Enlighten keeps: the database, and dashboards/ with the dashboards,
+    # automations, scripts, scenes and help. To edit those files from the host, use a folder
+    # instead of the volume. On Linux, create it first and give it to the container's user
+    # (mkdir data && sudo chown 1000:1000 data), then:
+    #   - ./data:/data
     volumes:
       - enlighten-data:/data
 

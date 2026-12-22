@@ -32,7 +32,7 @@ RUN apt-get update \
 ENV NODE_ENV=production \
     PORT=3000 \
     HOST=0.0.0.0 \
-    ENLIGHTEN_DB=/data/enlighten.db \
+    ENLIGHTEN_DATA=/data \
     ENLIGHTEN_WEB_DIR=/app/apps/web/dist
 WORKDIR /app
 COPY --from=server /app /app

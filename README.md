@@ -82,7 +82,9 @@ what each role can do.
 | Variable                    | Default                     | Purpose                                                                                                                                    |
 | --------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `PORT`, `HOST`              | `3000`, `0.0.0.0`           | Where the server listens.                                                                                                                  |
+| `ENLIGHTEN_DATA`            | `data`                      | Folder for everything the server keeps. The next two are in it unless set themselves.                                                      |
 | `ENLIGHTEN_DB`              | `data/enlighten.db`         | SQLite file holding the device configuration.                                                                                              |
+| `ENLIGHTEN_DASHBOARDS`      | `data/dashboards`           | Config folder: dashboards, automations, scripts, scenes, help. Demo mode uses `data/demo-dashboards`.                                      |
 | `ENLIGHTEN_SITE_NAME`       | `Example Church`      | Site name, used when the database is created.                                                                                              |
 | `ENLIGHTEN_ROOM_NAME`       | `Main Auditorium`           | Room name, used when the database is created.                                                                                              |
 | `ENLIGHTEN_WEB_DIR`         | `apps/web/dist`             | Built web app to serve.                                                                                                                    |
@@ -90,6 +92,7 @@ what each role can do.
 | `ENLIGHTEN_SETUP_CODE`      | random, in the log          | Code for creating the first admin.                                                                                                         |
 | `ENLIGHTEN_TRUSTED_ORIGINS` | none                        | Comma-separated extra origins allowed to send changes, e.g. the proxy's `https://…` address if it differs from the `Host` the server sees. |
 | `ENLIGHTEN_TRUST_PROXY`     | off                         | `true`, or the proxy's address, to trust `X-Forwarded-*` headers.                                                                          |
+| `TZ`                        | the system's                | Time zone automations run in, e.g. `America/New_York`. A container is on UTC unless this is set.                                           |
 | `LOG_LEVEL`                 | `info`                      | `trace`, `debug`, `info`, `warn` or `error`.                                                                                               |
 
 The site and room names become part of every entity id, which never changes afterwards;
@@ -109,7 +112,9 @@ docker compose up --build
 ```
 
 This builds one image with the server and the web app and serves both on
-http://localhost:3000, keeping the database in the `enlighten-data` volume. Get the setup code
+http://localhost:3000, keeping the database, dashboards and automations in the
+`enlighten-data` volume. Set `TZ` in the compose file to the room's time zone, and set
+`ENLIGHTEN_DEMO` to `true` there to try it with simulated devices. Get the setup code
 with `docker compose logs enlighten`. The port is bound to `127.0.0.1` until you choose
 otherwise; see the comments in [docker-compose.yml](docker-compose.yml).
 

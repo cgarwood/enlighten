@@ -81,7 +81,8 @@ const where = (issue: Issue) =>
         Edit the YAML in the server's config folder (automations/, scripts/, scenes/); changes load
         when you save.
         <template v-if="list?.loadedAt"
-          >Last loaded {{ new Date(list.loadedAt).toLocaleTimeString() }}.</template
+          >Last loaded {{ new Date(list.loadedAt).toLocaleTimeString() }}. Times in automations are
+          in the server's time zone, {{ list.timeZone }}.</template
         >
       </p>
       <p v-if="error" class="text-live">{{ error }}</p>

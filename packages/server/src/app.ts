@@ -425,6 +425,7 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
   app.get('/api/automations', async () => ({
     items: automations?.list() ?? [],
     lockEntityId: system.entityId('service-lock'),
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     ...(automations?.issues() ?? { issues: [], loadedAt: 0 }),
   }));
 
