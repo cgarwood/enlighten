@@ -23,6 +23,7 @@ import {
   type LocalCommand,
   type RossTalkEvent,
 } from '@enlighten/core';
+import { messageOf } from '@enlighten/driver-kit';
 import { manifest } from './manifest.ts';
 import { encodeCommand, LineSplitter, parseLine } from './protocol.ts';
 
@@ -157,7 +158,7 @@ export function createRossTalkDriver(ctx: DriverContext): DriverInstance {
     try {
       socket = await connectOut();
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
+      const reason = messageOf(error);
       ctx.updateStatus('unknown_warning', `Can't reach ${settings.host}: ${reason}`);
       throw new DriverError('unavailable', `Can't reach ${settings.host}: ${reason}`);
     }

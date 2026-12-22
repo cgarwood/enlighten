@@ -4,44 +4,10 @@
  * (0F).
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { DriverContext, DriverInstance, LocalEntityDefinition } from '@enlighten/core';
+import type { DriverInstance } from '@enlighten/core';
+import { eventually, recordingContext } from '@enlighten/driver-kit/testing';
 import { createDliveDriver } from '../src/index.ts';
 import { FakeMixRack } from './fake-mixrack.ts';
-
-function recordingContext() {
-  const record = {
-    entities: [] as LocalEntityDefinition[],
-    state: new Map<string, unknown>(),
-    statuses: [] as string[],
-    lost: [] as string[],
-  };
-  const ctx: DriverContext = {
-    deviceId: 'dlive',
-    log: () => {},
-    updateStatus: (status, message) =>
-      record.statuses.push(message ? `${status}: ${message}` : status),
-    setEntities: (entities) => (record.entities = entities),
-    updateState: (key, capability, state) => record.state.set(`${key}/${capability}`, state),
-    setEntityAvailability: () => {},
-    publishTelemetry: () => {},
-    emitEvent: () => {},
-    connectionLost: (reason) => record.lost.push(reason),
-  };
-  return { ctx, record };
-}
-
-async function eventually(check: () => void, timeoutMs = 2_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    try {
-      check();
-      return;
-    } catch (error) {
-      if (Date.now() > deadline) throw error;
-      await new Promise((r) => setTimeout(r, 10));
-    }
-  }
-}
 
 describe('dLive driver against a fake MixRack', () => {
   let rack: FakeMixRack;

@@ -5,13 +5,8 @@
  * the names. Two failed polls in a row mean the device is gone.
  */
 import { DriverError } from '@enlighten/core';
-import {
-  getJson,
-  messageOf,
-  type Address,
-  type ClientEvents,
-  type ShellyClient,
-} from './client.ts';
+import { messageOf } from '@enlighten/driver-kit';
+import { getJson, type Address, type ClientEvents, type ShellyClient } from './client.ts';
 import { gen1Snapshot, type Json } from './snapshot.ts';
 
 const SETTINGS_REFRESH_MS = 60_000;

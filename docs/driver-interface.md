@@ -81,6 +81,11 @@ The package exports the driver as its default export, and the manifest separatel
 
 Then add it to [`packages/server/src/drivers/registry.ts`](../packages/server/src/drivers/registry.ts).
 
+[`packages/driver-kit`](../packages/driver-kit/src/index.ts) has what drivers share: `connectTcp`,
+`fetchDevice` (HTTP with a time limit and errors a panel can show), and `reasonOf`, which finds
+the useful part of an error. Use them where they fit; add to them once a second driver needs the
+same thing.
+
 ## Lifecycle
 
 | Method                           | When it is called                           | What to do                                                                                              |
@@ -329,8 +334,10 @@ Device-specific actions that fit no capability (ATEM macros, for example) are no
 
 - Put protocol parsing in pure functions and test them against examples from the device's
   documentation.
-- Test the driver with a recording `DriverContext` (see the Videohub and ATEM tests) and either
-  a fake device server or a fake of the library you wrap.
+- Test the driver with `recordingContext()` from `@enlighten/driver-kit/testing` and either a fake
+  device server (see the Videohub tests) or a fake of the library you wrap (ATEM). The recorder
+  follows the server's rules: it throws on entities, states and events the server would refuse.
+  The same module has `eventually`, `until`, `freeTcpPort` and a base class for fake TCP devices.
 - Say in the test file what a fake can't prove: a fake built from the same documentation as the
   driver won't catch a misreading of that documentation. Only real hardware will.
 - Run it for real with `pnpm dev`, then add the device on the Devices page.

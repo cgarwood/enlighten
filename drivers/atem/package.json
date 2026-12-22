@@ -14,5 +14,8 @@
   "dependencies": {
     "@enlighten/core": "workspace:*",
     "atem-connection": "^3.11.1"
+  },
+  "devDependencies": {
+    "@enlighten/driver-kit": "workspace:*"
   }
 }

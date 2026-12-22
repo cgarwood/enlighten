@@ -6,12 +6,8 @@
 import { EventEmitter } from 'node:events';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { AtemState } from 'atem-connection';
-import type {
-  DriverContext,
-  DriverInstance,
-  LocalCommand,
-  LocalEntityDefinition,
-} from '@enlighten/core';
+import type { DriverInstance, LocalCommand } from '@enlighten/core';
+import { recordingContext } from '@enlighten/driver-kit/testing';
 import { createAtemDriver, type AtemLike } from '../src/index.ts';
 
 const ME1 = 1;
@@ -69,26 +65,6 @@ class FakeAtem extends EventEmitter {
   }
 }
 
-function recordingContext() {
-  const record = {
-    entities: [] as LocalEntityDefinition[],
-    state: new Map<string, unknown>(),
-    lost: [] as string[],
-  };
-  const ctx: DriverContext = {
-    deviceId: 'atem',
-    log: () => {},
-    updateStatus: () => {},
-    setEntities: (entities) => (record.entities = entities),
-    updateState: (key, _capability, state) => record.state.set(key, state),
-    setEntityAvailability: () => {},
-    publishTelemetry: () => {},
-    emitEvent: () => {},
-    connectionLost: (reason) => record.lost.push(reason),
-  };
-  return { ctx, record };
-}
-
 const selectCmd = (entity: string, option: string): LocalCommand => ({
   entity,
   capability: 'source-select',
@@ -129,7 +105,7 @@ describe('ATEM driver', () => {
       ['me1-cut', 'Cut'],
       ['me1-auto', 'Auto'],
     ]);
-    expect(record.state.get('me1-program')).toEqual({
+    expect(record.state.get('me1-program/source-select')).toEqual({
       selected: 'in-1',
       options: [
         { id: 'in-1', label: 'ProPresenter' },
@@ -137,7 +113,7 @@ describe('ATEM driver', () => {
         { id: 'in-1000', label: 'Color Bars' },
       ],
     });
-    expect(record.state.get('me1-preview')).toMatchObject({ selected: 'in-2' });
+    expect(record.state.get('me1-preview/source-select')).toMatchObject({ selected: 'in-2' });
   });
 
   it('labels buses when showing several M/Es, offering only inputs available on each', async () => {
@@ -146,9 +122,9 @@ describe('ATEM driver', () => {
       'M/E 1 Program',
       'M/E 2 Program',
     ]);
-    const me2 = record.state.get('me2-program') as { options: { id: string }[] };
+    const me2 = record.state.get('me2-program/source-select') as { options: { id: string }[] };
     expect(me2.options.map((o) => o.id)).toContain('in-3');
-    const me1 = record.state.get('me1-program') as { options: { id: string }[] };
+    const me1 = record.state.get('me1-program/source-select') as { options: { id: string }[] };
     expect(me1.options.map((o) => o.id)).not.toContain('in-3');
   });
 
@@ -185,7 +161,7 @@ describe('ATEM driver', () => {
       },
       ['video.mixEffects.0.programInput'],
     );
-    expect(record.state.get('me1-program')).toMatchObject({ selected: 'in-2' });
+    expect(record.state.get('me1-program/source-select')).toMatchObject({ selected: 'in-2' });
 
     fake.change(
       (s) => {
@@ -193,7 +169,7 @@ describe('ATEM driver', () => {
       },
       ['inputs.2'],
     );
-    expect(record.state.get('me1-program')).toMatchObject({
+    expect(record.state.get('me1-program/source-select')).toMatchObject({
       options: expect.arrayContaining([{ id: 'in-2', label: 'Pastor cam' }]),
     });
   });

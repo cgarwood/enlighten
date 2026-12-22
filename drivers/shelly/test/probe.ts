@@ -7,7 +7,7 @@
  * For a device with a login, set SHELLY_PASSWORD (and SHELLY_USER on Gen1).
  */
 import { parseArgs } from 'node:util';
-import { messageOf } from '../src/client.ts';
+import { messageOf } from '@enlighten/driver-kit';
 import { addressOf, identify } from '../src/index.ts';
 
 const { values } = parseArgs({

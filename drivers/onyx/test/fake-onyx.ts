@@ -11,9 +11,10 @@
  * particular the reply to a command (`MxCmd:…`) is a guess from one forum post. Only a real
  * ONYX Manager can settle that.
  */
-import { createServer, type AddressInfo, type Server, type Socket } from 'node:net';
+import type { Socket } from 'node:net';
+import { FakeTcpServer } from '@enlighten/driver-kit/testing';
 
-export class FakeOnyx {
+export class FakeOnyx extends FakeTcpServer {
   readonly cuelists = new Map<number, string>();
   /** Cuelists Manager currently reports active. */
   readonly active = new Set<number>();
@@ -26,30 +27,18 @@ export class FakeOnyx {
   silent = false;
   /** Leave off the "." after data replies, as Manager sometimes does. */
   dropTerminator = false;
-  #server: Server;
-  #clients = new Set<Socket>();
   #timers = new Set<NodeJS.Timeout>();
 
   readonly flavour: 'manager' | 'onyx';
 
   constructor(flavour: 'manager' | 'onyx' = 'manager') {
+    super();
     this.flavour = flavour;
-    this.#server = createServer((socket) => this.#accept(socket));
   }
 
-  async listen(port = 0): Promise<number> {
-    await new Promise<void>((resolve) => this.#server.listen(port, '127.0.0.1', resolve));
-    return (this.#server.address() as AddressInfo).port;
-  }
-
-  async close(): Promise<void> {
+  override async close(): Promise<void> {
     for (const timer of this.#timers) clearTimeout(timer);
-    for (const client of this.#clients) client.destroy();
-    await new Promise((resolve) => this.#server.close(resolve));
-  }
-
-  disconnectAll(): void {
-    for (const client of this.#clients) client.destroy();
+    await super.close();
   }
 
   /** A go or release made on the console itself. */
@@ -61,10 +50,7 @@ export class FakeOnyx {
     this.#timers.add(timer);
   }
 
-  #accept(socket: Socket) {
-    this.#clients.add(socket);
-    socket.on('close', () => this.#clients.delete(socket));
-    socket.on('error', () => {});
+  protected accept(socket: Socket): void {
     if (this.flavour === 'manager') {
       socket.write(
         '200-*************Welcome to Onyx Manager v4.0.1010 build 0!*************\r\n' +

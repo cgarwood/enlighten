@@ -9,6 +9,7 @@ import {
   type LocalEntityDefinition,
   type LogLevel,
 } from '@enlighten/core';
+import { fetchDevice, messageOf } from '@enlighten/driver-kit';
 
 export class HttpError extends Error {
   readonly status: number;
@@ -22,7 +23,10 @@ export class HttpError extends Error {
 }
 
 export interface Api {
-  /** A request; throws `HttpError` for an error status. Answers JSON, text or undefined. */
+  /**
+   * A request; throws `HttpError` for an error status and `DriverError` for no answer. Answers
+   * JSON, text or undefined.
+   */
   request(
     method: 'GET' | 'PUT' | 'POST' | 'DELETE',
     path: string,
@@ -44,14 +48,15 @@ export function createApi(options: {
   const { base, timeoutMs, log } = options;
 
   async function request(method: string, path: string, body?: unknown): Promise<unknown> {
-    const response = await fetch(base() + path, {
+    const { response, body: text } = await fetchDevice(base() + path, {
+      device: 'ProPresenter',
+      timeoutMs,
       method,
-      signal: AbortSignal.timeout(timeoutMs),
+      read: (r) => r.text(),
       ...(body === undefined
         ? {}
         : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }),
     });
-    const text = await response.text();
     let parsed: unknown = text;
     try {
       parsed = text === '' ? undefined : JSON.parse(text);
@@ -78,10 +83,7 @@ export function createApi(options: {
       }
       return new DriverError('device_error', error.message);
     }
-    if ((error as Error).name === 'TimeoutError') {
-      return new DriverError('timeout', "ProPresenter didn't answer");
-    }
-    return new DriverError('unavailable', `Can't reach ProPresenter: ${(error as Error).message}`);
+    return new DriverError('device_error', messageOf(error));
   };
 
   return {
@@ -102,18 +104,17 @@ export function createApi(options: {
       }
     },
     async image(path) {
-      let response: Response;
-      try {
-        response = await fetch(base() + path, { signal: AbortSignal.timeout(timeoutMs) });
-      } catch (error) {
-        throw toDriverError(error);
-      }
+      const { response, body } = await fetchDevice(base() + path, {
+        device: 'ProPresenter',
+        timeoutMs,
+        read: (r) => r.arrayBuffer(),
+      });
       if (response.status === 404)
         throw new DriverError('not_found', 'ProPresenter has no such picture');
       if (!response.ok) throw toDriverError(new HttpError(response.status, undefined));
       return {
         contentType: response.headers.get('content-type') ?? 'image/jpeg',
-        data: new Uint8Array(await response.arrayBuffer()),
+        data: new Uint8Array(body),
       };
     },
   };

@@ -6,6 +6,7 @@
 import { createHash } from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { closeServer, listenLocally } from '@enlighten/driver-kit/testing';
 import { WebSocketServer, type WebSocket } from 'ws';
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -19,9 +20,8 @@ abstract class FakeHttp {
 
   protected abstract handle(req: http.IncomingMessage, res: http.ServerResponse): void;
 
-  async start(): Promise<number> {
-    await new Promise<void>((resolve) => this.server.listen(0, '127.0.0.1', resolve));
-    return this.port;
+  start(): Promise<number> {
+    return listenLocally(this.server);
   }
 
   get port(): number {
@@ -29,8 +29,7 @@ abstract class FakeHttp {
   }
 
   async stop(): Promise<void> {
-    this.server.closeAllConnections();
-    await new Promise((resolve) => this.server.close(resolve));
+    await closeServer(this.server);
   }
 }
 

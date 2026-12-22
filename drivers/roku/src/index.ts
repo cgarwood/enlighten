@@ -28,6 +28,7 @@ import {
   type LocalCommand,
   type PowerStateValue,
 } from '@enlighten/core';
+import { fetchDevice, messageOf } from '@enlighten/driver-kit';
 import {
   inputIdOf,
   keysFor,
@@ -91,8 +92,6 @@ function settingsOf(config: DeviceConfig): Settings | string {
   };
 }
 
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
 export function createRokuDriver(ctx: DriverContext, options: RokuOptions = {}): DriverInstance {
   const requestTimeoutMs = options.requestTimeoutMs ?? 3_000;
   const burstPollMs = options.burstPollMs ?? 500;
@@ -121,20 +120,12 @@ export function createRokuDriver(ctx: DriverContext, options: RokuOptions = {}):
   let active: RokuApp | null | undefined;
 
   const request = async (method: 'GET' | 'POST', path: string): Promise<string> => {
-    let response: Response;
-    try {
-      response = await fetch(settings!.base + path, {
-        method,
-        signal: AbortSignal.timeout(requestTimeoutMs),
-      });
-    } catch (error) {
-      if (error instanceof Error && error.name === 'TimeoutError') {
-        throw new DriverError('timeout', 'The Roku didn’t answer');
-      }
-      const cause = error instanceof Error && error.cause ? `: ${message(error.cause)}` : '';
-      throw new DriverError('unavailable', `Can’t reach the Roku${cause}`);
-    }
-    const text = await response.text();
+    const { response, body } = await fetchDevice(settings!.base + path, {
+      device: 'the Roku',
+      timeoutMs: requestTimeoutMs,
+      method,
+      read: (r) => r.text(),
+    });
     if (response.status === 403) {
       refused = method;
       ctx.updateStatus('unknown_warning', FORBIDDEN);
@@ -148,7 +139,7 @@ export function createRokuDriver(ctx: DriverContext, options: RokuOptions = {}):
       refused = undefined;
       ctx.updateStatus('ok');
     }
-    return text;
+    return body;
   };
 
   const inputs = (): Input[] => {
@@ -227,10 +218,10 @@ export function createRokuDriver(ctx: DriverContext, options: RokuOptions = {}):
     } catch (error) {
       if (mine !== generation) return;
       if (++misses >= 2) {
-        ctx.connectionLost(`The Roku stopped answering (${message(error)})`);
+        ctx.connectionLost(`The Roku stopped answering (${messageOf(error)})`);
         return;
       }
-      ctx.log('debug', `A poll failed, trying again: ${message(error)}`);
+      ctx.log('debug', `A poll failed, trying again: ${messageOf(error)}`);
     } finally {
       if (mine === generation) polling = false;
     }

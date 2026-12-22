@@ -4,55 +4,10 @@
  * filtering, live updates and commands end to end.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type {
-  Availability,
-  DriverContext,
-  DriverInstance,
-  LocalCommand,
-  LocalEntityDefinition,
-} from '@enlighten/core';
+import type { DriverInstance, LocalCommand, LocalEntityDefinition } from '@enlighten/core';
+import { eventually, recordingContext } from '@enlighten/driver-kit/testing';
 import { createHomeAssistantDriver } from '../src/index.ts';
 import { FakeHomeAssistant } from './fake-home-assistant.ts';
-
-function recordingContext() {
-  const record = {
-    entities: [] as LocalEntityDefinition[],
-    setEntitiesCalls: 0,
-    state: new Map<string, unknown>(),
-    availability: new Map<string, Availability>(),
-    statuses: [] as string[],
-    lost: [] as string[],
-  };
-  const ctx: DriverContext = {
-    deviceId: 'ha',
-    log: () => {},
-    updateStatus: (status, message) =>
-      record.statuses.push(message ? `${status}: ${message}` : status),
-    setEntities: (entities) => {
-      record.entities = entities;
-      record.setEntitiesCalls++;
-    },
-    updateState: (key, capability, state) => record.state.set(`${key} ${capability}`, state),
-    setEntityAvailability: (key, availability) => record.availability.set(key, availability),
-    publishTelemetry: () => {},
-    emitEvent: () => {},
-    connectionLost: (reason) => record.lost.push(reason),
-  };
-  return { ctx, record };
-}
-
-async function eventually(check: () => void, timeoutMs = 2_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    try {
-      check();
-      return;
-    } catch (error) {
-      if (Date.now() > deadline) throw error;
-      await new Promise((r) => setTimeout(r, 10));
-    }
-  }
-}
 
 const keys = (entities: LocalEntityDefinition[]) => entities.map((e) => e.key);
 
@@ -97,9 +52,9 @@ describe('Home Assistant driver against a fake server', () => {
       'sensor.auditorium_temp',
       'switch.nx_wing',
     ]);
-    expect(record.state.get('switch.nx_wing switch')).toEqual({ on: false });
-    expect(record.state.get('light.stage_wash level')).toEqual({ value: 1 });
-    expect(record.state.get('sensor.auditorium_temp sensor')).toEqual({ value: 68 });
+    expect(record.state.get('switch.nx_wing/switch')).toEqual({ on: false });
+    expect(record.state.get('light.stage_wash/level')).toEqual({ value: 1 });
+    expect(record.state.get('sensor.auditorium_temp/sensor')).toEqual({ value: 68 });
     expect(record.statuses).toContain('ok');
   });
 
@@ -130,13 +85,13 @@ describe('Home Assistant driver against a fake server', () => {
 
   it('follows state changes, and only sends what changed', async () => {
     await connect();
-    const calls = record.setEntitiesCalls;
+    const calls = record.entityCalls;
     record.state.clear();
 
     ha.setState('switch.nx_wing', 'on', { friendly_name: 'NX-Wing power' });
-    await eventually(() => expect(record.state.get('switch.nx_wing switch')).toEqual({ on: true }));
-    expect([...record.state.keys()]).toEqual(['switch.nx_wing switch']);
-    expect(record.setEntitiesCalls).toBe(calls);
+    await eventually(() => expect(record.state.get('switch.nx_wing/switch')).toEqual({ on: true }));
+    expect([...record.state.keys()]).toEqual(['switch.nx_wing/switch']);
+    expect(record.entityCalls).toBe(calls);
   });
 
   it('takes an unavailable entity offline and brings it back', async () => {
@@ -158,7 +113,7 @@ describe('Home Assistant driver against a fake server', () => {
     await connect();
     ha.setState('input_boolean.service_lock', 'off');
     await eventually(() => expect(keys(record.entities)).toContain('input_boolean.service_lock'));
-    expect(record.state.get('input_boolean.service_lock switch')).toEqual({ on: false });
+    expect(record.state.get('input_boolean.service_lock/switch')).toEqual({ on: false });
 
     ha.setState('light.stage_wash', 'on', {
       friendly_name: 'Stage wash',
@@ -174,7 +129,7 @@ describe('Home Assistant driver against a fake server', () => {
         },
       ),
     );
-    expect(record.state.get('light.stage_wash color')).toEqual({
+    expect(record.state.get('light.stage_wash/color')).toEqual({
       mode: 'temperature',
       kelvin: 3200,
     });
@@ -192,7 +147,7 @@ describe('Home Assistant driver against a fake server', () => {
       ha.states.set('switch.nx_wing', stale);
     };
     await connect();
-    expect(record.state.get('switch.nx_wing switch')).toEqual({ on: true });
+    expect(record.state.get('switch.nx_wing/switch')).toEqual({ on: true });
   });
 
   it('calls services for commands, targeting the entity', async () => {

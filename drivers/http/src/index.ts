@@ -20,6 +20,7 @@ import {
   type DriverInstance,
   type LocalCommand,
 } from '@enlighten/core';
+import { reasonOf } from '@enlighten/driver-kit';
 import { manifest } from './manifest.ts';
 import { buildRequest, describeRequest, type Auth } from './request.ts';
 
@@ -79,9 +80,7 @@ export function createHttpDriver(
       });
     } catch (error) {
       const timedOut = error instanceof DOMException && error.name === 'TimeoutError';
-      const reason = timedOut
-        ? `no answer in ${timeoutMs / 1000} s`
-        : ((error as { cause?: Error }).cause?.message ?? (error as Error).message);
+      const reason = timedOut ? `no answer in ${timeoutMs / 1000} s` : reasonOf(error);
       show(`${what}: ${reason}`, 'error');
       throw new DriverError(timedOut ? 'timeout' : 'unavailable', `${what}: ${reason}`);
     }

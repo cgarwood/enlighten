@@ -1,8 +1,8 @@
 /** The HTTP driver against a local web server. */
 import http from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { DriverContext, DriverInstance, LocalCommand } from '@enlighten/core';
+import type { DriverInstance, LocalCommand } from '@enlighten/core';
+import { closeServer, listenLocally, recordingContext } from '@enlighten/driver-kit/testing';
 import { createHttpDriver } from '../src/index.ts';
 
 interface Seen {
@@ -10,22 +10,6 @@ interface Seen {
   url: string;
   headers: http.IncomingHttpHeaders;
   body: string;
-}
-
-function recordingContext() {
-  const record = { state: new Map<string, unknown>(), lost: [] as string[] };
-  const ctx: DriverContext = {
-    deviceId: 'web',
-    log: () => {},
-    updateStatus: () => {},
-    setEntities: () => {},
-    updateState: (key, _capability, state) => record.state.set(key, state),
-    setEntityAvailability: () => {},
-    publishTelemetry: () => {},
-    emitEvent: () => {},
-    connectionLost: (reason) => record.lost.push(reason),
-  };
-  return { ctx, record };
 }
 
 const request = (
@@ -59,15 +43,14 @@ describe('HTTP driver', () => {
         else res.writeHead(status).end('done');
       });
     });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
+    const port = await listenLocally(server);
+    base = `http://127.0.0.1:${port}/api`;
   });
 
   afterEach(async () => {
     await driver?.destroy();
     driver = undefined;
-    server.closeAllConnections();
-    await new Promise((resolve) => server.close(resolve));
+    await closeServer(server);
   });
 
   it('sends the request the command describes, with the login', async () => {
@@ -91,7 +74,7 @@ describe('HTTP driver', () => {
     expect(seen[0]!.headers.authorization).toBe(
       `Basic ${Buffer.from('tech:pw').toString('base64')}`,
     );
-    expect(record.state.get('last-response')).toEqual({
+    expect(record.state.get('last-response/status')).toEqual({
       value: 'PUT /api/scenes/2: 200 OK',
       severity: 'ok',
     });
@@ -106,7 +89,7 @@ describe('HTTP driver', () => {
       code: 'device_error',
       message: 'GET /api/missing: 404 Not Found',
     });
-    expect(record.state.get('last-response')).toMatchObject({ severity: 'warning' });
+    expect(record.state.get('last-response/status')).toMatchObject({ severity: 'warning' });
   });
 
   it('gives up on a device that does not answer in time', async () => {

@@ -7,51 +7,11 @@
  * broadcasts; check each machine once by hand.
  */
 import dgram from 'node:dgram';
-import net from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { DriverContext, DriverInstance, LocalCommand } from '@enlighten/core';
+import type { DriverInstance, LocalCommand } from '@enlighten/core';
+import { eventually, freeTcpPort, recordingContext } from '@enlighten/driver-kit/testing';
 import { createWakeOnLanDriver } from '../src/index.ts';
 import { magicPacket, parseMac, parsePorts, probePort } from '../src/protocol.ts';
-
-function recordingContext() {
-  const record = { power: [] as string[], statuses: [] as string[] };
-  const ctx: DriverContext = {
-    deviceId: 'pc',
-    log: () => {},
-    updateStatus: (status, message) =>
-      record.statuses.push(message ? `${status}: ${message}` : status),
-    setEntities: () => {},
-    updateState: (_key, _capability, state) =>
-      record.power.push((state as { state: string }).state),
-    setEntityAvailability: () => {},
-    publishTelemetry: () => {},
-    emitEvent: () => {},
-    connectionLost: () => {},
-  };
-  return { ctx, record };
-}
-
-async function eventually(check: () => void, timeoutMs = 3_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    try {
-      check();
-      return;
-    } catch (error) {
-      if (Date.now() > deadline) throw error;
-      await new Promise((r) => setTimeout(r, 10));
-    }
-  }
-}
-
-/** A TCP port on 127.0.0.1 that nothing listens on (so connections are refused). */
-async function closedPort(): Promise<number> {
-  const server = net.createServer();
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as net.AddressInfo;
-  await new Promise((resolve) => server.close(resolve));
-  return port;
-}
 
 const powerOn: LocalCommand = {
   entity: 'power',
@@ -81,7 +41,7 @@ describe('Wake-on-LAN helpers', () => {
   });
 
   it('counts a refused connection as the computer answering', async () => {
-    expect(await probePort('127.0.0.1', await closedPort(), 500)).toBe(true);
+    expect(await probePort('127.0.0.1', await freeTcpPort(), 500)).toBe(true);
     // TEST-NET-1: nothing answers.
     expect(await probePort('192.0.2.1', 9, 200)).toBe(false);
   });
@@ -122,18 +82,18 @@ describe('Wake-on-LAN driver', () => {
       bootTimeout: 60,
     });
     await driver.init(config(), {});
-    expect(record.power.at(-1)).toBe('off');
+    expect(record.state.get('power/power')).toEqual({ state: 'off' });
 
     await driver.handleCommand(powerOn);
     await eventually(() => expect(packets).toHaveLength(3));
     expect(packets[0]).toEqual(magicPacket(parseMac('aa:bb:cc:dd:ee:ff')!));
-    expect(record.power.at(-1)).toBe('turning-on');
+    expect(record.state.get('power/power')).toEqual({ state: 'turning-on' });
 
     // It boots: now its address answers. Re-init with a host that answers (127.0.0.1).
     await driver.destroy();
     host = '127.0.0.1';
-    await driver.init({ ...config(), checkPorts: String(await closedPort()) }, {});
-    expect(record.power.at(-1)).toBe('on');
+    await driver.init({ ...config(), checkPorts: String(await freeTcpPort()) }, {});
+    expect(record.state.get('power/power')).toEqual({ state: 'on' });
   });
 
   it('gives up waiting after the boot timeout', async () => {
@@ -156,9 +116,9 @@ describe('Wake-on-LAN driver', () => {
     const realNow = Date.now;
     try {
       await driver.handleCommand(powerOn);
-      expect(record.power.at(-1)).toBe('turning-on');
+      expect(record.state.get('power/power')).toEqual({ state: 'turning-on' });
       Date.now = () => realNow() + 11_000;
-      await eventually(() => expect(record.power.at(-1)).toBe('off'));
+      await eventually(() => expect(record.state.get('power/power')).toEqual({ state: 'off' }));
     } finally {
       Date.now = realNow;
     }
@@ -179,7 +139,7 @@ describe('Wake-on-LAN driver', () => {
     driver = createWakeOnLanDriver(ctx);
     await driver.init({ mac: 'aa:bb:cc:dd:ee:ff', broadcast: '127.0.0.1', port, host: '' }, {});
     await driver.handleCommand(powerOn);
-    expect(record.power).toEqual(['unknown']);
+    expect(record.updates.map((u) => u.state)).toEqual([{ state: 'unknown' }]);
   });
 
   it('rejects a bad MAC address', async () => {

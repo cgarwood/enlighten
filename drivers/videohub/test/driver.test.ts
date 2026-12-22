@@ -1,48 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type {
-  Availability,
-  DriverContext,
-  DriverInstance,
-  LocalEntityDefinition,
-} from '@enlighten/core';
+import type { DriverInstance } from '@enlighten/core';
+import { eventually, recordingContext } from '@enlighten/driver-kit/testing';
 import { createVideohubDriver } from '../src/index.ts';
 import { FakeVideohub } from './fake-videohub.ts';
-
-function recordingContext() {
-  const record = {
-    entities: [] as LocalEntityDefinition[],
-    state: new Map<string, unknown>(),
-    availability: new Map<string, Availability>(),
-    statuses: [] as string[],
-    lost: [] as string[],
-  };
-  const ctx: DriverContext = {
-    deviceId: 'vh',
-    log: () => {},
-    updateStatus: (status, message) =>
-      record.statuses.push(message ? `${status}: ${message}` : status),
-    setEntities: (entities) => (record.entities = entities),
-    updateState: (key, _capability, state) => record.state.set(key, state),
-    setEntityAvailability: (key, availability) => record.availability.set(key, availability),
-    publishTelemetry: () => {},
-    emitEvent: () => {},
-    connectionLost: (reason) => record.lost.push(reason),
-  };
-  return { ctx, record };
-}
-
-async function eventually(check: () => void, timeoutMs = 2_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    try {
-      check();
-      return;
-    } catch (error) {
-      if (Date.now() > deadline) throw error;
-      await new Promise((r) => setTimeout(r, 10));
-    }
-  }
-}
 
 const select = (output: number, input: number) =>
   ({
@@ -86,7 +46,7 @@ describe('Videohub driver against a fake router', () => {
       ['out-2', 'LED wall'],
       ['out-3', 'Stream'],
     ]);
-    expect(record.state.get('out-2')).toEqual({
+    expect(record.state.get('out-2/source-select')).toEqual({
       selected: 'in-2',
       options: [
         { id: 'in-1', label: 'ProPresenter' },
@@ -101,7 +61,9 @@ describe('Videohub driver against a fake router', () => {
     await connect();
     await driver.handleCommand(select(1, 4));
     expect(hub.received.at(-1)).toBe('VIDEO OUTPUT ROUTING:\n0 3');
-    await eventually(() => expect(record.state.get('out-1')).toMatchObject({ selected: 'in-4' }));
+    await eventually(() =>
+      expect(record.state.get('out-1/source-select')).toMatchObject({ selected: 'in-4' }),
+    );
   });
 
   it('follows changes made by other clients', async () => {
@@ -109,8 +71,8 @@ describe('Videohub driver against a fake router', () => {
     hub.broadcast('VIDEO OUTPUT ROUTING', ['1 3']);
     hub.broadcast('INPUT LABELS', ['3 Pastor cam']);
     await eventually(() => {
-      expect(record.state.get('out-2')).toMatchObject({ selected: 'in-4' });
-      expect(record.state.get('out-1')).toMatchObject({
+      expect(record.state.get('out-2/source-select')).toMatchObject({ selected: 'in-4' });
+      expect(record.state.get('out-1/source-select')).toMatchObject({
         options: expect.arrayContaining([{ id: 'in-4', label: 'Pastor cam' }]),
       });
     });

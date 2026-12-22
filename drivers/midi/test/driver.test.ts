@@ -4,51 +4,10 @@
  * the real `@julusian/midi` binding needs a machine where it can load and a MIDI interface.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import type {
-  DriverContext,
-  DriverInstance,
-  LocalCommand,
-  LocalEntityDefinition,
-  MidiEvent,
-} from '@enlighten/core';
+import type { DriverInstance, LocalCommand } from '@enlighten/core';
+import { eventually, recordingContext } from '@enlighten/driver-kit/testing';
 import { createMidiDriver, type MidiDriverOptions, type MidiPorts } from '../src/index.ts';
 import { FakePeer } from './fake-peer.ts';
-
-function recordingContext() {
-  const record = {
-    entities: [] as LocalEntityDefinition[],
-    state: new Map<string, unknown>(),
-    statuses: [] as string[],
-    events: [] as MidiEvent[],
-    lost: [] as string[],
-  };
-  const ctx: DriverContext = {
-    deviceId: 'midi-1',
-    log: () => {},
-    updateStatus: (status, message) =>
-      record.statuses.push(message ? `${status}: ${message}` : status),
-    setEntities: (entities) => (record.entities = entities),
-    updateState: (key, _capability, state) => record.state.set(key, state),
-    setEntityAvailability: () => {},
-    publishTelemetry: () => {},
-    emitEvent: (_key, _capability, event) => record.events.push(event as MidiEvent),
-    connectionLost: (reason) => record.lost.push(reason),
-  };
-  return { ctx, record };
-}
-
-async function eventually(check: () => void, timeoutMs = 2_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    try {
-      check();
-      return;
-    } catch (error) {
-      if (Date.now() > deadline) throw error;
-      await new Promise((r) => setTimeout(r, 10));
-    }
-  }
-}
 
 const note = (velocity?: number): LocalCommand => ({
   entity: 'midi',
@@ -105,7 +64,7 @@ describe('network MIDI, waiting for a session', () => {
     });
     expect(record.events[1]).toMatchObject({ type: 'controlChange', channel: 3, controller: 7 });
     await eventually(() =>
-      expect(record.state.get('last-message')).toEqual({
+      expect(record.state.get('last-message/status')).toEqual({
         value: 'Control change ch 3 cc 7 value 64',
         severity: 'ok',
       }),

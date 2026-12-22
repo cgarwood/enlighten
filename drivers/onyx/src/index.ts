@@ -37,6 +37,7 @@ import {
   type LocalCommand,
   type LocalEntityDefinition,
 } from '@enlighten/core';
+import { connectTcp } from '@enlighten/driver-kit';
 import { manifest } from './manifest.ts';
 import {
   DEFAULT_PORT,
@@ -540,28 +541,9 @@ export function createOnyxDriver(timings: Partial<OnyxTimings> = {}) {
 
           const connection = new Socket();
           socket = connection;
-          connection.setNoDelay(true);
-          connection.setKeepAlive(true, 5_000);
           connection.on('data', onData);
 
-          await new Promise<void>((resolve, reject) => {
-            const timer = setTimeout(
-              () =>
-                fail(new Error(`No connection to ${host}:${port} within ${t.connectTimeoutMs} ms`)),
-              t.connectTimeoutMs,
-            );
-            const fail = (error: Error) => {
-              clearTimeout(timer);
-              reject(error);
-            };
-            connection.once('error', fail);
-            connection.once('connect', () => {
-              clearTimeout(timer);
-              connection.off('error', fail);
-              resolve();
-            });
-            connection.connect(port, host);
-          });
+          await connectTcp(connection, { host, port, timeoutMs: t.connectTimeoutMs });
           alive = true;
 
           let closed: (() => void) | undefined;

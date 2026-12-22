@@ -22,6 +22,7 @@ import {
   type LocalCommand,
   type LocalEntityDefinition,
 } from '@enlighten/core';
+import { connectTcp } from '@enlighten/driver-kit';
 import { manifest } from './manifest.ts';
 import {
   DEFAULT_PORT,
@@ -307,8 +308,6 @@ export function createDliveDriver(timings: Partial<DliveTimings> = {}) {
           const decoder = new DliveDecoder(base);
           const connection = new Socket();
           socket = connection;
-          connection.setNoDelay(true);
-          connection.setKeepAlive(true, 5_000);
           connection.on('data', (chunk: Buffer) => {
             lastReceived = Date.now();
             onFirstReply?.();
@@ -318,24 +317,7 @@ export function createDliveDriver(timings: Partial<DliveTimings> = {}) {
             }
           });
 
-          await new Promise<void>((resolve, reject) => {
-            const timer = setTimeout(
-              () =>
-                fail(new Error(`No connection to ${host}:${port} within ${t.connectTimeoutMs} ms`)),
-              t.connectTimeoutMs,
-            );
-            const fail = (error: Error) => {
-              clearTimeout(timer);
-              reject(error);
-            };
-            connection.once('error', fail);
-            connection.once('connect', () => {
-              clearTimeout(timer);
-              connection.off('error', fail);
-              resolve();
-            });
-            connection.connect(port, host);
-          });
+          await connectTcp(connection, { host, port, timeoutMs: t.connectTimeoutMs });
 
           // The MixRack says nothing until asked, so ask, and wait for any answer at all. A
           // channel's name is a query every desk answers, whatever the config lists.

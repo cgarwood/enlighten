@@ -106,6 +106,7 @@ export class Library implements Part {
       return await this.#ctx.api.request('GET', path);
     } catch (error) {
       if ((error as { status?: number }).status === 404) throw notFound();
+      if (error instanceof DriverError) throw error;
       throw new DriverError(
         'unavailable',
         `Can't read that from ProPresenter: ${(error as Error).message}`,

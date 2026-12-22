@@ -123,6 +123,7 @@ otherwise; see the comments in [docker-compose.yml](docker-compose.yml).
 | Path                    | Contents                                                                                                                                                |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `packages/core`         | Shared types: entities, capabilities, commands, the WS protocol                                                                                         |
+| `packages/driver-kit`   | What drivers share: connecting, HTTP requests, error texts, and test helpers                                                                            |
 | `packages/server`       | Fastify server: state store, command routing, driver processes                                                                                          |
 | `drivers/simulator`     | Fake devices for development, mirroring the real drivers' entities                                                                                      |
 | `drivers/videohub`      | Blackmagic Videohub routers (TCP 9990) ([hardware tests](drivers/videohub/TESTING.md))                                                                  |

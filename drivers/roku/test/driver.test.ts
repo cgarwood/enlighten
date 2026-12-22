@@ -1,57 +1,22 @@
 /** The Roku driver against a fake ECP server (see fake-roku.ts for what it can't prove). */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import {
-  DriverError,
-  validateLocalEntityDefinition,
-  type DriverContext,
-  type DriverInstance,
-  type LocalCommand,
-  type LocalEntityDefinition,
-} from '@enlighten/core';
+import { DriverError, type DriverInstance, type LocalCommand } from '@enlighten/core';
+import { recordingContext, until } from '@enlighten/driver-kit/testing';
 import { createRokuDriver } from '../src/index.ts';
 import { FakeRoku } from './fake-roku.ts';
-
-function recordingContext() {
-  const record = {
-    entities: [] as LocalEntityDefinition[],
-    state: new Map<string, unknown>(),
-    lost: [] as string[],
-    statuses: [] as string[],
-  };
-  const ctx: DriverContext = {
-    deviceId: 'lobby-tv',
-    log: () => {},
-    updateStatus: (status) => record.statuses.push(status),
-    setEntities: (entities) => (record.entities = entities),
-    updateState: (key, capability, state) => record.state.set(`${key}.${capability}`, state),
-    setEntityAvailability: () => {},
-    publishTelemetry: () => {},
-    emitEvent: () => {},
-    connectionLost: (reason) => record.lost.push(reason),
-  };
-  return { ctx, record };
-}
 
 const command = (entity: string, capability: string, action: string, params = {}) =>
   ({ entity, capability, action, params }) as LocalCommand;
 
-async function until(check: () => boolean, ms = 3_000) {
-  const end = Date.now() + ms;
-  while (!check()) {
-    if (Date.now() > end) throw new Error('Timed out waiting');
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-}
-
 describe('Roku driver', () => {
   let roku: FakeRoku;
-  let port: string;
+  let port: number;
   let driver: DriverInstance | undefined;
 
   const start = async (config: Record<string, unknown> = {}) => {
     const { ctx, record } = recordingContext();
     driver = createRokuDriver(ctx, { burstPollMs: 30, requestTimeoutMs: 300, keyGapMs: 1 });
-    await driver.init({ host: '127.0.0.1', port: Number(port), pollInterval: 60, ...config }, {});
+    await driver.init({ host: '127.0.0.1', port, pollInterval: 60, ...config }, {});
     return record;
   };
 
@@ -69,8 +34,6 @@ describe('Roku driver', () => {
   it('lays a Roku TV out as the shared TV entities', async () => {
     const record = await start();
     expect(record.entities.map((e) => e.key)).toEqual(['tv', 'apps']);
-    for (const entity of record.entities)
-      expect(validateLocalEntityDefinition(entity).ok).toBe(true);
     const tv = record.entities[0]!;
     expect(Object.keys(tv.capabilities)).toEqual(['power', 'source-select', 'remote']);
     // The simulator's roku profile offers the same list: change both together.
@@ -101,8 +64,8 @@ describe('Roku driver', () => {
       'find-remote',
     ]);
 
-    expect(record.state.get('tv.power')).toEqual({ state: 'on' });
-    expect(record.state.get('tv.source-select')).toEqual({
+    expect(record.state.get('tv/power')).toEqual({ state: 'on' });
+    expect(record.state.get('tv/source-select')).toEqual({
       selected: 'hdmi1',
       options: [
         { id: 'hdmi1', label: 'ProPresenter' },
@@ -112,7 +75,7 @@ describe('Roku driver', () => {
         { id: 'hdmi5', label: 'Lobby feed' },
       ],
     });
-    expect(record.state.get('apps.source-select')).toEqual({
+    expect(record.state.get('apps/source-select')).toEqual({
       selected: null,
       options: [
         { id: 'home', label: 'Home' },
@@ -125,18 +88,18 @@ describe('Roku driver', () => {
   it('powers on and off with the power keys and reports what the TV then says', async () => {
     roku.powerMode = 'DisplayOff';
     const record = await start();
-    expect(record.state.get('tv.power')).toEqual({ state: 'off' });
+    expect(record.state.get('tv/power')).toEqual({ state: 'off' });
     // Nothing is selected while the TV is off.
-    expect(record.state.get('tv.source-select')).toMatchObject({ selected: null });
+    expect(record.state.get('tv/source-select')).toMatchObject({ selected: null });
 
     await driver!.handleCommand(command('tv', 'power', 'set', { state: 'on' }));
     expect(roku.posts).toEqual(['/keypress/PowerOn']);
-    await until(() => (record.state.get('tv.power') as { state: string }).state === 'on');
-    expect(record.state.get('tv.source-select')).toMatchObject({ selected: 'hdmi1' });
+    await until(() => (record.state.get('tv/power') as { state: string }).state === 'on');
+    expect(record.state.get('tv/source-select')).toMatchObject({ selected: 'hdmi1' });
 
     await driver!.handleCommand(command('tv', 'power', 'toggle'));
     expect(roku.posts.at(-1)).toBe('/keypress/PowerOff');
-    await until(() => (record.state.get('tv.power') as { state: string }).state === 'off');
+    await until(() => (record.state.get('tv/power') as { state: string }).state === 'off');
   });
 
   it('selects inputs with their keys where Roku has one, otherwise by launching them', async () => {
@@ -145,7 +108,7 @@ describe('Roku driver', () => {
     await driver!.handleCommand(command('tv', 'source-select', 'select', { option: 'hdmi5' }));
     expect(roku.posts).toEqual(['/keypress/InputTuner', '/launch/tvinput.hdmi5']);
     await until(
-      () => (record.state.get('tv.source-select') as { selected: string }).selected === 'hdmi5',
+      () => (record.state.get('tv/source-select') as { selected: string }).selected === 'hdmi5',
     );
 
     await expect(
@@ -158,16 +121,16 @@ describe('Roku driver', () => {
     await driver!.handleCommand(command('apps', 'source-select', 'select', { option: '837' }));
     expect(roku.posts).toEqual(['/launch/837']);
     await until(
-      () => (record.state.get('apps.source-select') as { selected: string }).selected === '837',
+      () => (record.state.get('apps/source-select') as { selected: string }).selected === '837',
     );
     // An app is on screen, so no input is.
-    expect(record.state.get('tv.source-select')).toMatchObject({ selected: null });
+    expect(record.state.get('tv/source-select')).toMatchObject({ selected: null });
 
     roku.screensaver = true;
     await driver!.handleCommand(command('apps', 'source-select', 'select', { option: 'home' }));
     expect(roku.posts.at(-1)).toBe('/keypress/Home');
     await until(
-      () => (record.state.get('apps.source-select') as { selected: string }).selected === 'home',
+      () => (record.state.get('apps/source-select') as { selected: string }).selected === 'home',
     );
 
     await expect(
@@ -196,7 +159,7 @@ describe('Roku driver', () => {
     const failure = driver!.handleCommand(command('tv', 'remote', 'press', { key: 'home' }));
     await expect(failure).rejects.toBeInstanceOf(DriverError);
     await expect(failure).rejects.toThrow(/Control by mobile apps/);
-    expect(record.statuses).toContain('unknown_warning');
+    expect(record.statuses.at(-1)).toMatch(/^unknown_warning/);
   });
 
   it('clears the warning once a command works, not when only polling does', async () => {
@@ -206,7 +169,7 @@ describe('Roku driver', () => {
     await expect(driver!.handleCommand(home)).rejects.toThrow();
     const polls = roku.queries;
     await until(() => roku.queries > polls + 2);
-    expect(record.statuses.at(-1)).toBe('unknown_warning');
+    expect(record.statuses.at(-1)).toMatch(/^unknown_warning/);
 
     roku.forbidCommands = false;
     await driver!.handleCommand(home);

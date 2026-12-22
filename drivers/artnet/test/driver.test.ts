@@ -7,51 +7,12 @@
  * when two programs on one host listen on 6454. Only real equipment shows that.
  */
 import dgram from 'node:dgram';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type {
-  DriverContext,
-  DriverInstance,
-  EventSubscription,
-  LocalCommand,
-} from '@enlighten/core';
+import type { DriverInstance, EventSubscription, LocalCommand } from '@enlighten/core';
+import { eventually, recordingContext } from '@enlighten/driver-kit/testing';
 import { createArtNetDriver } from '../src/index.ts';
 import { decodeArtDmx, encodeArtDmx, opcodeOf, type ArtDmx } from '../src/protocol.ts';
-
-function recordingContext() {
-  const record = {
-    events: [] as Record<string, unknown>[],
-    statuses: [] as string[],
-    lost: [] as string[],
-  };
-  const ctx: DriverContext = {
-    deviceId: 'artnet',
-    log: () => {},
-    updateStatus: (status, message) =>
-      record.statuses.push(message ? `${status}: ${message}` : status),
-    setEntities: () => {},
-    updateState: () => {},
-    setEntityAvailability: () => {},
-    publishTelemetry: () => {},
-    emitEvent: (_key, _capability, event) => record.events.push(event as Record<string, unknown>),
-    connectionLost: (reason) => record.lost.push(reason),
-  };
-  return { ctx, record };
-}
-
-async function eventually(check: () => void, timeoutMs = 2_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    try {
-      check();
-      return;
-    } catch (error) {
-      if (Date.now() > deadline) throw error;
-      await new Promise((r) => setTimeout(r, 10));
-    }
-  }
-}
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** A UDP socket on a free localhost port that records what it receives. */
 async function openSocket() {

@@ -6,7 +6,8 @@
  * It is built from the same document as the driver (and reuses its MIDI parser), so it can't
  * catch a misreading of that document; only a real MixRack can.
  */
-import { createServer, type AddressInfo, type Server, type Socket } from 'node:net';
+import type { Socket } from 'node:net';
+import { FakeTcpServer } from '@enlighten/driver-kit/testing';
 import { MidiParser } from '../src/protocol.ts';
 
 const HEADER = [0xf0, 0x00, 0x00, 0x1a, 0x50, 0x10, 0x01, 0x00];
@@ -17,7 +18,7 @@ interface ChannelState {
   name: string;
 }
 
-export class FakeMixRack {
+export class FakeMixRack extends FakeTcpServer {
   /** Keyed "midi:note", as in protocol.ts. */
   readonly channels = new Map<string, ChannelState>();
   /** Every complete message received, as hex strings, for assertions. */
@@ -27,12 +28,6 @@ export class FakeMixRack {
   silent = false;
   /** Scene number → channel changes it applies when recalled. */
   readonly scenes = new Map<number, [string, Partial<ChannelState>][]>();
-  #server: Server;
-  #clients = new Set<Socket>();
-
-  constructor() {
-    this.#server = createServer((socket) => this.#accept(socket));
-  }
 
   channel(key: string): ChannelState {
     let c = this.channels.get(key);
@@ -41,20 +36,6 @@ export class FakeMixRack {
       this.channels.set(key, c);
     }
     return c;
-  }
-
-  async listen(): Promise<number> {
-    await new Promise<void>((resolve) => this.#server.listen(0, '127.0.0.1', resolve));
-    return (this.#server.address() as AddressInfo).port;
-  }
-
-  async close(): Promise<void> {
-    for (const client of this.#clients) client.destroy();
-    await new Promise((resolve) => this.#server.close(resolve));
-  }
-
-  disconnectAll(): void {
-    for (const client of this.#clients) client.destroy();
   }
 
   /** A change made on the Surface: applied, and sent to every connection. */
@@ -67,10 +48,7 @@ export class FakeMixRack {
     this.#recall(scene, base, undefined);
   }
 
-  #accept(socket: Socket) {
-    this.#clients.add(socket);
-    socket.on('close', () => this.#clients.delete(socket));
-    socket.on('error', () => {});
+  protected accept(socket: Socket): void {
     const parser = new MidiParser();
     const nrpn = new Map<number, { note?: number; param?: number }>();
     let bank = 0;
@@ -138,7 +116,7 @@ export class FakeMixRack {
   #apply(key: string, change: Partial<ChannelState>, from: Socket | undefined) {
     Object.assign(this.channel(key), change);
     const [midi, note] = key.split(':').map(Number) as [number, number];
-    for (const client of this.#clients) {
+    for (const client of this.clients) {
       if (client === from) continue;
       if (change.fader !== undefined) client.write(this.#faderBytes(midi, note));
       if (change.muted !== undefined) client.write(this.#muteBytes(midi, note));
@@ -151,7 +129,7 @@ export class FakeMixRack {
     for (const [key, change] of this.scenes.get(scene) ?? [])
       Object.assign(this.channel(key), change);
     const index = scene - 1;
-    for (const client of this.#clients) {
+    for (const client of this.clients) {
       if (client === from) continue;
       client.write(Buffer.from([0xb0 | base, 0x00, index >> 7, 0xc0 | base, index & 0x7f]));
     }

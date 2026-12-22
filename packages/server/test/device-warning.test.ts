@@ -3,8 +3,8 @@
  * drivers in real child processes, against fake devices.
  */
 import { createServer } from 'node:net';
-import type { AddressInfo } from 'node:net';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { closeServer, eventually, freeTcpPort, listenLocally } from '@enlighten/driver-kit/testing';
 import { FakeOnyx } from '../../../drivers/onyx/test/fake-onyx.ts';
 import { FakeRoku } from '../../../drivers/roku/test/fake-roku.ts';
 import { CommandRouter } from '../src/commands/router.ts';
@@ -44,8 +44,6 @@ function startDriver(id: string, config: Record<string, string | number | boolea
   };
 }
 
-const eventually = (check: () => void) => vi.waitFor(check, { timeout: 8_000 });
-
 describe('a device with a warning', () => {
   it("runs cuelists on ONYX's own server", async () => {
     const onyx = new FakeOnyx('onyx');
@@ -66,11 +64,7 @@ describe('a device with a warning', () => {
       socket.on('data', (data) => received.push(String(data)));
       socket.on('error', () => {});
     });
-    const listen = (port: number) =>
-      new Promise<void>((resolve) => target.listen(port, '127.0.0.1', resolve));
-    await listen(0);
-    const { port } = target.address() as AddressInfo;
-    await new Promise((resolve) => target.close(resolve));
+    const port = await freeTcpPort();
 
     const device = startDriver('generic-rosstalk', { host: '127.0.0.1', port, listen: false });
     await eventually(() => expect(device.status()).toBe('ok'));
@@ -78,8 +72,8 @@ describe('a device with a warning', () => {
     expect(await gpi()).toMatchObject({ ok: false });
     await eventually(() => expect(device.status()).toBe('unknown_warning'));
 
-    await listen(port);
-    cleanup.push(() => new Promise((resolve) => target.close(resolve)));
+    await listenLocally(target, port);
+    cleanup.push(() => closeServer(target));
     expect(await gpi()).toMatchObject({ ok: true });
     await eventually(() => expect(received.join('')).toContain('GPI 5'));
     await eventually(() => expect(device.status()).toBe('ok'));
@@ -87,7 +81,7 @@ describe('a device with a warning', () => {
 
   it('works again once a Roku accepts commands', async () => {
     const roku = new FakeRoku();
-    const port = Number(await roku.start());
+    const port = await roku.start();
     cleanup.push(() => roku.stop());
     const device = startDriver('roku', { host: '127.0.0.1', port });
     await eventually(() => expect(device.status()).toBe('ok'));

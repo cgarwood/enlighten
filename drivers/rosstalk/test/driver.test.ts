@@ -8,50 +8,9 @@
  */
 import net from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { DriverContext, DriverInstance, LocalCommand } from '@enlighten/core';
+import type { DriverInstance, LocalCommand } from '@enlighten/core';
+import { eventually, freeTcpPort, recordingContext } from '@enlighten/driver-kit/testing';
 import { createRossTalkDriver } from '../src/index.ts';
-
-function recordingContext() {
-  const record = {
-    events: [] as unknown[],
-    state: new Map<string, unknown>(),
-    statuses: [] as string[],
-  };
-  const ctx: DriverContext = {
-    deviceId: 'rt',
-    log: () => {},
-    updateStatus: (status, message) =>
-      record.statuses.push(message ? `${status}: ${message}` : status),
-    setEntities: () => {},
-    updateState: (key, _capability, state) => record.state.set(key, state),
-    setEntityAvailability: () => {},
-    publishTelemetry: () => {},
-    emitEvent: (_key, _capability, event) => record.events.push(event),
-    connectionLost: () => {},
-  };
-  return { ctx, record };
-}
-
-async function freePort(): Promise<number> {
-  const server = net.createServer();
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as net.AddressInfo;
-  await new Promise((resolve) => server.close(resolve));
-  return port;
-}
-
-async function eventually(check: () => void, timeoutMs = 2_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    try {
-      check();
-      return;
-    } catch (error) {
-      if (Date.now() > deadline) throw error;
-      await new Promise((r) => setTimeout(r, 10));
-    }
-  }
-}
 
 const send = (command: string): LocalCommand => ({
   entity: 'rosstalk',
@@ -96,7 +55,7 @@ describe('RossTalk driver', () => {
   });
 
   it('reports a device it cannot reach on the command, not by disconnecting', async () => {
-    const port = await freePort();
+    const port = await freeTcpPort();
     const { ctx, record } = recordingContext();
     driver = createRossTalkDriver(ctx);
     await driver.init(
@@ -110,7 +69,7 @@ describe('RossTalk driver', () => {
   });
 
   it('turns received lines into events', async () => {
-    const listenPort = await freePort();
+    const listenPort = await freeTcpPort();
     const { ctx, record } = recordingContext();
     driver = createRossTalkDriver(ctx);
     await driver.init({ host: '', port: 7788, listen: true, listenPort, allowFrom: '' }, {});
@@ -130,12 +89,14 @@ describe('RossTalk driver', () => {
       ]),
     );
     await eventually(() =>
-      expect(record.state.get('last-message')).toMatchObject({ value: 'MEM 3 (from 127.0.0.1)' }),
+      expect(record.state.get('last-message/status')).toMatchObject({
+        value: 'MEM 3 (from 127.0.0.1)',
+      }),
     );
   });
 
   it('refuses senders that are not allowed', async () => {
-    const listenPort = await freePort();
+    const listenPort = await freeTcpPort();
     const { ctx, record } = recordingContext();
     driver = createRossTalkDriver(ctx);
     await driver.init(

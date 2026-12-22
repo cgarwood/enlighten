@@ -9,14 +9,9 @@
  */
 import { createHash, randomInt } from 'node:crypto';
 import { DriverError } from '@enlighten/core';
+import { messageOf } from '@enlighten/driver-kit';
 import WebSocket from 'ws';
-import {
-  AuthError,
-  messageOf,
-  type Address,
-  type ClientEvents,
-  type ShellyClient,
-} from './client.ts';
+import { AuthError, type Address, type ClientEvents, type ShellyClient } from './client.ts';
 import { gen2Snapshot, isObject, mergeStatus, type Json } from './snapshot.ts';
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');

@@ -4,9 +4,10 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ClockState, DriverInstance } from '@enlighten/core';
+import { eventually, recordingContext } from '@enlighten/driver-kit/testing';
 import { createProPresenterDriver } from '../src/index.ts';
 import { FakeProPresenter } from './fake-propresenter.ts';
-import { command, eventually, recordingContext } from './helpers.ts';
+import { command } from './helpers.ts';
 
 describe('ProPresenter driver against a fake ProPresenter', () => {
   let pp: FakeProPresenter;

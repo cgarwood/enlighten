@@ -1,50 +1,12 @@
 /** The Shelly driver against fake devices (see fake-shelly.ts for what they can't prove). */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import {
-  validateLocalEntityDefinition,
-  type DriverContext,
-  type DriverInstance,
-  type LocalCommand,
-  type LocalEntityDefinition,
-} from '@enlighten/core';
+import type { DriverInstance, LocalCommand } from '@enlighten/core';
+import { recordingContext, until } from '@enlighten/driver-kit/testing';
 import { createShellyDriver } from '../src/index.ts';
 import { FakeGen1, FakeGen2 } from './fake-shelly.ts';
 
-function recordingContext() {
-  const record = {
-    entities: [] as LocalEntityDefinition[],
-    layouts: 0,
-    state: new Map<string, unknown>(),
-    lost: [] as string[],
-    statuses: [] as [string, string | undefined][],
-  };
-  const ctx: DriverContext = {
-    deviceId: 'rack',
-    log: () => {},
-    updateStatus: (status, message) => record.statuses.push([status, message]),
-    setEntities: (entities) => {
-      record.entities = entities;
-      record.layouts++;
-    },
-    updateState: (key, capability, state) => record.state.set(`${key}.${capability}`, state),
-    setEntityAvailability: () => {},
-    publishTelemetry: () => {},
-    emitEvent: () => {},
-    connectionLost: (reason) => record.lost.push(reason),
-  };
-  return { ctx, record };
-}
-
 const command = (entity: string, action: string, params = {}, capability = 'switch') =>
   ({ entity, capability, action, params }) as LocalCommand;
-
-async function until(check: () => boolean, ms = 4_000) {
-  const end = Date.now() + ms;
-  while (!check()) {
-    if (Date.now() > end) throw new Error('Timed out waiting');
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
 
 let driver: DriverInstance | undefined;
 let shelly: FakeGen1 | FakeGen2;
@@ -82,15 +44,12 @@ describe('Shelly driver, Gen2 and later', () => {
       ['relay2-power', 'Relay 2 power', ['sensor']],
       ['input1', 'Booth switch', ['sensor']],
     ]);
-    for (const entity of record.entities) {
-      expect(validateLocalEntityDefinition(entity).ok).toBe(true);
-    }
     expect(Object.fromEntries(record.state)).toEqual({
-      'relay1.switch': { on: false },
-      'relay1-power.sensor': { value: 0 },
-      'relay2.switch': { on: true },
-      'relay2-power.sensor': { value: 38.2 },
-      'input1.sensor': { value: false },
+      'relay1/switch': { on: false },
+      'relay1-power/sensor': { value: 0 },
+      'relay2/switch': { on: true },
+      'relay2-power/sensor': { value: 38.2 },
+      'input1/sensor': { value: false },
     });
   });
 
@@ -98,9 +57,9 @@ describe('Shelly driver, Gen2 and later', () => {
     const { record, ready } = await start();
     await ready;
     await driver!.handleCommand(command('relay1', 'set', { on: true }));
-    await until(() => (record.state.get('relay1.switch') as { on: boolean }).on);
+    await until(() => (record.state.get('relay1/switch') as { on: boolean }).on);
     await driver!.handleCommand(command('relay2', 'toggle'));
-    await until(() => !(record.state.get('relay2.switch') as { on: boolean }).on);
+    await until(() => !(record.state.get('relay2/switch') as { on: boolean }).on);
     expect(fake.calls.slice(-2)).toEqual([
       { method: 'Switch.Set', params: { id: 0, on: true } },
       { method: 'Switch.Toggle', params: { id: 1 } },
@@ -111,10 +70,10 @@ describe('Shelly driver, Gen2 and later', () => {
     const { record, ready } = await start();
     await ready;
     fake.change({ 'switch:1': { id: 1, apower: 40.06 }, 'input:0': { id: 0, state: true } });
-    await until(() => (record.state.get('input1.sensor') as { value: boolean }).value);
-    expect(record.state.get('relay2-power.sensor')).toEqual({ value: 40.1 });
-    expect(record.state.get('relay2.switch')).toEqual({ on: true });
-    expect(record.layouts).toBe(1);
+    await until(() => (record.state.get('input1/sensor') as { value: boolean }).value);
+    expect(record.state.get('relay2-power/sensor')).toEqual({ value: 40.1 });
+    expect(record.state.get('relay2/switch')).toEqual({ on: true });
+    expect(record.entityCalls).toBe(1);
   });
 
   it('warns about a fault while it lasts', async () => {
@@ -122,13 +81,10 @@ describe('Shelly driver, Gen2 and later', () => {
     await ready;
     fake.change({ 'switch:0': { id: 0, output: false, errors: ['overpower'] } });
     await until(() => record.statuses.length === 1);
-    expect(record.statuses[0]).toEqual([
-      'unknown_warning',
-      'Amp rack: overloaded (too much power)',
-    ]);
+    expect(record.statuses[0]).toBe('unknown_warning: Amp rack: overloaded (too much power)');
     fake.change({ 'switch:0': { id: 0, errors: null } });
     await until(() => record.statuses.length === 2);
-    expect(record.statuses[1]![0]).toBe('ok');
+    expect(record.statuses[1]).toBe('ok');
   });
 
   it('passes on the reason when the device refuses', async () => {
@@ -169,7 +125,7 @@ describe('Shelly driver, Gen2 and later', () => {
     const { record, ready } = await start();
     await ready;
     expect(record.entities).toEqual([]);
-    expect(record.statuses[0]![1]).toMatch(/profile to Switch/);
+    expect(record.statuses[0]).toMatch(/profile to Switch/);
   });
 
   it.each([
@@ -181,7 +137,7 @@ describe('Shelly driver, Gen2 and later', () => {
     const { record, ready } = await start('secret');
     await ready;
     await driver!.handleCommand(command('relay1', 'set', { on: true }));
-    await until(() => (record.state.get('relay1.switch') as { on: boolean }).on);
+    await until(() => (record.state.get('relay1/switch') as { on: boolean }).on);
     expect(fake.challenges).toBe(1);
 
     fake.expireNonce();
@@ -196,7 +152,7 @@ describe('Shelly driver, Gen2 and later', () => {
     fake.password = 'secret';
     const { record, ready } = await start(password);
     await expect(ready).rejects.toThrow(message);
-    expect(record.statuses.map(([status]) => status)).toEqual(['authentication_failure']);
+    expect(record.statuses).toEqual([expect.stringMatching(/^authentication_failure/)]);
     expect(record.lost).toEqual([]);
   });
 
@@ -232,15 +188,15 @@ describe('Shelly driver, Gen1', () => {
       ['relay2', 'Relay 2'],
       ['relay2-power', 'Relay 2 power'],
     ]);
-    expect(record.state.get('relay2.switch')).toEqual({ on: true });
-    expect(record.state.get('relay2-power.sensor')).toEqual({ value: 155 });
+    expect(record.state.get('relay2/switch')).toEqual({ on: true });
+    expect(record.state.get('relay2-power/sensor')).toEqual({ value: 155 });
   });
 
   it('switches relays and reads the result back', async () => {
     const { record, ready } = await start();
     await ready;
     await driver!.handleCommand(command('relay1', 'set', { on: true }));
-    await until(() => (record.state.get('relay1.switch') as { on: boolean }).on, 500);
+    await until(() => (record.state.get('relay1/switch') as { on: boolean }).on, 500);
     await driver!.handleCommand(command('relay2', 'toggle'));
     expect(fake.commands).toEqual(['/relay/0?turn=on', '/relay/1?turn=toggle']);
   });
@@ -249,14 +205,14 @@ describe('Shelly driver, Gen1', () => {
     const { record, ready } = await start();
     await ready;
     fake.status.relays[0].ison = true;
-    await until(() => (record.state.get('relay1.switch') as { on: boolean }).on);
+    await until(() => (record.state.get('relay1/switch') as { on: boolean }).on);
   });
 
   it('fails when an overloaded relay stays off, and warns', async () => {
     fake.status.relays[0].overpower = true;
     const { record, ready } = await start();
     await ready;
-    expect(record.statuses[0]![0]).toBe('unknown_warning');
+    expect(record.statuses[0]).toMatch(/^unknown_warning/);
     await expect(driver!.handleCommand(command('relay1', 'set', { on: true }))).rejects.toThrow(
       /overloaded/,
     );
@@ -291,7 +247,7 @@ describe('Shelly driver, Gen1', () => {
     await expect(
       driver!.init({ host: '127.0.0.1', port: fake.port }, { password: 'wrong' }),
     ).rejects.toThrow(/refused the password/);
-    expect(record.statuses.at(-1)![0]).toBe('authentication_failure');
+    expect(record.statuses.at(-1)).toMatch(/^authentication_failure/);
   });
 
   it('asks for a reconnect after two missed polls', async () => {

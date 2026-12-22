@@ -2,53 +2,12 @@
  * The ONYX driver against a fake ONYX Manager and a fake ONYX telnet server (see fake-onyx.ts
  * for what a fake can't prove).
  */
+import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, describe, expect, it } from 'vitest';
-import type {
-  DriverContext,
-  DriverInstance,
-  LocalCommand,
-  LocalEntityDefinition,
-} from '@enlighten/core';
+import type { DriverInstance, LocalCommand } from '@enlighten/core';
+import { eventually, recordingContext } from '@enlighten/driver-kit/testing';
 import { createOnyxDriver, type OnyxTimings } from '../src/index.ts';
 import { FakeOnyx } from './fake-onyx.ts';
-
-function recordingContext() {
-  const record = {
-    entities: [] as LocalEntityDefinition[],
-    state: new Map<string, unknown>(),
-    availability: new Map<string, unknown>(),
-    statuses: [] as string[],
-    lost: [] as string[],
-  };
-  const ctx: DriverContext = {
-    deviceId: 'onyx',
-    log: () => {},
-    updateStatus: (status, message) =>
-      record.statuses.push(message ? `${status}: ${message}` : status),
-    setEntities: (entities) => (record.entities = entities),
-    updateState: (key, capability, state) => record.state.set(`${key}/${capability}`, state),
-    setEntityAvailability: (key, availability) => record.availability.set(key, availability),
-    publishTelemetry: () => {},
-    emitEvent: () => {},
-    connectionLost: (reason) => record.lost.push(reason),
-  };
-  return { ctx, record };
-}
-
-async function eventually(check: () => void, timeoutMs = 2_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    try {
-      check();
-      return;
-    } catch (error) {
-      if (Date.now() > deadline) throw error;
-      await new Promise((r) => setTimeout(r, 10));
-    }
-  }
-}
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const cmd = (entity: string, capability: string, action: string, params = {}) =>
   ({ entity, capability, action, params }) as unknown as LocalCommand;

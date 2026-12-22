@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@enlighten/core": "workspace:*"
+    "@enlighten/core": "workspace:*",
+    "@enlighten/driver-kit": "workspace:*"
   }
 }

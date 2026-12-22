@@ -21,6 +21,7 @@ import {
   type DriverInstance,
   type LocalCommand,
 } from '@enlighten/core';
+import { messageOf } from '@enlighten/driver-kit';
 import { manifest } from './manifest.ts';
 import {
   controlChange,
@@ -114,10 +115,6 @@ function findPort(names: string[], wanted: string, kind: string): number {
     throw new Error(`No MIDI ${kind} port matches "${wanted}". Available: ${available}`);
   }
   return index;
-}
-
-function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /** The messages a command sends. */
@@ -258,7 +255,7 @@ class MidiInstance implements DriverInstance {
     try {
       await session.open();
     } catch (error) {
-      throw new Error(`Can't open the network MIDI port: ${describeError(error)}`, {
+      throw new Error(`Can't open the network MIDI port: ${messageOf(error)}`, {
         cause: error,
       });
     }
@@ -273,10 +270,7 @@ class MidiInstance implements DriverInstance {
     try {
       ports = await (this.#options.loadPorts ?? loadNativePorts)();
     } catch (error) {
-      this.#ctx.updateStatus(
-        'bad_config',
-        `MIDI ports are unavailable here: ${describeError(error)}`,
-      );
+      this.#ctx.updateStatus('bad_config', `MIDI ports are unavailable here: ${messageOf(error)}`);
       throw error;
     }
     this.#ports = ports;
@@ -307,7 +301,7 @@ class MidiInstance implements DriverInstance {
             this.#ctx.connectionLost(`The MIDI port "${openedOut}" went away`);
           }
         } catch (error) {
-          this.#ctx.connectionLost(`Listing MIDI ports failed: ${describeError(error)}`);
+          this.#ctx.connectionLost(`Listing MIDI ports failed: ${messageOf(error)}`);
         }
       }, this.#options.portCheckMs ?? 5_000),
     );
@@ -352,7 +346,7 @@ class MidiInstance implements DriverInstance {
     try {
       for (const message of messages) this.#output.send(message);
     } catch (error) {
-      throw new DriverError('device_error', `Sending MIDI failed: ${describeError(error)}`);
+      throw new DriverError('device_error', `Sending MIDI failed: ${messageOf(error)}`);
     }
   }
 

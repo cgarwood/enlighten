@@ -4,7 +4,7 @@
  * so it can't catch a misreading of that documentation: only a real TV can.
  */
 import http from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { closeServer, listenLocally } from '@enlighten/driver-kit/testing';
 
 export interface FakeApp {
   id: string;
@@ -40,14 +40,12 @@ export class FakeRoku {
   queries = 0;
   readonly #server = http.createServer((req, res) => this.#handle(req, res));
 
-  async start(): Promise<string> {
-    await new Promise<void>((resolve) => this.#server.listen(0, '127.0.0.1', resolve));
-    return String((this.#server.address() as AddressInfo).port);
+  start(): Promise<number> {
+    return listenLocally(this.#server);
   }
 
   async stop(): Promise<void> {
-    this.#server.closeAllConnections();
-    await new Promise((resolve) => this.#server.close(resolve));
+    await closeServer(this.#server);
   }
 
   #handle(req: http.IncomingMessage, res: http.ServerResponse) {

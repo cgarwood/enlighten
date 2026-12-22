@@ -3,6 +3,7 @@
  * server down, and must be recovered from (or given up on) visibly.
  */
 import { afterEach, describe, expect, it } from 'vitest';
+import { until } from '@enlighten/driver-kit/testing';
 import { DeviceProcess } from '../src/drivers/device-process.ts';
 import { silentLogger } from '../src/logger.ts';
 import { StateStore } from '../src/state/store.ts';
@@ -33,14 +34,6 @@ function startDevice(
   return { store, device };
 }
 
-async function waitFor(check: () => boolean, timeoutMs = 5_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error('Timed out waiting for condition');
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
-
 afterEach(async () => {
   await Promise.all(processes.splice(0).map((p) => p.stop()));
 });
@@ -48,24 +41,24 @@ afterEach(async () => {
 describe('DeviceProcess', () => {
   it('runs a driver in a child process and routes commands and state', async () => {
     const { store, device } = startDevice('normal');
-    await waitFor(() => store.get(CH1)?.availability.online === true);
+    await until(() => store.get(CH1)?.availability.online === true);
     expect(device.pid).not.toBe(process.pid);
     expect(store.get(CH1)?.state.mute).toEqual({ muted: false });
 
     await expect(device.sendCommand(TOGGLE)).resolves.toEqual({ ok: true });
-    await waitFor(() => store.get(CH1)?.state.mute?.muted === true);
+    await until(() => store.get(CH1)?.state.mute?.muted === true);
   });
 
   it('restarts a driver that crashes and recovers its entities', async () => {
     const { store, device } = startDevice('crash-on-command');
-    await waitFor(() => store.get(CH1)?.availability.online === true);
+    await until(() => store.get(CH1)?.availability.online === true);
     const firstPid = device.pid;
 
     await device.sendCommand(TOGGLE);
-    await waitFor(() => store.deviceStatus('dev1')?.status === 'unknown_error');
+    await until(() => store.deviceStatus('dev1')?.status === 'unknown_error');
     expect(store.get(CH1)?.availability.online).toBe(false);
 
-    await waitFor(() => store.get(CH1)?.availability.online === true);
+    await until(() => store.get(CH1)?.availability.online === true);
     expect(device.pid).not.toBe(firstPid);
   });
 
@@ -74,25 +67,25 @@ describe('DeviceProcess', () => {
       heartbeatIntervalMs: 50,
       heartbeatTimeoutMs: 200,
     });
-    await waitFor(() => store.get(CH1)?.availability.online === true);
+    await until(() => store.get(CH1)?.availability.online === true);
     const firstPid = device.pid;
 
     const result = device.sendCommand(TOGGLE);
     // The pending command is answered when the hung process is killed.
     await expect(result).resolves.toMatchObject({ ok: false, error: { code: 'unavailable' } });
-    await waitFor(() => device.pid !== undefined && device.pid !== firstPid);
-    await waitFor(() => store.get(CH1)?.availability.online === true);
+    await until(() => device.pid !== undefined && device.pid !== firstPid);
+    await until(() => store.get(CH1)?.availability.online === true);
   });
 
   it('gives up on a driver that keeps crashing', async () => {
     const { store, device } = startDevice('crash-on-start', { maxCrashes: 2 });
-    await waitFor(() => store.deviceStatus('dev1')?.message?.includes('keeps crashing') === true);
+    await until(() => store.deviceStatus('dev1')?.message?.includes('keeps crashing') === true);
     expect(device.running).toBe(false);
   });
 
   it('stops a driver cleanly', async () => {
     const { store, device } = startDevice('normal');
-    await waitFor(() => store.get(CH1)?.availability.online === true);
+    await until(() => store.get(CH1)?.availability.online === true);
     await device.stop();
     expect(device.running).toBe(false);
     await expect(device.sendCommand(TOGGLE)).resolves.toMatchObject({

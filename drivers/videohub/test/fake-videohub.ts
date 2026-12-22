@@ -4,8 +4,8 @@
  * PING. It is built from the same document as the driver, so it can't catch a misreading of
  * that document; only a real router can.
  */
-import { createServer, type Server, type Socket } from 'node:net';
-import type { AddressInfo } from 'node:net';
+import type { Socket } from 'node:net';
+import { FakeTcpServer } from '@enlighten/driver-kit/testing';
 
 export interface FakeVideohubOptions {
   inputs?: string[];
@@ -18,7 +18,7 @@ export interface FakeVideohubOptions {
   silent?: boolean;
 }
 
-export class FakeVideohub {
+export class FakeVideohub extends FakeTcpServer {
   readonly inputs: string[];
   readonly outputs: string[];
   readonly routes: number[];
@@ -26,43 +26,24 @@ export class FakeVideohub {
   refuseChanges: boolean;
   silent: boolean;
   readonly received: string[] = [];
-  #server: Server;
-  #clients = new Set<Socket>();
 
   constructor(options: FakeVideohubOptions = {}) {
+    super();
     this.inputs = options.inputs ?? ['ProPresenter', 'Camera 1', 'Camera 2', 'Camera 3'];
     this.outputs = options.outputs ?? ['Side screens', 'LED wall', 'Stream'];
     this.routes = options.routes ?? this.outputs.map(() => 0);
     this.locks = options.locks ?? this.outputs.map(() => 'U');
     this.refuseChanges = options.refuseChanges ?? false;
     this.silent = options.silent ?? false;
-    this.#server = createServer((socket) => this.#accept(socket));
-  }
-
-  async listen(): Promise<number> {
-    await new Promise<void>((resolve) => this.#server.listen(0, '127.0.0.1', resolve));
-    return (this.#server.address() as AddressInfo).port;
-  }
-
-  async close(): Promise<void> {
-    for (const client of this.#clients) client.destroy();
-    await new Promise((resolve) => this.#server.close(resolve));
-  }
-
-  /** Drop every client connection, as a router reboot would. */
-  disconnectAll(): void {
-    for (const client of this.#clients) client.destroy();
   }
 
   /** Send a block to every client, as the router does when its state changes. */
   broadcast(header: string, lines: string[]): void {
     const text = `${header}:\n${lines.map((l) => `${l}\n`).join('')}\n`;
-    for (const client of this.#clients) client.write(text);
+    for (const client of this.clients) client.write(text);
   }
 
-  #accept(socket: Socket): void {
-    this.#clients.add(socket);
-    socket.on('close', () => this.#clients.delete(socket));
+  protected accept(socket: Socket): void {
     socket.setEncoding('utf8');
     socket.write(this.#dump());
 

@@ -4,7 +4,7 @@
  * catch a misreading of that document; only a real ProPresenter can.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { closeServer, listenLocally } from '@enlighten/driver-kit/testing';
 
 export interface FakeRequest {
   method: string;
@@ -240,15 +240,13 @@ export class FakeProPresenter {
   #streams = new Set<{ res: ServerResponse; urls: string[] }>();
   #server = createServer((req, res) => void this.#handle(req, res));
 
-  async listen(): Promise<number> {
-    await new Promise<void>((resolve) => this.#server.listen(0, '127.0.0.1', resolve));
-    return (this.#server.address() as AddressInfo).port;
+  listen(): Promise<number> {
+    return listenLocally(this.#server);
   }
 
   async close(): Promise<void> {
     this.endStreams();
-    this.#server.closeAllConnections();
-    await new Promise<void>((resolve) => this.#server.close(() => resolve()));
+    await closeServer(this.#server);
   }
 
   get streamCount(): number {
