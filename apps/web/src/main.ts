@@ -54,6 +54,11 @@ const router = createRouter({
       meta: { access: 'admin' },
     },
     {
+      path: '/admin/automations/edit',
+      component: () => import('./automation/AutomationEditPage.vue'),
+      meta: { access: 'admin' },
+    },
+    {
       path: '/admin/devices',
       component: () => import('./pages/AdminDevicesPage.vue'),
       meta: { access: 'admin' },

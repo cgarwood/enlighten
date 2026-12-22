@@ -15,7 +15,7 @@
  * `scene.<id>` (`trigger`). Like dashboards, an item whose new version has errors keeps its
  * last good version, so a typo saved on a Sunday morning doesn't cancel the 9:55 lock.
  */
-import { existsSync, readdirSync, statSync, watch, type FSWatcher } from 'node:fs';
+import { existsSync, watch, type FSWatcher } from 'node:fs';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import type { z } from 'zod';
@@ -52,6 +52,7 @@ import {
   type RefTable,
 } from '@enlighten/core/dashboard';
 import type { RawCommand } from '../commands/router.ts';
+import { diskFs, overlayFs, type DashboardFs } from '../dashboards/service.ts';
 import { loadYaml, SourceRegistry, YamlError } from '../dashboards/yaml.ts';
 import type { Logger } from '../logger.ts';
 import type { StateStore } from '../state/store.ts';
@@ -75,7 +76,7 @@ const FOLDERS: Record<ItemKind, string> = {
   script: 'scripts',
   scene: 'scenes',
 };
-const LOCK_FILE = 'service-lock.yaml';
+export const LOCK_FILE = 'service-lock.yaml';
 /** Folders and files this service reads; changes elsewhere are the dashboards' business. */
 const WATCHED = [...Object.values(FOLDERS), LOCK_FILE, 'entities.yaml', 'entities.yml'];
 
@@ -94,6 +95,25 @@ interface Item {
   parsed: Parsed;
   /** The config as JSON, to tell whether a reload changed it. */
   json: string;
+}
+
+/** What the files say, not yet applied. */
+interface Loaded {
+  items: Map<string, Item>;
+  issues: Issue[];
+  /** About items that keep their last good version. */
+  kept: Issue[];
+  fileKeys: Map<string, string[]>;
+  aliases: Record<string, string>;
+  userAliases: Record<string, string>;
+  lockConfig: z.infer<typeof ServiceLockFile>;
+}
+
+/** An entity as references name it, for completing them while typing. */
+export interface RefInfo {
+  ref: string;
+  name: string;
+  capabilities: string[];
 }
 
 /** What the API lists. Live state comes from the entities. */
@@ -135,6 +155,7 @@ const ID_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
 
 export class AutomationService extends EventEmitter<{ changed: [] }> implements SystemEntitySource {
   readonly root: string;
+  readonly fs: DashboardFs;
   readonly #options: AutomationServiceOptions;
   readonly #log: Logger;
   readonly #ctx: EngineContext;
@@ -158,6 +179,7 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
   constructor(options: AutomationServiceOptions) {
     super();
     this.root = path.resolve(options.root);
+    this.fs = diskFs(this.root);
     this.#options = options;
     this.#log = options.log;
     const saved = options.loadEnabled();
@@ -318,6 +340,64 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
 
   /** Read every file again and apply the differences. */
   reload(): void {
+    const loaded = this.#collect(this.fs);
+    const { items } = loaded;
+    const issues = [...loaded.issues, ...loaded.kept];
+    this.#fileKeys = loaded.fileKeys;
+    this.#lockConfig = loaded.lockConfig;
+    this.#aliases = loaded.aliases;
+    this.#userAliases = loaded.userAliases;
+    this.#buildTable();
+    this.#issues = issues;
+    this.#loadedAt = Date.now();
+    for (const i of issues) {
+      this.#log[i.severity === 'error' ? 'error' : 'warn'](
+        `Automation config: ${i.file ?? ''}${i.line ? `:${i.line}` : ''}: ${i.message}`,
+      );
+    }
+    this.#apply(items);
+    this.#log.info(
+      `Loaded ${items.size} automation${items.size === 1 ? '' : 's'}, scripts and scenes from ${this.root}`,
+    );
+  }
+
+  /**
+   * What loading would find with some files replaced (null: removed), without changing anything:
+   * the problems, and the names of what is running now and would be stopped. `focus` is a file
+   * someone is editing, looked at more closely.
+   */
+  check(
+    texts: Record<string, string | null>,
+    focus?: string,
+  ): { issues: Issue[]; stops: string[] } {
+    const fs = overlayFs(this.fs, texts);
+    const { items, issues } = this.#collect(fs);
+    if (focus !== undefined && fs.isFile(focus)) {
+      const error = (message: string, file: string, line?: number) =>
+        issues.push({ severity: 'error', message, file, line });
+      try {
+        const { value } = loadYaml(this.root, focus, new SourceRegistry(), fs.read);
+        // Loading takes an empty file as "nothing here", which would drop what it had.
+        if (value === null) error('The file is empty; delete it instead', focus);
+      } catch (e) {
+        const file = e instanceof YamlError ? e.file : focus;
+        const message = e instanceof Error ? e.message : String(e);
+        // Loading reports the files it reads itself; not a piece nothing includes yet.
+        if (!issues.some((i) => i.file === file && i.message === message)) {
+          error(message, file, e instanceof YamlError ? e.line : undefined);
+        }
+      }
+    }
+    const stops = [...this.#live.values()]
+      .filter(({ item, routine }) => {
+        return routine?.state.state === 'running' && !sameItem(item, items.get(item.key));
+      })
+      .map(({ item }) => item.name);
+    return { issues, stops };
+  }
+
+  /** Read and check every file. */
+  #collect(fs: DashboardFs): Loaded {
     const registry = new SourceRegistry();
     const issues: Issue[] = [];
     const issue = (
@@ -332,7 +412,7 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
     };
     const load = (file: string): unknown => {
       try {
-        return loadYaml(this.root, file, registry).value;
+        return loadYaml(this.root, file, registry, fs.read).value;
       } catch (error) {
         const yaml = error instanceof YamlError ? error : undefined;
         issues.push({
@@ -358,11 +438,11 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
     };
 
     // Aliases and devices, for checking references.
-    let aliases: Record<string, string> = {};
+    let userAliases: Record<string, string> = {};
     for (const file of ['entities.yaml', 'entities.yml']) {
-      if (!this.#isFile(file)) continue;
+      if (!fs.isFile(file)) continue;
       const parsed = EntitiesFile.safeParse(load(file) ?? {});
-      if (parsed.success) aliases = parsed.data;
+      if (parsed.success) userAliases = parsed.data;
     }
 
     const raws = new Map<string, unknown>();
@@ -371,7 +451,7 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
     const brokenKeys = new Set<string>();
     const fileKeys = new Map<string, string[]>();
     for (const kind of KINDS) {
-      for (const file of this.#yamlIn(FOLDERS[kind])) {
+      for (const file of yamlIn(fs, FOLDERS[kind])) {
         const raw = load(file);
         if (raw === undefined) {
           brokenFiles.add(file);
@@ -434,6 +514,7 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
 
     // A broken file or item keeps its last good version.
     const kept = new Set<string>();
+    const keptIssues: Issue[] = [];
     for (const file of brokenFiles) {
       for (const key of this.#fileKeys.get(file) ?? []) kept.add(key);
       if (!fileKeys.has(file) && this.#fileKeys.has(file))
@@ -444,7 +525,7 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
       const previous = this.#live.get(key)?.item;
       if (!previous || items.has(key)) continue;
       items.set(key, previous);
-      issues.push({
+      keptIssues.push({
         severity: 'warning',
         message: `${key} keeps running its last version without errors until these are fixed`,
         file: previous.file,
@@ -453,7 +534,7 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
 
     // The service lock's rules.
     let lockConfig: z.infer<typeof ServiceLockFile> = {};
-    if (this.#isFile(LOCK_FILE)) {
+    if (fs.isFile(LOCK_FILE)) {
       const raw = load(LOCK_FILE);
       const parsed = ServiceLockFile.safeParse(raw ?? {});
       if (raw !== undefined) raws.set(LOCK_FILE, raw);
@@ -461,23 +542,9 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
       else if (raw !== undefined) zodIssues(parsed.error, raw, LOCK_FILE);
     }
 
-    this.#fileKeys = fileKeys;
-    this.#lockConfig = lockConfig;
-    this.#aliases = builtInAliases([...items.keys()]);
-    this.#userAliases = aliases;
-    this.#buildTable();
-    this.#checkRefs(raws, registry, issues);
-    this.#issues = issues;
-    this.#loadedAt = Date.now();
-    for (const i of issues) {
-      this.#log[i.severity === 'error' ? 'error' : 'warn'](
-        `Automation config: ${i.file ?? ''}${i.line ? `:${i.line}` : ''}: ${i.message}`,
-      );
-    }
-    this.#apply(items);
-    this.#log.info(
-      `Loaded ${items.size} automation${items.size === 1 ? '' : 's'}, scripts and scenes from ${this.root}`,
-    );
+    const aliases = builtInAliases([...items.keys()]);
+    this.#checkRefs(raws, registry, issues, this.#tableWith({ ...aliases, ...userAliases }));
+    return { items, issues, kept: keptIssues, fileKeys, aliases, userAliases, lockConfig };
   }
 
   #parse(
@@ -558,8 +625,12 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
   }
 
   /** Entity references that don't resolve, and templates that don't compile. */
-  #checkRefs(raws: Map<string, unknown>, registry: SourceRegistry, issues: Issue[]): void {
-    const table = this.#table!;
+  #checkRefs(
+    raws: Map<string, unknown>,
+    registry: SourceRegistry,
+    issues: Issue[],
+    table: RefTable,
+  ): void {
     const check = (ref: string, file: string, node: object, key: string | number) => {
       const result = resolveRef(ref, table);
       if (!result.ok) {
@@ -604,17 +675,21 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
     }
   }
 
-  #buildTable(): void {
+  #tableWith(aliases: Record<string, string>): RefTable {
     const { site, room } = this.#options.room();
-    this.#table = {
+    return {
       site: site.id,
       room: room.id,
-      aliases: { ...this.#aliases, ...this.#userAliases },
+      aliases,
       devices: deviceTable([
         ...this.#options.devices(),
         { id: SYSTEM_DEVICE_ID, label: SYSTEM_DEVICE_LABEL },
       ]),
     };
+  }
+
+  #buildTable(): void {
+    this.#table = this.#tableWith({ ...this.#aliases, ...this.#userAliases });
     this.#resolve = refResolver(this.#table);
     const allow = new Set<string>();
     for (const ref of this.#lockConfig.allow ?? []) {
@@ -637,28 +712,63 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
     }
   }
 
-  /** What refers to the device: automations, scripts, scenes and the service lock's rules. */
-  usesOf(deviceId: string): { kind: ItemKind | 'service-lock'; name: string }[] {
+  /** Every entity by the names config would use: its aliases, else `device/key`. */
+  refs(): RefInfo[] {
+    const table = this.#table;
+    if (!table) return [];
+    const names = new Map(this.#options.devices().map((d) => [d.id, slugify(d.label)]));
+    const out: RefInfo[] = [];
+    const add = (ref: string, id: EntityId) => {
+      const definition = this.#options.store.get(id)?.definition;
+      if (!definition) return;
+      out.push({ ref, name: definition.name, capabilities: Object.keys(definition.capabilities) });
+    };
+    for (const alias of Object.keys(table.aliases)) {
+      const id = this.#resolve(alias);
+      if (id) add(alias, id);
+    }
+    for (const { definition } of this.#options.store.snapshot('*')) {
+      const parts = parseEntityId(definition.id);
+      if (!parts || parts.device === SYSTEM_DEVICE_ID) continue;
+      const name = names.get(parts.device);
+      const device = name && table.devices[name] === parts.device ? name : parts.device;
+      add(`${device}/${parts.entity}`, definition.id);
+    }
+    return out;
+  }
+
+  /**
+   * What refers to the device, or to one entity of it: automations, scripts, scenes and the
+   * service lock's rules. `besides` leaves out what one file defines.
+   */
+  usesOf(
+    deviceId: string,
+    { key, besides }: { key?: string; besides?: string } = {},
+  ): { kind: ItemKind | 'service-lock'; name: string }[] {
     const uses = (config: unknown) => {
       let found = false;
       const onRef = (ref: string) => {
         const id = this.#resolve(ref);
-        if (id && parseEntityId(id)?.device === deviceId) found = true;
+        const parts = id && parseEntityId(id);
+        if (parts && parts.device === deviceId && (key === undefined || parts.entity === key)) {
+          found = true;
+        }
       };
       walk(
         config,
         onRef,
         (text) => !checkTemplate(text) && expressionRefs(text).forEach(onRef),
         (device) => {
-          if (this.#table?.devices[device] === deviceId) found = true;
+          if (key === undefined && this.#table?.devices[device] === deviceId) found = true;
         },
       );
       return found;
     };
     const out: ReturnType<AutomationService['usesOf']> = [...this.#live.values()]
-      .filter(({ item }) => uses(item.parsed.config))
+      .filter(({ item }) => item.file !== besides && uses(item.parsed.config))
       .map(({ item }) => ({ kind: item.parsed.kind, name: item.name }));
-    if (uses(this.#lockConfig)) out.push({ kind: 'service-lock', name: 'Service lock' });
+    if (besides !== LOCK_FILE && uses(this.#lockConfig))
+      out.push({ kind: 'service-lock', name: 'Service lock' });
     return out;
   }
 
@@ -669,7 +779,7 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
     let entitiesChanged = false;
     for (const [key, item] of items) {
       const current = this.#live.get(key);
-      if (current && current.item.json === item.json && current.item.name === item.name) {
+      if (current && sameItem(current.item, item)) {
         current.item = item;
         next.set(key, current);
         continue;
@@ -790,44 +900,18 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
     this.#log.warn(`${item.key}: ${failures.join('; ')}`);
     return { ok: false, error: { code: 'device_error', message: failures.join('; ') } };
   }
+}
 
-  // ---------- Files ----------
+const sameItem = (a: Item, b: Item | undefined) => a.json === b?.json && a.name === b.name;
 
-  #yamlIn(dir: string): string[] {
-    const out: string[] = [];
-    const visit = (rel: string) => {
-      let names: string[];
-      try {
-        names = readdirSync(path.join(this.root, rel)).sort();
-      } catch {
-        return;
-      }
-      for (const name of names) {
-        const child = `${rel}/${name}`;
-        if (name.startsWith('_') || name.startsWith('.')) continue; // pieces for !include
-        if (this.#isDir(child)) visit(child);
-        else if (/\.ya?ml$/.test(name)) out.push(child);
-      }
-    };
-    visit(dir);
-    return out;
-  }
-
-  #isFile(rel: string): boolean {
-    try {
-      return statSync(path.join(this.root, rel)).isFile();
-    } catch {
-      return false;
-    }
-  }
-
-  #isDir(rel: string): boolean {
-    try {
-      return statSync(path.join(this.root, rel)).isDirectory();
-    } catch {
-      return false;
-    }
-  }
+/** Config files under a folder, without the pieces for `!include`. */
+function yamlIn(fs: DashboardFs, dir: string): string[] {
+  return fs.list(dir).flatMap((name) => {
+    const child = `${dir}/${name}`;
+    if (name.startsWith('_') || name.startsWith('.')) return [];
+    if (fs.isDir(child)) return yamlIn(fs, child);
+    return /\.ya?ml$/.test(name) ? [child] : [];
+  });
 }
 
 /** `service-lock` and every item's key, pointing at the Enlighten device. */

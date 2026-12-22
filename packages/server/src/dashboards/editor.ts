@@ -12,28 +12,19 @@
  * 3. checks the whole folder with the draft on top, and refuses if that adds an error;
  * 4. copies the files it replaces into `.history/<time>/`, then writes.
  */
-import {
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmdirSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
+import { readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { type Issue, type RawValue } from '@enlighten/core/dashboard';
 import type { Logger } from '../logger.ts';
 import { HELP_DIR } from './help.ts';
+import { FileHistory, writeSafely, type HistoryBase } from './history.ts';
 import { fileKind, hashText, readRaw, writeRaw, type FileKind, type Migration } from './raw.ts';
 import type { DashboardService } from './service.ts';
 
 const DRAFTS_DIR = '.drafts';
 const HISTORY_DIR = '.history';
-const KEEP_HISTORY = 50;
 /** Folders and files the editor leaves alone: help is Markdown, the rest belong to automations. */
 const SKIP_DIRS = new Set([HELP_DIR, 'automations', 'scripts', 'scenes']);
 const SKIP_FILES = new Set(['service-lock.yaml']);
@@ -106,13 +97,8 @@ export type PublishResult =
   | { ok: false; reason: 'invalid'; issues: Issue[] }
   | { ok: false; reason: 'empty' };
 
-export interface HistoryEntry {
-  id: string;
-  at: number;
-  by: string;
+export interface HistoryEntry extends HistoryBase {
   dashboard: string;
-  /** File → whether it existed before (false: publishing created it). */
-  files: Record<string, boolean>;
 }
 
 export class EditorError extends Error {
@@ -128,11 +114,13 @@ const issueKey = (i: Issue) => [i.severity, i.dashboard, i.file, i.path, i.messa
 export class DashboardEditor {
   readonly #root: string;
   readonly #dashboards: DashboardService;
+  readonly #history: FileHistory<{ dashboard: string }>;
   readonly #log: Logger;
 
   constructor(options: { dashboards: DashboardService; log: Logger }) {
     this.#dashboards = options.dashboards;
     this.#root = options.dashboards.root;
+    this.#history = new FileHistory(this.#root, HISTORY_DIR);
     this.#log = options.log;
   }
 
@@ -293,11 +281,7 @@ export class DashboardEditor {
       updatedAt: Date.now(),
       updatedBy: by,
     };
-    const file = this.#draftFile(id);
-    mkdirSync(path.dirname(file), { recursive: true });
-    // Write then rename, so a crash never leaves half a draft.
-    writeFileSync(`${file}.tmp`, JSON.stringify(draft));
-    renameSync(`${file}.tmp`, file);
+    writeSafely(this.#draftFile(id), JSON.stringify(draft));
     return draft;
   }
 
@@ -359,7 +343,7 @@ export class DashboardEditor {
     const issues = this.#newIssues(texts);
     if (issues.length) return { ok: false, reason: 'invalid', issues };
 
-    const history = this.#write(texts, { by, dashboard: id });
+    const history = this.#history.write(texts, by, { dashboard: id });
     this.discardDraft(id);
     this.#dashboards.reload();
     const written = Object.keys(texts).filter((rel) => texts[rel] !== null);
@@ -370,84 +354,16 @@ export class DashboardEditor {
     return { ok: true, written, removed, history };
   }
 
-  /** Back up the files about to change, then write them. Returns the history entry's id. */
-  #write(texts: Record<string, string | null>, about: { by: string; dashboard: string }): string {
-    const at = Date.now();
-    const id = new Date(at).toISOString().replace(/[:.]/g, '-');
-    const dir = path.join(this.#root, HISTORY_DIR, id);
-    const entry: HistoryEntry = { id, at, by: about.by, dashboard: about.dashboard, files: {} };
-    for (const rel of Object.keys(texts)) {
-      const old = this.#readText(rel);
-      entry.files[rel] = old !== undefined;
-      if (old !== undefined) {
-        const target = path.join(dir, rel);
-        mkdirSync(path.dirname(target), { recursive: true });
-        writeFileSync(target, old);
-      }
-    }
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(path.join(dir, 'history.json'), JSON.stringify(entry, null, 2));
-
-    for (const [rel, text] of Object.entries(texts)) {
-      const abs = this.#abs(rel);
-      if (text === null) {
-        rmSync(abs, { force: true });
-        // Remove the folder too when that leaves it empty (a deleted dashboard).
-        try {
-          rmdirSync(path.dirname(abs));
-        } catch {
-          // Not empty, or the folder itself.
-        }
-      } else {
-        mkdirSync(path.dirname(abs), { recursive: true });
-        writeFileSync(`${abs}.tmp`, text);
-        renameSync(`${abs}.tmp`, abs);
-      }
-    }
-    this.#pruneHistory();
-    return id;
-  }
-
-  #pruneHistory(): void {
-    const entries = this.history();
-    for (const old of entries.slice(KEEP_HISTORY)) {
-      rmSync(path.join(this.#root, HISTORY_DIR, old.id), { recursive: true, force: true });
-    }
-  }
-
   /** Newest first. */
   history(): HistoryEntry[] {
-    let names: string[];
-    try {
-      names = readdirSync(path.join(this.#root, HISTORY_DIR));
-    } catch {
-      return [];
-    }
-    const out: HistoryEntry[] = [];
-    for (const name of names) {
-      try {
-        out.push(
-          JSON.parse(
-            readFileSync(path.join(this.#root, HISTORY_DIR, name, 'history.json'), 'utf8'),
-          ) as HistoryEntry,
-        );
-      } catch {
-        // Not a history entry.
-      }
-    }
-    return out.sort((a, b) => b.at - a.at);
+    return this.#history.list();
   }
 
   /** The files as they were before a publish, by file (null: it didn't exist). */
   historyFiles(id: string): Record<string, string | null> {
-    const entry = this.history().find((h) => h.id === id);
-    if (!entry) throw new EditorError('No such version', 404);
-    const dir = path.join(this.#root, HISTORY_DIR, id);
-    const out: Record<string, string | null> = {};
-    for (const [rel, existed] of Object.entries(entry.files)) {
-      out[rel] = existed ? readFileSync(path.join(dir, rel), 'utf8') : null;
-    }
-    return out;
+    const files = this.#history.files(id);
+    if (!files) throw new EditorError('No such version', 404);
+    return files;
   }
 
   /**
@@ -458,7 +374,7 @@ export class DashboardEditor {
     const texts = this.historyFiles(id);
     const entry = this.history().find((h) => h.id === id)!;
     for (const rel of Object.keys(texts)) this.#checkWritable(rel);
-    const history = this.#write(texts, { by, dashboard: entry.dashboard });
+    const history = this.#history.write(texts, by, { dashboard: entry.dashboard });
     this.#dashboards.reload();
     this.#log.info(`Dashboard files restored to before ${id} by ${by}`);
     return { history, files: Object.keys(texts) };

@@ -1,22 +1,41 @@
 <script setup lang="ts">
 /**
- * Automations, scripts and scenes are written as YAML in the config folder; this page lists
- * what loaded with its live state, lets an admin run, stop, turn on and off, and shows the
- * service lock and every problem the server found, with the file and line.
+ * Automations, scripts and scenes are YAML files in the config folder; this page lists what
+ * loaded with its live state, lets an admin run, stop, turn on and off, opens the files in the
+ * YAML editor, and shows the service lock, every problem the server found and past versions.
  */
 import { computed, onMounted, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import type { RunState } from '@enlighten/core';
 import type { Issue } from '@enlighten/core/dashboard';
+import {
+  automationApi,
+  editLink,
+  LOCK_FILE,
+  type AutomationFile,
+  type AutomationVersion,
+} from '../automation/api.ts';
+import AppDialog from '../components/ui/AppDialog.vue';
 import { api, type AutomationList, type AutomationSummary } from '../lib/api.ts';
 import { dateTime } from '../lib/format.ts';
 import { failureFor, live, sendCommand, subscribe } from '../lib/live.ts';
 
+const router = useRouter();
 const list = ref<AutomationList>();
+const files = ref<AutomationFile[]>([]);
+const history = ref<AutomationVersion[]>([]);
 const error = ref<string>();
 
 async function load() {
   try {
-    list.value = await api.automations();
+    const [items, found, versions] = await Promise.all([
+      api.automations(),
+      automationApi.files(),
+      automationApi.history(),
+    ]);
+    list.value = items;
+    files.value = found;
+    history.value = versions;
     subscribe([list.value.lockEntityId, ...list.value.items.map((i) => i.entityId)]);
     error.value = undefined;
   } catch (e) {
@@ -25,6 +44,50 @@ async function load() {
 }
 onMounted(load);
 watch(() => live.dashboardsVersion, load);
+
+// ---------- Files ----------
+
+const draftOf = (file: string) => files.value.find((f) => f.file === file)?.draft;
+const draftText = (draft: NonNullable<AutomationFile['draft']>) =>
+  `Draft by ${draft.updatedBy}, ${dateTime(draft.updatedAt)}`;
+/** Files nothing above comes from: new drafts, pieces for !include, and ones that don't load. */
+const others = computed(() =>
+  files.value.filter((f) => f.items.length === 0 && f.file !== LOCK_FILE),
+);
+const describeFile = (f: AutomationFile) =>
+  f.hash === null
+    ? 'New, not published'
+    : /(^|\/)_/.test(f.file)
+      ? 'A piece other files include'
+      : 'Nothing loaded from it';
+const canEdit = (file: string | undefined): file is string =>
+  files.value.some((f) => f.file === file);
+
+const creating = ref<{ kind: AutomationSummary['kind']; title: string; id: string }>();
+const createError = ref<string>();
+const slug = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_|_$/g, '');
+function startCreate(kind: AutomationSummary['kind']) {
+  creating.value = { kind, title: '', id: '' };
+  createError.value = undefined;
+}
+function create() {
+  const { kind, title, id } = creating.value!;
+  if (!/^[a-z0-9][a-z0-9_-]*$/.test(id)) {
+    createError.value = 'Give it a name; the id uses lowercase letters, digits, - and _.';
+    return;
+  }
+  const file = `${kind}s/${id}.yaml`;
+  if (list.value?.items.some((i) => i.key === `${kind}.${id}`) || canEdit(file)) {
+    createError.value = `There is already a ${kind} with that id.`;
+    return;
+  }
+  const link = editLink(file);
+  void router.push({ ...link, query: { ...link.query, title: title.trim() || id } });
+}
 
 const SECTIONS = [
   { kind: 'automation', title: 'Automations', empty: 'No automations in automations/.' },
@@ -96,8 +159,8 @@ const where = (issue: Issue) =>
     <section>
       <h1 class="mb-1 text-xl font-semibold">Automations</h1>
       <p class="mb-4 text-sm text-ink-400">
-        Edit the YAML in the server's config folder (automations/, scripts/, scenes/); changes load
-        when you save.
+        Edit them here, or as YAML files in the server's config folder (automations/, scripts/,
+        scenes/); changes to the files load when you save.
         <template v-if="list?.loadedAt"
           >Last loaded {{ new Date(list.loadedAt).toLocaleTimeString() }}. Times in automations are
           in the server's time zone, {{ list.timeZone }}.</template
@@ -119,6 +182,9 @@ const where = (issue: Issue) =>
           <div v-if="failure(list.lockEntityId)" class="text-sm text-live" role="alert">
             {{ failure(list.lockEntityId) }}
           </div>
+          <RouterLink :to="editLink(LOCK_FILE)" class="text-sm text-accent hover:underline">
+            Edit its rules{{ draftOf(LOCK_FILE) ? ' (draft)' : '' }}
+          </RouterLink>
         </div>
         <button
           type="button"
@@ -132,7 +198,16 @@ const where = (issue: Issue) =>
     </section>
 
     <section v-for="section in SECTIONS" :key="section.kind">
-      <h2 class="mb-3 text-lg font-semibold">{{ section.title }}</h2>
+      <div class="mb-3 flex items-center justify-between">
+        <h2 class="text-lg font-semibold">{{ section.title }}</h2>
+        <button
+          type="button"
+          class="rounded-lg border border-ink-700 px-3 py-1.5 text-sm hover:border-ink-600"
+          @click="startCreate(section.kind)"
+        >
+          New {{ section.kind }}
+        </button>
+      </div>
       <p v-if="list && byKind(section.kind).length === 0" class="text-sm text-ink-400">
         {{ section.empty }}
       </p>
@@ -158,6 +233,9 @@ const where = (issue: Issue) =>
               }"
             >
               {{ describeRun(run(item)) }}
+            </div>
+            <div v-if="draftOf(item.file)" class="text-sm text-pending">
+              {{ draftText(draftOf(item.file)!) }}
             </div>
             <div v-if="run(item)?.skipped" class="text-sm text-ink-300">
               Triggered {{ dateTime(run(item)!.skipped!.at) }} ({{ run(item)!.skipped!.trigger }})
@@ -210,6 +288,12 @@ const where = (issue: Issue) =>
             />
             On
           </label>
+          <RouterLink
+            :to="editLink(item.file)"
+            class="rounded-lg border border-ink-600 px-3 py-1.5 hover:border-ink-500"
+          >
+            Edit
+          </RouterLink>
           <template v-if="item.kind === 'scene'">
             <button
               type="button"
@@ -242,6 +326,30 @@ const where = (issue: Issue) =>
       </ul>
     </section>
 
+    <section v-if="others.length">
+      <h2 class="mb-3 text-lg font-semibold">Other files</h2>
+      <ul class="space-y-2">
+        <li
+          v-for="f in others"
+          :key="f.file"
+          class="flex items-center gap-4 rounded-xl border border-ink-700 bg-ink-850 px-4 py-3"
+        >
+          <div class="min-w-0 flex-1">
+            <div class="font-mono text-sm">{{ f.file }}</div>
+            <div class="text-sm" :class="f.draft ? 'text-pending' : 'text-ink-400'">
+              {{ describeFile(f) }}{{ f.draft ? ` · ${draftText(f.draft)}` : '' }}
+            </div>
+          </div>
+          <RouterLink
+            :to="editLink(f.file)"
+            class="rounded-lg border border-ink-600 px-3 py-1.5 hover:border-ink-500"
+          >
+            Edit
+          </RouterLink>
+        </li>
+      </ul>
+    </section>
+
     <section>
       <h2 class="mb-3 text-lg font-semibold">
         Problems
@@ -264,10 +372,92 @@ const where = (issue: Issue) =>
               : 'border-pending/40 bg-pending/10'
           "
         >
-          <div class="font-mono text-xs text-ink-300">{{ where(issue) }}</div>
+          <RouterLink
+            v-if="canEdit(issue.file)"
+            :to="editLink(issue.file, { line: issue.line })"
+            class="font-mono text-xs text-accent hover:underline"
+          >
+            {{ where(issue) }}
+          </RouterLink>
+          <div v-else class="font-mono text-xs text-ink-300">{{ where(issue) }}</div>
           <div class="whitespace-pre-line">{{ issue.message }}</div>
         </li>
       </ul>
     </section>
+
+    <section>
+      <h2 class="mb-1 text-lg font-semibold">History</h2>
+      <p class="mb-3 text-sm text-ink-400">
+        Each publish from here keeps the version it replaced. Opening one puts it in the editor;
+        nothing changes until you publish it.
+      </p>
+      <p v-if="!history.length" class="text-sm text-ink-400">Nothing published from here yet.</p>
+      <ul class="space-y-1.5">
+        <li
+          v-for="h in history.slice(0, 20)"
+          :key="h.id"
+          class="rounded-lg border border-ink-700 px-4 py-2 text-sm"
+        >
+          <div
+            v-for="(existed, file) in h.files"
+            :key="file"
+            class="flex items-center justify-between gap-3"
+          >
+            <div class="min-w-0">
+              {{ dateTime(h.at) }} · {{ h.by }}
+              <div class="truncate font-mono text-xs text-ink-400">{{ file }}</div>
+            </div>
+            <RouterLink
+              v-if="existed"
+              :to="editLink(String(file), { version: h.id })"
+              class="shrink-0 rounded-lg border border-ink-700 px-3 py-1 hover:border-ink-600"
+            >
+              Open the version before
+            </RouterLink>
+            <span v-else class="shrink-0 text-ink-400">Created</span>
+          </div>
+        </li>
+      </ul>
+    </section>
+
+    <AppDialog
+      v-if="creating"
+      :open="true"
+      :title="`New ${creating.kind}`"
+      @update:open="(o) => !o && (creating = undefined)"
+    >
+      <form class="space-y-3" @submit.prevent="create">
+        <label class="block">
+          <span class="mb-1 block text-sm text-ink-300">Name</span>
+          <input
+            v-model="creating.title"
+            class="w-full rounded-lg border border-ink-700 bg-ink-950 px-3 py-2"
+            @input="creating.id = slug(creating.title)"
+          />
+        </label>
+        <label class="block">
+          <span class="mb-1 block text-sm text-ink-300"
+            >Id (dashboards call it {{ creating.kind }}.{{ creating.id || '…' }})</span
+          >
+          <input
+            v-model="creating.id"
+            class="w-full rounded-lg border border-ink-700 bg-ink-950 px-3 py-2 font-mono"
+          />
+        </label>
+        <p v-if="createError" class="text-sm text-live">{{ createError }}</p>
+        <div class="flex justify-end gap-2">
+          <button
+            type="button"
+            class="rounded-lg border border-ink-700 px-3 py-1.5"
+            @click="creating = undefined"
+          >
+            Cancel
+          </button>
+          <button type="submit" class="rounded-lg bg-accent px-3 py-1.5 font-semibold text-ink-950">
+            Create
+          </button>
+        </div>
+      </form>
+    </AppDialog>
   </main>
 </template>

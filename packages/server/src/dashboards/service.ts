@@ -58,6 +58,29 @@ export interface DashboardFs {
   isDir(rel: string): boolean;
 }
 
+/** The files in a folder. Something that can't be read isn't there. */
+export function diskFs(root: string): DashboardFs {
+  const stat = (rel: string) => {
+    try {
+      return statSync(path.join(root, rel));
+    } catch {
+      return undefined;
+    }
+  };
+  return {
+    read: (rel) => readFileSync(path.join(root, rel), 'utf8'),
+    list: (dir) => {
+      try {
+        return readdirSync(path.join(root, dir)).sort();
+      } catch {
+        return [];
+      }
+    },
+    isFile: (rel) => stat(rel)?.isFile() ?? false,
+    isDir: (rel) => stat(rel)?.isDirectory() ?? false,
+  };
+}
+
 /** The disk with some files replaced (text) or removed (null). Paths relative, with `/`. */
 export function overlayFs(base: DashboardFs, files: Record<string, string | null>): DashboardFs {
   const changed = Object.entries(files);
@@ -144,12 +167,7 @@ export class DashboardService extends EventEmitter<{ changed: [] }> {
     super();
     this.root = path.resolve(options.root);
     this.#options = options;
-    this.fs = {
-      read: (rel) => readFileSync(path.join(this.root, rel), 'utf8'),
-      list: (dir) => this.#list(dir),
-      isFile: (rel) => this.#isFile(rel),
-      isDir: (rel) => this.#isDir(rel),
-    };
+    this.fs = diskFs(this.root);
     this.#log = options.log;
   }
 
@@ -300,30 +318,6 @@ export class DashboardService extends EventEmitter<{ changed: [] }> {
     };
   }
 
-  #list(dir: string): string[] {
-    try {
-      return readdirSync(path.join(this.root, dir)).sort();
-    } catch {
-      return [];
-    }
-  }
-
-  #isFile(rel: string): boolean {
-    try {
-      return statSync(path.join(this.root, rel)).isFile();
-    } catch {
-      return false;
-    }
-  }
-
-  #isDir(rel: string): boolean {
-    try {
-      return statSync(path.join(this.root, rel)).isDirectory();
-    } catch {
-      return false;
-    }
-  }
-
   /** Re-resolve when the files or the devices changed. */
   #resolve(filesChanged = false): void {
     const { site, room } = this.#options.room();
@@ -417,10 +411,15 @@ export class DashboardService extends EventEmitter<{ changed: [] }> {
   }
 
   /** The dashboards with a reference to one of the device's entities. */
-  usesOf(deviceId: string): { id: string; title: string }[] {
+  usesOf(deviceId: string, key?: string): { id: string; title: string }[] {
     this.#resolve();
     return [...this.#dashboards.values()]
-      .filter((d) => d.entities.some((id) => parseEntityId(id)?.device === deviceId))
+      .filter((d) =>
+        d.entities.some((id) => {
+          const parts = parseEntityId(id);
+          return parts?.device === deviceId && (key === undefined || parts.entity === key);
+        }),
+      )
       .map(({ id, title }) => ({ id, title }))
       .sort((a, b) => a.title.localeCompare(b.title));
   }
@@ -490,7 +489,7 @@ export class DashboardService extends EventEmitter<{ changed: [] }> {
     const type = ASSET_TYPES[path.extname(rel).toLowerCase()];
     if (!type) return undefined;
     const file = path.resolve(this.root, rel);
-    if (!file.startsWith(this.root + path.sep) || !this.#isFile(path.relative(this.root, file))) {
+    if (!file.startsWith(this.root + path.sep) || !this.fs.isFile(path.relative(this.root, file))) {
       return undefined;
     }
     return { file, type };

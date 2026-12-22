@@ -9,6 +9,11 @@ import fastifyWebsocket, { type WebSocket } from '@fastify/websocket';
 import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { slugify, WEBSOCKET_PATH, type DeviceUse } from '@enlighten/core';
+import {
+  AutomationDraftBody,
+  AutomationEditor,
+  AutomationPublishBody,
+} from './automation/editor.ts';
 import { AutomationService } from './automation/service.ts';
 import { ServiceLock } from './automation/service-lock.ts';
 import { SYSTEM_DEVICE_ID, SYSTEM_DEVICE_LABEL, SystemDevice } from './automation/system-device.ts';
@@ -197,6 +202,9 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
   const editor = dashboards
     ? new DashboardEditor({ dashboards, log: log.child({ component: 'dashboard-editor' }) })
     : undefined;
+  const automationEditor = automations
+    ? new AutomationEditor({ automations, log: log.child({ component: 'automation-editor' }) })
+    : undefined;
 
   // --- access -------------------------------------------------------------------------------
 
@@ -315,10 +323,10 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
 
   // --- dashboard editor (admins only) -------------------------------------------------------
 
-  const editorCall = async <T>(reply: FastifyReply, work: (e: DashboardEditor) => T) => {
-    if (!editor) return reply.code(404).send({ error: 'No dashboards folder' });
+  const callEditor = async <E, T>(reply: FastifyReply, e: E | undefined, work: (e: E) => T) => {
+    if (!e) return reply.code(404).send({ error: 'No dashboards folder' });
     try {
-      return work(editor);
+      return work(e);
     } catch (error) {
       if (error instanceof EditorError)
         return reply.code(error.status).send({ error: error.message });
@@ -326,6 +334,8 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
       throw error;
     }
   };
+  const editorCall = <T>(reply: FastifyReply, work: (e: DashboardEditor) => T) =>
+    callEditor(reply, editor, work);
 
   app.get('/api/editor/workspace', async (_request, reply) =>
     editorCall(reply, (e) => e.workspace()),
@@ -436,6 +446,79 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     ...(automations?.issues() ?? { issues: [], loadedAt: 0 }),
   }));
+
+  // Editing their files: text, with drafts and history like the dashboards'.
+  const automationCall = <T>(reply: FastifyReply, work: (e: AutomationEditor) => T) =>
+    callEditor(reply, automationEditor, work);
+  type FileQuery = { Querystring: { file?: string } };
+
+  app.get('/api/automation-editor/files', async (_request, reply) =>
+    automationCall(reply, (e) => e.files()),
+  );
+
+  app.get('/api/automation-editor/refs', async () => automations?.refs() ?? []);
+
+  app.get<FileQuery>('/api/automation-editor/file', async (request, reply) =>
+    automationCall(reply, (e) => e.open(request.query.file ?? '')),
+  );
+
+  /** What else uses the things this file defines, to warn before deleting it. */
+  app.get<FileQuery>('/api/automation-editor/uses', async (request) => {
+    const { file } = request.query;
+    const uses = (automations?.list() ?? [])
+      .filter((item) => item.file === file)
+      .flatMap(({ key }): DeviceUse[] => [
+        ...(dashboards?.usesOf(SYSTEM_DEVICE_ID, key) ?? []).map((d) => ({
+          kind: 'dashboard' as const,
+          name: d.title,
+        })),
+        ...automations!.usesOf(SYSTEM_DEVICE_ID, { key, ...(file ? { besides: file } : {}) }),
+      ]);
+    return [...new Map(uses.map((u) => [`${u.kind}|${u.name}`, u])).values()];
+  });
+
+  app.put('/api/automation-editor/draft', async (request, reply) =>
+    automationCall(reply, (e) => {
+      const body = AutomationDraftBody.parse(request.body);
+      const draft = e.saveDraft(body, actorOf(request.principal!).name);
+      return { saved: draft !== null };
+    }),
+  );
+
+  app.delete<FileQuery>('/api/automation-editor/draft', async (request, reply) =>
+    automationCall(reply, (e) => {
+      e.discardDraft(request.query.file ?? '');
+      return reply.code(204).send();
+    }),
+  );
+
+  /** Problems with a file as typed, without writing anything. */
+  app.post('/api/automation-editor/check', async (request, reply) =>
+    automationCall(reply, (e) => {
+      const body = AutomationDraftBody.pick({ file: true, text: true }).parse(request.body);
+      return { issues: e.check(body.file, body.text) };
+    }),
+  );
+
+  app.post('/api/automation-editor/publish', async (request, reply) =>
+    automationCall(reply, (e) => {
+      const body = AutomationPublishBody.parse(request.body);
+      const result = e.publish(body, actorOf(request.principal!).name);
+      return result.ok ? result : reply.code(409).send(result);
+    }),
+  );
+
+  app.get('/api/automation-editor/history', async (_request, reply) =>
+    automationCall(reply, (e) => e.history()),
+  );
+
+  app.get<{ Params: { id: string }; Querystring: { file?: string } }>(
+    '/api/automation-editor/history/:id',
+    async (request, reply) =>
+      automationCall(reply, (e) => ({
+        text: e.oldText(request.params.id, request.query.file ?? ''),
+      })),
+  );
 
   app.get('/api/drivers', async () => drivers.list().map((d) => d.manifest));
 

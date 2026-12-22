@@ -23,6 +23,20 @@ for pieces other files pull in with `!include`. The server reloads when you save
 line. Like a dashboard, an item whose new version has errors keeps running its last good
 version until they are fixed, so a typo saved on a Sunday morning doesn't cancel the 9:55 lock.
 
+### Editing in the browser
+
+The **Automations** page also edits these files, so nobody needs access to the server: **Edit**
+on an item, **Edit its rules** for the service lock, or **New automation**, **script** or
+**scene**. It is a text editor for the same YAML, comments included. It suggests entities,
+actions, and trigger and condition types as you type, and marks problems on their lines.
+
+What you type is kept as a draft that changes nothing in the room until you **Publish**. A file
+with errors can't be published; warnings, such as an entity that doesn't exist yet, can. It asks
+first if the file changed on the server meanwhile, or if publishing would stop something that is
+running. The last 50 publishes are kept (**Versions**, or **History** on the page): opening an
+old one puts its text in the editor, also for a file that was deleted. Drafts and history live in
+`.drafts/automations/` and `.history/automations/` in the config folder.
+
 The [examples](../examples/dashboards) folder has a working set for the simulated devices:
 `pnpm dev` loads it.
 
