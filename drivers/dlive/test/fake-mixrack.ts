@@ -26,6 +26,7 @@ export class FakeMixRack extends FakeTcpServer {
   recalledScenes: number[] = [];
   /** Stop answering anything (a hung MixRack). */
   silent = false;
+  #lastMove: { key: string; before: number; at: number; from: Socket } | undefined;
   /** Scene number → channel changes it applies when recalled. */
   readonly scenes = new Map<number, [string, Partial<ChannelState>][]>();
 
@@ -77,7 +78,10 @@ export class FakeMixRack extends FakeTcpServer {
             if (d1 === 0x63) n.note = d2;
             else if (d1 === 0x62) n.param = d2;
             else if (d1 === 0x06 && n.param === 0x17 && n.note !== undefined) {
-              this.#apply(`${midi}:${n.note}`, { fader: d2 }, socket);
+              const key = `${midi}:${n.note}`;
+              const before = this.channel(key).fader;
+              this.#apply(key, { fader: d2 }, socket);
+              this.#lastMove = { key, before, at: Date.now(), from: socket };
             }
             break;
           }
@@ -90,6 +94,12 @@ export class FakeMixRack extends FakeTcpServer {
   }
 
   #query(socket: Socket, data: number[]) {
+    // A real MixRack forgets a fader move when a query comes right behind it.
+    const move = this.#lastMove;
+    if (move && move.from === socket && Date.now() - move.at <= 5) {
+      this.channel(move.key).fader = move.before;
+    }
+    this.#lastMove = undefined;
     const [midi = 0, command, a, b, c] = data.slice(8);
     if (command === 0x01 && a !== undefined) {
       // Padded with nulls to 8 characters, as a real MixRack does.

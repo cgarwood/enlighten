@@ -52,6 +52,8 @@ export interface DliveTimings {
   firstReplyTimeoutMs: number;
   /** Delay before reading a value back after changing it. */
   confirmDelayMs: number;
+  /** Kept between a fader move and a query: see `write`. */
+  faderGapMs: number;
   /** Delay before re-reading everything after a scene recall. */
   sceneSettleMs: number;
   /** Overrides the config's poll interval (tests). */
@@ -66,9 +68,19 @@ const DEFAULT_TIMINGS: DliveTimings = {
   connectTimeoutMs: 10_000,
   firstReplyTimeoutMs: 5_000,
   confirmDelayMs: 50,
+  faderGapMs: 40,
   sceneSettleMs: 500,
   namePollEvery: 12,
 };
+
+type MessageKind = 'fader' | 'query' | 'other';
+
+interface Outgoing {
+  data: Buffer;
+  kind: MessageKind;
+  resolve: () => void;
+  reject: (error: Error) => void;
+}
 
 interface Channel {
   key: string;
@@ -145,6 +157,11 @@ export function createDliveDriver(timings: Partial<DliveTimings> = {}) {
       const confirmTimers = new Map<string, NodeJS.Timeout>();
       let onFirstReply: (() => void) | undefined;
 
+      const outgoing: Outgoing[] = [];
+      let outgoingTimer: NodeJS.Timeout | undefined;
+      /** The last fader move or query sent. */
+      let last: { kind: MessageKind; at: number } | undefined;
+
       const publishEntities = () => {
         if (!cfg) return;
         const entities: LocalEntityDefinition[] = cfg.channels.map((c) => ({
@@ -196,22 +213,52 @@ export function createDliveDriver(timings: Partial<DliveTimings> = {}) {
         });
       };
 
-      const write = (data: Buffer): Promise<void> =>
-        new Promise((resolve, reject) => {
-          const s = socket;
-          if (!s || s.destroyed) {
-            reject(new DriverError('unavailable', 'Not connected to the MixRack'));
-            return;
+      const notConnected = () => new DriverError('unavailable', 'Not connected to the MixRack');
+
+      /** Send what is waiting, in order, stopping where a gap is due. */
+      const pump = () => {
+        clearTimeout(outgoingTimer);
+        outgoingTimer = undefined;
+        for (let next = outgoing[0]; next; next = outgoing[0]) {
+          const { data, kind, resolve, reject } = next;
+          if (kind !== 'other') {
+            const wait = last && last.kind !== kind ? last.at + t.faderGapMs - Date.now() : 0;
+            if (wait > 0) {
+              outgoingTimer = setTimeout(pump, wait);
+              return;
+            }
+            last = { kind, at: Date.now() };
           }
-          s.write(data, (error) =>
+          outgoing.shift();
+          if (!socket || socket.destroyed) {
+            reject(notConnected());
+            continue;
+          }
+          socket.write(data, (error) =>
             error
               ? reject(new DriverError('unavailable', `Could not send: ${error.message}`))
               : resolve(),
           );
+        }
+      };
+
+      /**
+       * A real MixRack drops a fader move when a query follows it within about 5 ms (20 ms was
+       * enough). So everything goes out in order through one queue, with a gap between a fader
+       * move and a query, whichever comes first.
+       */
+      const write = (data: Buffer, kind: MessageKind = 'other'): Promise<void> =>
+        new Promise((resolve, reject) => {
+          if (!socket || socket.destroyed) {
+            reject(notConnected());
+            return;
+          }
+          outgoing.push({ data, kind, resolve, reject });
+          if (!outgoingTimer) pump();
         });
 
       /** Fire-and-forget write for queries; a broken socket is noticed by the close handler. */
-      const send = (data: Buffer) => write(data).catch(() => {});
+      const send = (data: Buffer) => write(data, 'query').catch(() => {});
 
       const query = (c: Channel, withName: boolean) => {
         if (withName && c.kind !== 'mute-group') send(getNameMessage(c.address));
@@ -270,6 +317,9 @@ export function createDliveDriver(timings: Partial<DliveTimings> = {}) {
 
       const teardown = () => {
         clearInterval(pollTimer);
+        clearTimeout(outgoingTimer);
+        outgoingTimer = last = undefined;
+        for (const { reject } of outgoing.splice(0)) reject(notConnected());
         clearTimeout(entitiesTimer);
         clearTimeout(sceneTimer);
         for (const timer of confirmTimers.values()) clearTimeout(timer);
@@ -406,7 +456,7 @@ export function createDliveDriver(timings: Partial<DliveTimings> = {}) {
           switch (command.capability) {
             case 'level': {
               if (!c.hasFader) throw new DriverError('unsupported', 'A mute group has no fader');
-              await write(faderMessage(c.address, Math.round(command.params.value * 127)));
+              await write(faderMessage(c.address, Math.round(command.params.value * 127)), 'fader');
               confirm(c);
               return;
             }

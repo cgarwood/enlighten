@@ -70,13 +70,16 @@ On 2026-12-22, against a real dLive (model and firmware not noted yet), base MID
 - A mute group answers a mute query, but not a name query.
 - Changes made on the desk arrive unprompted: mutes, and faders about 50 times a second while moving.
 
-- The driver's mutes and faders land and read back exactly, confirmed within 0.1 s. LV 107 is 0 dB in
-  the driver's law; the dB shown on the desk was not compared.
+- The driver's mutes and faders land and read back exactly, confirmed within 0.1 s. The dB
+  scale matches the desk's display to within 0.1 dB from +10 down to about -50. The desk shows the
+  bottom as "-Inf". Both are left as they are.
 - Changes sent on one connection are reported to the others.
 - 100 fader commands in 5 s: none refused, and the last value was right.
 - Scene recalls (7, then 1) work. The desk sends the scene number and then the changed names, faders and
   mutes, all within 0.7 s. After going back, every fader and mute matched the start.
 - Main 2 answers as main 1 (a stereo LR pair). Mains 3 to 6 don't exist on this desk and never answer.
+- **A query within about 5 ms after a fader move makes the desk drop the move** (20 ms was enough;
+  mutes weren't affected). The driver keeps 40 ms between the two: with it, 100
+  moves in a minute all landed while polling every second, each confirmed within 0.1 s.
 
-Not checked yet: a scene recalled on the desk itself, the dB scale against the desk's display, the Surface switched off, and
-reconnecting. See [TESTING.md](TESTING.md) for the plan.
+Not checked yet: a scene recalled on the desk itself, the Surface switched off, and reconnecting. See [TESTING.md](TESTING.md) for the plan.

@@ -107,6 +107,21 @@ describe('dLive driver against a fake MixRack', () => {
     );
   });
 
+  it('keeps a gap between fader moves and queries, or the MixRack drops the move', async () => {
+    // Polling all the time, so that queries and moves would collide.
+    await connect({}, { pollMs: 7 });
+    for (const lv of [10, 20, 30, 40, 50, 60]) {
+      await driver.handleCommand({
+        entity: 'ip-1',
+        capability: 'level',
+        action: 'set',
+        params: { value: lv / 127 },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      expect(rack.channel('11:0').fader).toBe(lv);
+    }
+  });
+
   it('mutes, toggles, and confirms by reading back', async () => {
     await connect();
     await eventually(() => expect(record.state.get('ip-2/mute')).toEqual({ muted: true }));
