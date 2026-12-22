@@ -220,7 +220,7 @@ export const widgetBase = {
   lock: z.enum(['readonly', 'normal']).optional(),
   /** Ask before acting. `true` or the question to show. */
   confirm: z.union([z.boolean(), z.string()]).optional(),
-  tap: z.union([Action, z.array(Action)]).optional(),
+  tap: Actions.optional(),
   at: At.optional(),
   size: Size.optional(),
 };
