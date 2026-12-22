@@ -1,0 +1,19 @@
+{
+  "name": "@enlighten/driver-companion",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./manifest": "./src/manifest.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@companion-app/satellite-protocol": "^0.3.1",
+    "@enlighten/core": "workspace:*",
+    "@enlighten/driver-kit": "workspace:*"
+  }
+}

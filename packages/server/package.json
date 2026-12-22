@@ -17,6 +17,7 @@
     "@enlighten/core": "workspace:*",
     "@enlighten/driver-artnet": "workspace:*",
     "@enlighten/driver-atem": "workspace:*",
+    "@enlighten/driver-companion": "workspace:*",
     "@enlighten/driver-dlive": "workspace:*",
     "@enlighten/driver-homeassistant": "workspace:*",
     "@enlighten/driver-http": "workspace:*",

@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import type { DriverManifest } from '@enlighten/core';
 import { manifest as artnet } from '@enlighten/driver-artnet/manifest';
 import { manifest as atem } from '@enlighten/driver-atem/manifest';
+import { manifest as companion } from '@enlighten/driver-companion/manifest';
 import { manifest as dlive } from '@enlighten/driver-dlive/manifest';
 import { manifest as homeassistant } from '@enlighten/driver-homeassistant/manifest';
 import { manifest as http } from '@enlighten/driver-http/manifest';
@@ -60,6 +61,7 @@ export function builtInDrivers(): DriverRegistry {
     { manifest: artnet, entry: entryOf('@enlighten/driver-artnet') },
     { manifest: rosstalk, entry: entryOf('@enlighten/driver-rosstalk') },
     { manifest: roku, entry: entryOf('@enlighten/driver-roku') },
+    { manifest: companion, entry: entryOf('@enlighten/driver-companion') },
     { manifest: shelly, entry: entryOf('@enlighten/driver-shelly') },
   ]);
 }

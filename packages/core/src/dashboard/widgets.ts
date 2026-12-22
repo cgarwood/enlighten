@@ -330,6 +330,20 @@ export const WIDGETS = {
       clear: z.boolean().optional(),
     },
   },
+  'live-button': {
+    description:
+      'A button from another system, drawn as it looks there, with its live colours and text: ' +
+      'a Companion button. Tapping presses it.',
+    slots: { button: slot(['button'], 'The button, e.g. a Companion `button-1-0-2`') },
+    size: [2, 2],
+    props: {
+      /**
+       * Press on touch and release on letting go, for buttons that act while held. Otherwise a
+       * tap presses and releases. Can't be combined with `confirm`.
+       */
+      hold: z.boolean().optional(),
+    },
+  },
   clock: {
     description: 'A countdown, count-up, playhead or time of day, with optional controls.',
     slots: { clock: slot(['clock'], 'The clock to show') },

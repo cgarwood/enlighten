@@ -149,6 +149,7 @@ shows its error on the widget for a few seconds.
 | `browser`       | `browse` (browse)                                                                  | `root`, `columns`, `search`                                                                    |
 | `message`       | `message` (message)                                                                | `suggestions` (values by field name)                                                           |
 | `text-entry`    | `text` (text)                                                                      | `placeholder`, `presets`, `clear` (default true)                                               |
+| `live-button`   | `button` (button)                                                                  | `hold`                                                                                         |
 
 `slide-grid`, `cue-list` and `browser` are the presentation remote, styled after the
 ProPresenter mockup. `slide-grid` shows a sequence's items as pictures (ProPresenter `slides`),
@@ -162,6 +163,10 @@ pictures as tiles when the items have them. `root` starts it at a path the devic
 stops "back" there. `search` adds a box that filters either list. `message` fills in an
 audience message's fields and shows or hides it; `text-entry` shows a text such as a stage
 message, and a tap on one of its `presets` puts it in the box to show.
+
+`live-button` is a [Companion](../drivers/companion/README.md) button drawn as Companion draws it,
+following its text and colours. A tap presses and releases it; with `hold: true` it goes down on
+touch and up on letting go, for buttons that act while held (`confirm` turns that off).
 
 `group` with `tabs: true` shows one of its widgets at a time, with a tab for each named by its
 title, e.g. Playlist and Library, or Macros, Looks and Stage. A `clock` with `compact: true` is

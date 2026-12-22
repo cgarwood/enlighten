@@ -18,6 +18,7 @@ import FaderWidget from './widgets/FaderWidget.vue';
 import GroupWidget from './widgets/GroupWidget.vue';
 import LabelWidget from './widgets/LabelWidget.vue';
 import LightWidget from './widgets/LightWidget.vue';
+import LiveButtonWidget from './widgets/LiveButtonWidget.vue';
 import MessageWidget from './widgets/MessageWidget.vue';
 import NowPlayingWidget from './widgets/NowPlayingWidget.vue';
 import PresetWidget from './widgets/PresetWidget.vue';
@@ -43,6 +44,7 @@ const COMPONENTS: Record<string, Component> = {
   'slide-grid': SlideGridWidget,
   'cue-list': CueListWidget,
   browser: BrowserWidget,
+  'live-button': LiveButtonWidget,
   message: MessageWidget,
   'text-entry': TextEntryWidget,
 };

@@ -618,6 +618,48 @@ const RemoteActions = {
   press: z.strictObject({ key: RemoteKeyName, repeat: z.number().int().min(1).max(20).optional() }),
 };
 
+// --- companion: Bitfocus Companion's buttons, by location ---
+
+/** Where a button is, as Companion shows it: pages from 1, rows and columns from 0. */
+const CompanionLocation = {
+  page: z.number().int().min(1),
+  row: z.number().int().min(0),
+  column: z.number().int().min(0),
+};
+const RotateDirection = z.enum(['left', 'right']);
+const CompanionActions = {
+  /** Press and release. */
+  press: z.strictObject(CompanionLocation),
+  /** Press and keep down until `up`. */
+  down: z.strictObject(CompanionLocation),
+  up: z.strictObject(CompanionLocation),
+  rotate: z.strictObject({ ...CompanionLocation, direction: RotateDirection }),
+  /** Make this the button's current step, counted from 1. */
+  setStep: z.strictObject({ ...CompanionLocation, step: z.number().int().min(1) }),
+};
+
+// --- button: a button that lives on another system, with the look it has there ---
+
+/** `image` is the whole button as drawn, text included; without it, draw text on background. */
+const ButtonState = z.strictObject({
+  text: z.string().max(1_000),
+  color: HexColor,
+  background: HexColor,
+  pressed: z.boolean(),
+  image: AssetPath.optional(),
+});
+const ButtonActions = {
+  /** Press and release. */
+  press: NoParams,
+  /**
+   * Press and keep down. Send it again every second while held: the driver releases a button
+   * that isn't held again within a few seconds, so a panel that dies can't leave one down.
+   */
+  hold: NoParams,
+  release: NoParams,
+  rotate: z.strictObject({ direction: RotateDirection }),
+};
+
 // --- http ---
 
 export const HttpMethods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'] as const;
@@ -719,6 +761,8 @@ export const CAPABILITIES = {
     event: { schema: RossTalkEvent, filter: RossTalkFilter },
   },
   http: { kind: 'momentary', meta: NoMeta, state: null, actions: HttpActions },
+  companion: { kind: 'momentary', meta: NoMeta, state: null, actions: CompanionActions },
+  button: { kind: 'state', meta: NoMeta, state: ButtonState, actions: ButtonActions },
   remote: { kind: 'momentary', meta: RemoteMeta, state: null, actions: RemoteActions },
 } as const satisfies Record<string, CapabilityDefinition>;
 
@@ -774,6 +818,7 @@ export type ClockState = CapabilityState<'clock'>;
 export type SequenceState = CapabilityState<'sequence'>;
 export type SequenceItem = z.infer<typeof SequenceItem>;
 export type MessageState = CapabilityState<'message'>;
+export type ButtonState = CapabilityState<'button'>;
 export type RunState = CapabilityState<'run'>;
 export type RunStateValue = (typeof RunStates)[number];
 export type RunStepStatus = (typeof RunStepStatuses)[number];

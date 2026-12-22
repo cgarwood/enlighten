@@ -132,6 +132,18 @@ importers:
         specifier: workspace:*
         version: link:../../packages/driver-kit
 
+  drivers/companion:
+    dependencies:
+      '@companion-app/satellite-protocol':
+        specifier: ^0.3.1
+        version: 0.3.1
+      '@enlighten/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@enlighten/driver-kit':
+        specifier: workspace:*
+        version: link:../../packages/driver-kit
+
   drivers/dlive:
     dependencies:
       '@enlighten/core':
@@ -287,6 +299,9 @@ importers:
       '@enlighten/driver-atem':
         specifier: workspace:*
         version: link:../../drivers/atem
+      '@enlighten/driver-companion':
+        specifier: workspace:*
+        version: link:../../drivers/companion
       '@enlighten/driver-dlive':
         specifier: workspace:*
         version: link:../../drivers/dlive
@@ -439,6 +454,9 @@ packages:
 
   '@codemirror/view@6.44.3':
     resolution: {integrity: sha512-mPhbIjcKO7ZM87ewSWnpQzatJgteDP9MQ8SFUtn0rluXiCPPot18Cu1PNlcrg+Ckt0+1uO2L0/2HqTC0eboi+g==}
+
+  '@companion-app/satellite-protocol@0.3.1':
+    resolution: {integrity: sha512-CoXtWxAF13qhv0RMwJQd61kflQDBCjMlo+2g0Kp9hXXHkRhjIpqgAnwE5FKsrgpKU30fSrio51zdzPCq/XHeEQ==}
 
   '@esbuild/aix-ppc64@0.28.2':
     resolution: {integrity: sha512-XExcO+dvLKvVtNTibSTBej1NCAbaGhWn9Ww1ZPx80qsahhPFe/8jgWP0IchNe0F3HwkU7n8ejhH8bjonqht8mQ==}
@@ -2549,6 +2567,10 @@ snapshots:
       crelt: 1.0.7
       style-mod: 4.1.5
       w3c-keyname: 2.2.8
+
+  '@companion-app/satellite-protocol@0.3.1':
+    dependencies:
+      zod: 4.6.7
 
   '@esbuild/aix-ppc64@0.28.2':
     optional: true

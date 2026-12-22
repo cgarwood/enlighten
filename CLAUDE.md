@@ -69,8 +69,8 @@ temporary admin for testing. Set `ENLIGHTEN_URL` if the server isn't on http://1
 
 ### Read-only probes
 
-`drivers/<name>/test/probe.ts` for atem, videohub, roku, shelly, dlive and onyx connect without the
-server. The first four can't change anything. The dLive and ONYX probes send only what you give with
+`drivers/<name>/test/probe.ts` for atem, videohub, roku, shelly, companion, dlive and onyx connect
+without the server. The first five can't change anything. The dLive and ONYX probes send only what you give with
 `--send`. Home Assistant has `drivers/homeassistant/scripts/live-check.ts`.
 
 ## Decisions already made

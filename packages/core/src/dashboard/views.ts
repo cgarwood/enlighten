@@ -23,7 +23,7 @@ export interface EntityView {
  * The value a state map matches on when it doesn't name one, by the first capability the entity
  * has: power state, switch on, mute muted, transport state, selected source, status text,
  * sensor / number / text / datetime value, level, climate mode, message shown, the
- * sequence's index, then a routine's run state. (An automation has a switch, so its primary
+ * sequence's index, a routine's run state, then a live button's text. (An automation has a switch, so its primary
  * value is whether it is enabled; read `run.state` for whether it is running.)
  */
 export function primaryValue(state: EntityState): unknown {
@@ -42,6 +42,7 @@ export function primaryValue(state: EntityState): unknown {
   if (state.message) return state.message.visible;
   if (state.sequence) return state.sequence.index;
   if (state.run) return state.run.state;
+  if (state.button) return state.button.text;
   return null;
 }
 

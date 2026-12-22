@@ -5,6 +5,7 @@
 import { createServer } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { closeServer, eventually, freeTcpPort, listenLocally } from '@enlighten/driver-kit/testing';
+import { FakeCompanion } from '../../../drivers/companion/test/fake-companion.ts';
 import { FakeOnyx } from '../../../drivers/onyx/test/fake-onyx.ts';
 import { FakeRoku } from '../../../drivers/roku/test/fake-roku.ts';
 import { CommandRouter } from '../src/commands/router.ts';
@@ -92,5 +93,23 @@ describe('a device with a warning', () => {
     roku.forbidCommands = false;
     expect(await home()).toMatchObject({ ok: true });
     await eventually(() => expect(device.status()).toBe('ok'));
+  }, 15_000);
+
+  it('presses Companion buttons while live buttons are turned off there', async () => {
+    const companion = new FakeCompanion();
+    companion.satellite.subscriptionsEnabled = false;
+    companion.buttons.set('1/0/0', { text: 'Go' });
+    const ports = await companion.start();
+    cleanup.push(() => companion.stop());
+    const device = startDriver('bitfocus-companion', {
+      host: '127.0.0.1',
+      ...ports,
+      buttons: '1/0/0',
+    });
+    await eventually(() => expect(device.status()).toBe('unknown_warning'));
+    const at = { page: 1, row: 0, column: 0 };
+    expect(await device.send('companion', 'companion', 'press', at)).toMatchObject({ ok: true });
+    expect(await device.send('button-1-0-0', 'button', 'press', {})).toMatchObject({ ok: false });
+    expect(companion.posts).toEqual(['/location/1/0/0/press']);
   }, 15_000);
 });
