@@ -90,6 +90,15 @@ asks for something else. A cuelist started on the console never shows.
 
 ## Verified so far
 
-Nothing against a real ONYX yet. Everything was built from the ONYX manual, the forum, the
-Companion modules and a Dart library, and tested against a fake Manager. See
-[TESTING.md](TESTING.md) for the plan.
+On 2026-12-22, against ONYX Manager v4.0.1010 build 0 on a real show, with Companion connected too:
+
+- The banner, `QLList`, `QLActive` and `IsMxRun` answer as expected. `QLList` isn't in number order.
+- A go answers `200 ` and `QList:[0022] Song 1 - [Go] `; a release answers `222 Ok` and
+  `QList:[0024] Song 3 - [Rel] `. Both end with `.`.
+- Manager's active list changed 1.3 to 4.4 s after a go or release. The panel shows it within 0.1 s,
+  and the fade allowance held it without a flicker.
+- Cuelists that a cuelist's own macro starts or releases are followed: Song 2 swapped House Full for
+  House Worship, and both showed correctly.
+
+Not checked yet: levels, pause, release all, long fades, ONYX's own telnet server, and closing ONYX or
+Manager. See [TESTING.md](TESTING.md) for the plan.

@@ -67,9 +67,9 @@ export class FakeOnyx extends FakeTcpServer {
     });
   }
 
-  #data(socket: Socket, lines: string[]) {
+  #data(socket: Socket, lines: string[], status = '200 Ok') {
     const end = this.dropTerminator ? '' : '.\r\n';
-    socket.write(['200 Ok', ...lines].map((l) => `${l}\r\n`).join('') + end);
+    socket.write([status, ...lines].map((l) => `${l}\r\n`).join('') + end);
   }
 
   #unknown(socket: Socket, line: string) {
@@ -84,8 +84,14 @@ export class FakeOnyx extends FakeTcpServer {
     );
   }
 
-  #ack(socket: Socket, text: string) {
-    if (this.flavour === 'manager') this.#data(socket, [text]);
+  #ack(socket: Socket, text: string, status?: string) {
+    if (this.flavour === 'manager') this.#data(socket, [text], status);
+  }
+
+  /** The reply to a go or release, as a real Manager 4.0.1010 words it. */
+  #cuelistAck(socket: Socket, status: string, n: number, what: string) {
+    const name = `[${String(n).padStart(4, '0')}] ${this.cuelists.get(n) ?? ''}`;
+    this.#ack(socket, `QList:${name} - [${what}] `, status);
   }
 
   #command(socket: Socket, line: string) {
@@ -119,10 +125,11 @@ export class FakeOnyx extends FakeTcpServer {
         return this.#data(socket, [this.onyxRunning ? 'Yes' : 'No']);
       case 'GQL':
         this.later(() => this.active.add(a));
-        return this.#ack(socket, `MxCmd:[0001] GO - CueListId:${a}`);
+        return this.#cuelistAck(socket, '200 ', a, 'Go');
       case 'RQL':
         this.later(() => this.active.delete(a));
-        return this.#ack(socket, `MxCmd:[0002] RELEASE - CueListId:${a}`);
+        // Really 222, where a go answers 200.
+        return this.#cuelistAck(socket, '222 Ok', a, 'Rel');
       case 'PQL':
         return this.#ack(socket, `MxCmd:[0004] PAUSE - CueListId:${a}`);
       case 'SETQLLEVEL':
