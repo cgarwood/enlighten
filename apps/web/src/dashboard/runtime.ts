@@ -7,6 +7,7 @@ import type {
   CapabilityType,
   EntityId,
   EntitySnapshot,
+  RunState,
   StatefulCapabilityType,
 } from '@enlighten/core';
 import {
@@ -28,9 +29,15 @@ import {
 import { confirmationOf, useFeedback, type SentCommand } from './feedback.ts';
 import { failureFor, live, pendingFor, sendCommand, type SendOptions } from '../lib/live.ts';
 
+export const hasManualSteps = (run: RunState | undefined): boolean =>
+  run?.steps.some((step) => step.manual) ?? false;
+
 /** Run dashboard actions; shared by widgets, the shell and presets. */
 export function runActions(
-  runtime: Pick<DashboardRuntime, 'resolve' | 'navigate' | 'report' | 'standby' | 'lock' | 'help'>,
+  runtime: Pick<
+    DashboardRuntime,
+    'resolve' | 'navigate' | 'report' | 'standby' | 'lock' | 'help' | 'followSequence'
+  >,
   actions: Action | Action[],
   entity?: string,
 ): SentCommand[] {
@@ -56,6 +63,12 @@ export function runActions(
         if (!id) {
           runtime.report(`Tap: no entity for ${action.call}`);
           sent.push({ entityId: undefined, capability, commandId: undefined });
+          break;
+        }
+        // A script with jobs for someone to do shows its list, whatever started it.
+        const snapshot = live.entities.get(id) as EntitySnapshot | undefined;
+        if (action.call === 'run.start' && hasManualSteps(snapshot?.state.run)) {
+          runtime.followSequence({ title: snapshot!.definition.name, entityId: id });
           break;
         }
         const params = action.params ?? {};
@@ -115,6 +128,8 @@ export interface SequenceRequest extends ProgressScreen {
 export interface FollowRequest extends ProgressScreen {
   /** A script or automation: an entity with a `run` capability. */
   entityId: EntityId;
+  /** Show the run in progress, without starting one. */
+  join?: boolean | undefined;
 }
 
 export const RUNTIME: InjectionKey<DashboardRuntime> = Symbol('dashboard');

@@ -24,6 +24,7 @@ import {
 import { api, ApiError } from '../lib/api.ts';
 import { auth } from '../lib/auth.ts';
 import { live, subscribe } from '../lib/live.ts';
+import ChecklistOverlay from './ChecklistOverlay.vue';
 import DashIcon from './DashIcon.vue';
 import { useFeedback } from './feedback.ts';
 import GridLayout from './GridLayout.vue';
@@ -354,9 +355,33 @@ const covered = computed(
     sequencer.visible.value ||
     helpTopic.value !== undefined,
 );
+/**
+ * A script that waits for someone, whichever panel started it: without this, leaving its list (or
+ * reloading the panel) would leave the room half on with nothing to say why.
+ */
+const waiting = computed(() => {
+  if (props.preview || sequencer.visible.value || lockShown.value) return undefined;
+  for (const entityId of dashboard.value?.entities ?? []) {
+    const entity = live.entities.get(entityId);
+    const run = entity?.state.run;
+    if (run?.state !== 'running') continue;
+    const step = run.steps.find((s) => s.status === 'todo' && !s.optional);
+    if (step) return { entityId, title: entity!.definition.name, step: step.title };
+  }
+  return undefined;
+});
+/** In the title bar where there is one, else over the screen. */
+const waitingInBar = computed(() => !standbyShown.value && !!dashboard.value?.shell.title_bar);
+function showWaiting() {
+  const { entityId, title } = waiting.value!;
+  if (sequence.value?.entityId === entityId) sequencer.show();
+  else sequencer.follow({ entityId, title, join: true });
+}
+
 const sequenceChip = computed(() => {
   const s = sequence.value;
   if (!s || s.state !== 'running' || sequencer.visible.value) return undefined;
+  if (waiting.value) return undefined;
   const finished = s.steps.filter((step) => step.status === 'done' || step.status === 'failed');
   return `Starting: ${s.title} · ${finished.length}/${s.steps.length}`;
 });
@@ -450,6 +475,14 @@ watch(
         <span v-if="connectionText" class="conn"
           ><span class="dot warn" />{{ connectionText }}</span
         >
+        <button
+          v-if="waiting && waitingInBar"
+          type="button"
+          class="conn waiting-for-you"
+          @click="showWaiting"
+        >
+          <DashIcon name="user" /><span>Waiting for you: {{ waiting.step }}</span>
+        </button>
         <button v-if="sequenceChip" type="button" class="conn progress" @click="sequencer.show()">
           <span class="spin" />{{ sequenceChip }}
         </button>
@@ -523,8 +556,24 @@ watch(
       :scope="pageScope"
       @press="(link) => press(link)"
     />
+    <button
+      v-if="waiting && !waitingInBar && helpTopic === undefined"
+      type="button"
+      class="notice waiting-for-you"
+      @click="showWaiting"
+    >
+      <DashIcon name="user" /><span>Waiting for you: {{ waiting.step }}</span>
+      <DashIcon name="right" />
+    </button>
+    <ChecklistOverlay
+      v-if="sequence?.manual && sequencer.visible.value"
+      :sequence="sequence"
+      @confirm="(step) => sequencer.confirm(step)"
+      @cancel="sequencer.cancel()"
+      @open="sequencer.open()"
+    />
     <SequenceOverlay
-      v-if="sequence && sequencer.visible.value"
+      v-else-if="sequence && sequencer.visible.value"
       :sequence="sequence"
       @cancel="sequencer.cancel()"
       @open="sequencer.open()"
@@ -595,6 +644,30 @@ watch(
   pointer-events: none;
   /* Most commands are confirmed at once: don't flash. */
   animation: dash-notice 0.2s 0.3s both;
+}
+/* This one can be tapped. */
+.dash .notice.waiting-for-you {
+  pointer-events: auto;
+  animation: none;
+  cursor: pointer;
+  font: inherit;
+  font-size: 17px;
+  font-weight: 600;
+  min-height: 56px;
+  border-color: color-mix(in srgb, var(--warn) 55%, transparent);
+}
+.dash .waiting-for-you {
+  color: var(--warn);
+}
+.dash .waiting-for-you span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dash .waiting-for-you svg.i {
+  width: 20px;
+  height: 20px;
+  flex: none;
 }
 .dash .notice.failed {
   background: color-mix(in srgb, var(--danger) 90%, black);

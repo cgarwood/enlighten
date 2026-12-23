@@ -512,6 +512,30 @@ open in a new tab. Images and other files next to the Markdown (`![Wall plate](p
 served from the dashboards folder, so they need to be a type panels may load (images, CSS,
 fonts).
 
+A picture in a paragraph of its own gets its text (`![Its switch is on the right](rack.jpg)`) as a
+caption.
+
+### Guides for manual steps
+
+A script's [manual step](automations.md#manual-steps) can open any topic as its guide, whether or
+not the dashboard lists it. Keep them in a folder of their own (`help/equipment/`) that the
+dashboards' `topics` leave out, or they show in Help too. Two more front matter keys are for guides:
+
+```markdown
+---
+title: Video rack
+icon: video
+tabs: true # each ## section is a tab
+---
+
+## Turn on
+
+## Turn off
+```
+
+`help: equipment/video-rack#turn-off` opens at that tab: the heading in lower case, with hyphens.
+Text before the first `##` shows on every tab.
+
 A topic with a problem (unknown front matter key, missing include) is listed under _Dashboard
 config_ and left out of help; unlike other problems, it doesn't hold dashboards at their last
 good version.
@@ -520,7 +544,7 @@ good version.
 
 Theme CSS can restyle all three screens: `.screen`, `.wall`, `.glass`, `.standby` (`.brand`,
 `.logo`, `.name`, `.room`, `.time`, `.date`, `.status`, `.state`, `.link`, `.side`), `.boot`
-(`.step` with `.doing`/`.done`/`.failed`, `.btn.open`), `.lockscreen` (`.lockmark`, `.live`, `.emergency`, `.pin`, `.dots`, `.key`),
+(`.step` with `.doing`/`.done`/`.failed`, `.btn.open`), `.checklist` (`.cl-panel`, `.cl-step` with `.manual`), `.guide` (`.guide-panel`), `.lockscreen` (`.lockmark`, `.live`, `.emergency`, `.pin`, `.dots`, `.key`),
 `.light-w` (`.lit`, `.bulb`, `.levels`) and `.preset`. Help is `.help-btn` (in the title bar),
 `.help`, `.help-panel`, `.help-side`, `.help-title`, `.help-topics`, `.help-category`,
 `.help-body` and `.help-close`. The dashboard root gets `is-standby` and

@@ -57,8 +57,21 @@ export interface HelpTopic {
   pages: string[];
   /** The topic rendered to HTML. Links to other topics carry `data-topic="<id>"`. */
   html: string;
+  icon?: string | undefined;
+  /** Each `##` section on its own, for a topic with `tabs: true`. */
+  tabs?: HelpTab[] | undefined;
   file: string;
 }
+
+export interface HelpTab {
+  /** The slug of its heading: `equipment/sound#turn-on` opens at "Turn on". */
+  id: string;
+  title: string;
+  html: string;
+}
+
+/** A help topic shown on its own, as the guide of a step someone does by hand. */
+export type HelpGuide = Pick<HelpTopic, 'id' | 'title' | 'icon' | 'html' | 'tabs'>;
 
 export interface SourceLocation {
   file: string;
@@ -118,7 +131,7 @@ export type ResolvedLock = Omit<LockConfig, 'pin'> & {
   pin_length: number | null;
 };
 
-export type ResolvedHelpTopic = Omit<HelpTopic, 'file' | 'order'>;
+export type ResolvedHelpTopic = Omit<HelpTopic, 'file' | 'order' | 'icon' | 'tabs'>;
 
 export interface ResolvedHelp {
   title: string;
@@ -472,7 +485,9 @@ class Resolver {
     return {
       title: config?.title ?? 'Help',
       button: config?.button ?? true,
-      topics: groupByCategory(topics).map(({ file: _f, order: _o, ...topic }) => topic),
+      topics: groupByCategory(topics).map(
+        ({ file: _f, order: _o, icon: _i, tabs: _t, ...topic }) => topic,
+      ),
     };
   }
 

@@ -183,6 +183,34 @@ describe('help topics', () => {
   const dashboard = (help: string, pages = '[{ id: power, title: Power, widgets: [] }]') =>
     `title: Main\n${help}\npages: ${pages}\n`;
 
+  it('splits a topic with `tabs` into its sections, and captions pictures', () => {
+    write(
+      'help/equipment/sound.md',
+      '---\ntabs: true\nicon: audio\n---\n# Sound\n\nIn order.\n\n## Turn **on**\n\n![The *key*](key.svg)\n\n## Tips & tricks\n\nText with ![a](b.png) picture.\n',
+    );
+    write('help/equipment/mics.md', '---\ntabs: true\n---\n\n## On\n\nA\n\n## Off\n\nB\n');
+    write('main/dashboard.yaml', dashboard(''));
+    const dashboards = service();
+    dashboards.reload();
+    const topic = dashboards.helpTopics()['equipment/sound']!;
+    expect(topic.icon).toBe('audio');
+    expect(topic.tabs!.map((t) => [t.id, t.title])).toEqual([
+      ['turn-on', 'Turn on'],
+      ['tips-tricks', 'Tips & tricks'],
+    ]);
+    expect(topic.tabs![0]!.html).toContain('<p>In order.</p>');
+    expect(topic.tabs![0]!.html).toMatch(
+      /<figure><img [^>]*><figcaption>The <em>key<\/em><\/figcaption>/,
+    );
+    expect(topic.tabs![1]!.html).not.toContain('figure');
+    expect(dashboards.helpTopics()['equipment/mics']!.tabs!.map((t) => t.id)).toEqual([
+      'on',
+      'off',
+    ]);
+    // Panels load guides when they need them, not with every dashboard.
+    expect(dashboards.get('main', admin)!.help!.topics[0]).not.toHaveProperty('tabs');
+  });
+
   it('loads Markdown topics with front matter and shared sections', () => {
     write('help/_sections/contact.md', '---\ntitle: ignored\n---\nCall **the booth**.\n');
     write(

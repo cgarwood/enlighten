@@ -27,6 +27,7 @@ import { newCode, type ScryptCost } from './auth/secrets.ts';
 import { CommandRouter } from './commands/router.ts';
 import { ConfigExportSchema, ConfigStore } from './db/config-store.ts';
 import { DashboardService } from './dashboards/service.ts';
+import type { HelpGuide } from '@enlighten/core/dashboard';
 import { DashboardEditor, DraftBody, EditorError } from './dashboards/editor.ts';
 import { readRaw, writeRaw } from './dashboards/raw.ts';
 import { AssetCache } from './drivers/assets.ts';
@@ -292,6 +293,21 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     async (request, reply) => {
       const dashboard = dashboards?.get(request.params.id, request.principal!);
       return dashboard ?? reply.code(404).send({ error: 'No such dashboard' });
+    },
+  );
+
+  // The guide of a step someone does by hand: a script may use any topic, whether or not the
+  // dashboard on screen lists it.
+  app.get<{ Params: { '*': string } }>(
+    '/api/help/*',
+    { config: { access: 'signed-in' } },
+    async (request, reply): Promise<HelpGuide | FastifyReply> => {
+      const topics = dashboards?.helpTopics() ?? {};
+      const wanted = request.params['*'];
+      const topic = Object.hasOwn(topics, wanted) ? topics[wanted] : undefined;
+      if (!topic) return reply.code(404).send({ error: 'This guide isn’t there' });
+      const { id, title, icon, html, tabs } = topic;
+      return { id, title, icon, html, tabs };
     },
   );
 

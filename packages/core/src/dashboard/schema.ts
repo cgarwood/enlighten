@@ -420,6 +420,10 @@ export const HelpFrontMatter = z.strictObject({
   order: z.number().optional(),
   /** Page ids where Help opens at this topic, unless the page names its own. */
   pages: z.array(Id).optional(),
+  /** Its icon, when it opens as a step's guide. */
+  icon: z.string().min(1).optional(),
+  /** As a step's guide, show each `##` section on a tab of its own. */
+  tabs: z.boolean().optional(),
 });
 export type HelpFrontMatter = z.infer<typeof HelpFrontMatter>;
 

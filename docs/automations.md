@@ -58,7 +58,8 @@ long form is `enlighten/script.room_off`.
 
 A `run` state says how the routine is doing: `state` is `idle` (never run), `running`, `done`,
 `failed` or `cancelled`, with `message`, `startedAt`, `endedAt`, and `steps`, the top-level
-actions with their status (`waiting`, `doing`, `done`, `failed`, `skipped`) and a failed one's
+actions with their status (`waiting`, `doing`, `done`, `failed`, `skipped`; `todo` for an open
+[manual step](#manual-steps)) and a failed one's
 `message`. `reason` is what started it. When a trigger goes off but starts nothing, `skipped`
 says why (a condition, or it was already running) until the next run. After a run, the
 state shows how it ended until the next run starts. An automation's main value is its switch
@@ -323,6 +324,50 @@ the brand: `tv` has power, inputs and remote keys, and `apps` launches apps.
   target: { entity: lobby-tv/tv }
   data: { key: volume-down, repeat: 5 }
 ```
+
+## Manual steps
+
+A step a person does, such as a switch nothing can reach yet, goes between the others:
+
+```yaml
+sequence:
+  - id: video-rack
+    manual: Switch on the video rack
+    help: equipment/video-rack#turn-on
+    after: [] # from the start, beside the steps below
+  - action: switch.set
+    target: { entity: stage-rack }
+    data: { on: true }
+  - alias: Starting the projector
+    after: video-rack
+    action: power.set
+    target: { entity: projector }
+    data: { state: 'on' }
+  - manual: Turn on the sound desk
+    until: "{{ state('desk') == 'on' }}"
+  - manual: Check the mic batteries
+    optional: true
+```
+
+| Key        | Notes                                                                                              |
+| ---------- | -------------------------------------------------------------------------------------------------- |
+| `manual`   | What to do. The panel shows it with a box to tick.                                                 |
+| `help`     | A [help topic](dashboards.md#guides-for-manual-steps) that shows how, with `#tab` to open at a tab |
+| `until`    | A template: the step ticks itself off when it is true. It can still be ticked by hand.             |
+| `optional` | Nothing waits for it, and the run can end without it. It can be ticked off afterwards.             |
+
+**Order.** A step waits for everything before it, manual steps included, so an amplifier listed
+after "Turn on the sound desk" can't come on early. `after` (an earlier step's `id`, a list of
+them, or `[]`) takes a step out of that order: it runs beside the others once those are done, and
+the steps below don't wait for it. It works on any step. `manual`, `id` and `after` are for
+top-level steps, not steps inside `if`, `parallel` and the like.
+
+Starting such a script from a panel, with a preset or any button, opens its list. While a step
+waits, every panel whose dashboard uses the script says so, and a tap opens the list there. The
+list says which panel or person ticked a step. Panels held by the service lock can't tick steps
+unless the script is in its `allow` list. A server restart ends a run: start it again.
+
+When a smart plug takes over the job, replace the manual step with its `switch.set`.
 
 ## Run modes
 

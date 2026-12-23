@@ -857,3 +857,167 @@ describe('nextTime', () => {
     );
   });
 });
+
+describe('manual steps', () => {
+  const statuses = (key: string) => run(key)!.steps.map((s) => s.status);
+  const confirm = (key: string, step: number, origin = panelOrigin(), startedAt?: number) =>
+    router.execute(
+      {
+        entityId: sys(key),
+        capability: 'run',
+        action: 'confirm',
+        params: { step, startedAt: startedAt ?? run(key)!.startedAt! },
+      },
+      origin,
+    );
+  const script = (...steps: string[]) =>
+    write('scripts/s.yaml', lines('sequence:', ...steps.map((s) => `  ${s}`)));
+  const AMP_ON = 'action: switch.set, target: { entity: mixer/amp }, data: { on: true }';
+  const HOUSE_ON = 'action: switch.set, target: { entity: mixer/house }, data: { on: true }';
+
+  it('holds the steps after it until someone ticks it off', async () => {
+    script('- { manual: Turn on the desk, help: main/desk#turn-on }', `- { ${AMP_ON} }`);
+    setup();
+    expect(run('script.s')!.steps[0]).toEqual({
+      title: 'Turn on the desk',
+      status: 'waiting',
+      manual: true,
+      help: 'main/desk#turn-on',
+    });
+    await start('script.s');
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(statuses('script.s')).toEqual(['todo', 'waiting']);
+    expect(on('amp')).toBe(false);
+
+    expect(await confirm('script.s', 0)).toEqual({ ok: true });
+    await settle();
+    expect(on('amp')).toBe(true);
+    expect(run('script.s')).toMatchObject({ state: 'done', steps: [{ by: 'Stage left' }, {}] });
+    // A second panel's tap is no problem.
+    expect(await confirm('script.s', 0)).toEqual({ ok: true });
+  });
+
+  it('ticks itself off when `until` holds', async () => {
+    script(
+      `- { manual: Switch on the amp, until: "{{ state('mixer/amp') }}" }`,
+      `- { ${HOUSE_ON} }`,
+    );
+    setup();
+    await start('script.s');
+    await settle();
+    expect(run('script.s')!.steps[0]).toMatchObject({ status: 'todo', auto: true });
+    store.updateState('mixer', 'amp', 'switch', { on: true });
+    await settle();
+    expect(run('script.s')!.state).toBe('done');
+    expect(run('script.s')!.steps[0]).not.toHaveProperty('by');
+    expect(on('house')).toBe(true);
+  });
+
+  it('runs steps with `after` beside the others, once what they name is done', async () => {
+    script(
+      '- { id: desk, manual: Turn on the desk, after: [] }',
+      `- { ${AMP_ON}, after: desk }`,
+      `- { ${HOUSE_ON} }`,
+    );
+    setup();
+    expect(run('script.s')!.steps.map((s) => s.after)).toEqual([[], [0], undefined]);
+    await start('script.s');
+    await settle();
+    expect(statuses('script.s')).toEqual(['todo', 'waiting', 'done']);
+    expect([on('amp'), run('script.s')!.state]).toEqual([false, 'running']);
+    await confirm('script.s', 0);
+    await settle();
+    expect([on('amp'), run('script.s')!.state]).toEqual([true, 'done']);
+  });
+
+  it('ends without an optional step, which can still be ticked off', async () => {
+    script('- { manual: Check the batteries, optional: true }', `- { ${AMP_ON} }`);
+    setup();
+    await start('script.s');
+    await settle();
+    expect(run('script.s')!.state).toBe('done');
+    expect(statuses('script.s')).toEqual(['todo', 'done']);
+    await confirm('script.s', 0);
+    expect(run('script.s')).toMatchObject({ state: 'done', steps: [{ status: 'done' }, {}] });
+  });
+
+  it('leaves an optional step open that waits for the last step', async () => {
+    script(`- { id: amp, ${AMP_ON} }`, '- { manual: Listen, optional: true, after: amp }');
+    setup();
+    await start('script.s');
+    await settle();
+    expect(run('script.s')!.state).toBe('done');
+    expect(statuses('script.s')).toEqual(['done', 'todo']);
+  });
+
+  it('closes open steps when the run fails or is stopped', async () => {
+    script('- { manual: Turn on the desk, after: [] }', '- delay: 1s', `- { ${AMP_ON} }`);
+    setup();
+    device.failing.add('amp');
+    await start('script.s');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(run('script.s')!.state).toBe('failed');
+    expect(statuses('script.s')).toEqual(['waiting', 'done', 'failed']);
+    expect(await confirm('script.s', 0)).toMatchObject({ ok: false });
+
+    await vi.advanceTimersByTimeAsync(1);
+    await start('script.s');
+    await settle();
+    await router.execute(
+      { entityId: sys('script.s'), capability: 'run', action: 'stop' },
+      userOrigin,
+    );
+    await settle();
+    expect(run('script.s')!.state).toBe('cancelled');
+    expect(statuses('script.s')[0]).toBe('waiting');
+    expect(on('amp')).toBe(false);
+  });
+
+  it('refuses a tick meant for an earlier run, or for a step nobody has to do', async () => {
+    script('- { manual: Turn on the desk }', `- { ${AMP_ON} }`);
+    setup();
+    await start('script.s');
+    const startedAt = run('script.s')!.startedAt!;
+    expect(await confirm('script.s', 0, panelOrigin(), startedAt - 5)).toMatchObject({ ok: false });
+    expect(await confirm('script.s', 1)).toMatchObject({ ok: false });
+    expect(on('amp')).toBe(false);
+  });
+
+  it('keeps a locked panel from ticking steps off', async () => {
+    script('- { manual: Turn on the desk }');
+    setup();
+    await start('script.s');
+    lock.set(true);
+    expect(await confirm('script.s', 0)).toMatchObject({ ok: false, error: { code: 'locked' } });
+  });
+
+  it('reports ids, `after` and manual steps that can’t work', () => {
+    write(
+      'scripts/a.yaml',
+      lines('sequence:', '  - { manual: One, after: two }', '  - { id: two, manual: Two }'),
+    );
+    write('scripts/b.yaml', lines('sequence:', '  - parallel: [{ manual: Inside }]'));
+    write(
+      'scripts/c.yaml',
+      lines(
+        'sequence:',
+        '  - { id: x, manual: One, optional: true }',
+        '  - { delay: 1s, after: x }',
+      ),
+    );
+    write(
+      'scripts/d.yaml',
+      lines('sequence:', '  - { id: x, manual: One }', '  - { id: x, delay: 1s }'),
+    );
+    write('scripts/e.yaml', lines('sequence:', '  - { manual: One, help: main/nothing }'));
+    setup();
+    const found = service.issues().issues.map((i) => `${i.file}:${i.line} ${i.message}`);
+    expect(found).toEqual([
+      'scripts/a.yaml:2 after: no earlier step has the id "two"',
+      'scripts/b.yaml:2 "manual" only works on top-level steps, not inside another action',
+      'scripts/c.yaml:3 after: "x" is optional, so nothing can wait for it',
+      'scripts/d.yaml:3 Another step already has the id "x"',
+      'scripts/e.yaml:2 No help topic "main/nothing" (looked in help/)',
+    ]);
+  });
+});

@@ -7,7 +7,7 @@
  * screen shows which steps didn't finish, so one projector that won't wake is visible without
  * stopping the rest of the room.
  */
-import type { CommandOrigin, RunStepStatus } from '@enlighten/core';
+import type { CommandOrigin, RunState, RunStepStatus } from '@enlighten/core';
 import {
   actionKind,
   durationToMs,
@@ -16,6 +16,7 @@ import {
   type ChooseAction,
   type Condition,
   type IfAction,
+  type ManualAction,
   type ParallelAction,
   type RepeatAction,
   type SceneAction,
@@ -226,6 +227,8 @@ export async function runAction(env: RunEnv, action: Action): Promise<void> {
       const a = action as StopAction;
       throw new RunStopped(a.stop, a.error === true);
     }
+    case 'manual':
+      throw new ActionError('A manual step has to be a top-level step');
     default:
       throw new ActionError('Unknown action');
   }
@@ -245,41 +248,172 @@ async function runNested(env: RunEnv, actions: Action | Action[]): Promise<void>
   }
 }
 
+/** How a step's status changed: why it failed, or who ticked it off. */
+export type OnStep = (
+  index: number,
+  status: RunStepStatus,
+  detail?: { message?: string; by?: string },
+) => void;
+
+/** Manual steps that are open, by index; calling one ticks it off. */
+export type OpenSteps = Map<number, (by?: string) => void>;
+
+const noop = () => {};
+
 /**
  * Run a routine's top-level steps, reporting each one's status. Returns how many steps failed
  * without stopping the run.
+ *
+ * Steps run in order, each after everything before it, except:
+ *
+ * - a step with `after` runs beside the others, once the steps it names are done;
+ * - an optional manual step opens in its turn, but nothing waits for it.
+ *
+ * The first failure that stops the run stops every step in progress.
  */
 export async function runSteps(
-  env: RunEnv,
+  outer: RunEnv,
   actions: Action[],
-  onStep: (index: number, status: RunStepStatus, message?: string) => void,
+  onStep: OnStep,
+  open: OpenSteps = new Map(),
 ): Promise<number> {
   let failed = 0;
-  for (const [index, action] of actions.entries()) {
+  let ended: { error: unknown } | undefined;
+  /** Every step the run waits for is done. */
+  let complete = false;
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (outer.signal.aborted) abort();
+  outer.signal.addEventListener('abort', abort, { once: true });
+  const env: RunEnv = { ...outer, signal: controller.signal };
+
+  const end = (error: unknown): never => {
+    ended ??= { error };
+    abort();
+    throw error;
+  };
+
+  /** Open a manual step, and wait until it is ticked off or its `until` holds. */
+  const manual = async (index: number, action: ManualAction): Promise<void> => {
+    onStep(index, 'todo');
+    let by: string | undefined;
+    const { until } = action;
+    try {
+      await waitFor(
+        env,
+        until === undefined ? undefined : () => Boolean(template(env.ctx, until)),
+        undefined,
+        (done) => {
+          open.set(index, (who) => {
+            by = who;
+            done();
+          });
+          return [() => open.delete(index)];
+        },
+      );
+    } catch (error) {
+      // Nobody failed to do it: the run ended first. After a run that got to its end, an optional
+      // step stays open, so it can still be ticked off.
+      if (!complete) onStep(index, 'waiting');
+      throw error;
+    }
+    onStep(index, 'done', by === undefined ? {} : { by });
+  };
+
+  const step = async (index: number, action: Action): Promise<void> => {
     if (action.enabled === false) {
       onStep(index, 'skipped');
-      continue;
+      return;
     }
+    checkCancelled(env);
+    if (actionKind(action) === 'manual') return manual(index, action as ManualAction);
     onStep(index, 'doing');
     try {
       await runAction(env, action);
       onStep(index, 'done');
     } catch (error) {
       if (error instanceof RunStopped) {
-        onStep(index, error.failed ? 'failed' : 'done', error.failed ? error.message : undefined);
+        onStep(
+          index,
+          error.failed ? 'failed' : 'done',
+          error.failed ? { message: error.message } : undefined,
+        );
         throw error;
       }
       if (!(error instanceof ActionError)) {
         if (error instanceof RunCancelled) onStep(index, 'failed');
         throw error;
       }
-      onStep(index, 'failed', error.message);
+      onStep(index, 'failed', { message: error.message });
       if (!error.proceed && !action.continue_on_error) throw new RunStopped(error.message, true);
       env.ctx.log.warn(`${env.name}: ${error.message}; going on`);
       failed++;
     }
-  }
+  };
+
+  const ids = new Map(actions.flatMap((a, i) => (a.id === undefined ? [] : [[a.id, i] as const])));
+  const finished: Promise<void>[] = [];
+  const required: Promise<void>[] = [];
+  const optional: Promise<void>[] = [];
+  const opened: Promise<void>[] = [];
+  let before: Promise<void> = Promise.resolve();
+  actions.forEach((action, index) => {
+    const beside = action.after !== undefined;
+    const ready = beside
+      ? Promise.all(asList(action.after).map((id) => finished[ids.get(id) ?? -1])).then(noop)
+      : before;
+    const isOptional = isOptionalStep(action);
+    const run = ready.then(() => step(index, action)).catch(isOptional ? rethrow : end);
+    // Failures are reported through `ended`; these only say when to go on.
+    run.catch(noop);
+    finished[index] = run;
+    (isOptional ? optional : required).push(run);
+    // Registered after `step`, so it settles once the step has begun.
+    if (isOptional) opened.push(ready.then(noop));
+    if (!beside && !isOptional) before = run;
+  });
+  await Promise.allSettled(required);
+  await Promise.allSettled(opened);
+  outer.signal.removeEventListener('abort', abort);
+  complete = !ended && !outer.signal.aborted;
+  // What is still open was optional: stop watching it.
+  abort();
+  await Promise.allSettled(optional);
+  if (ended) throw ended.error;
   return failed;
+}
+
+const rethrow = (error: unknown): never => {
+  throw error;
+};
+
+/** A manual step the run doesn't wait for. */
+export function isOptionalStep(action: Action): boolean {
+  return (
+    actionKind(action) === 'manual' &&
+    (action as ManualAction).optional === true &&
+    action.enabled !== false
+  );
+}
+
+/** A step as its `run` state first shows it. */
+export function describeStep(action: Action, all: Action[]): RunState['steps'][number] {
+  const step = { title: describeAction(action).slice(0, 200), status: 'waiting' as const };
+  const after =
+    action.after === undefined
+      ? undefined
+      : asList(action.after)
+          .map((id) => all.findIndex((a) => a.id === id))
+          .filter((i) => i >= 0);
+  const manual = actionKind(action) === 'manual' ? (action as ManualAction) : undefined;
+  return {
+    ...step,
+    ...(after ? { after } : {}),
+    ...(manual ? { manual: true } : {}),
+    ...(manual?.optional ? { optional: true } : {}),
+    ...(manual?.until === undefined ? {} : { auto: true }),
+    ...(manual?.help === undefined ? {} : { help: manual.help }),
+  };
 }
 
 /** A step's title for the progress screen: its `alias`, else a plain description. */
@@ -302,6 +436,8 @@ export function describeAction(action: Action): string {
       return `Scene ${String(a.scene)}`;
     case 'stop':
       return 'Stop';
+    case 'manual':
+      return String(a.manual);
     case 'parallel':
       return 'Together';
     default:

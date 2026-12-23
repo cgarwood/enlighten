@@ -382,7 +382,8 @@ const MessageActions = {
 // --- run: something that runs steps, such as an automation or a script --------------------------
 
 export const RunStates = ['idle', 'running', 'done', 'failed', 'cancelled'] as const;
-export const RunStepStatuses = ['waiting', 'doing', 'done', 'failed', 'skipped'] as const;
+/** `todo`: a manual step that is open: someone has to do it and tick it off. */
+export const RunStepStatuses = ['waiting', 'doing', 'todo', 'done', 'failed', 'skipped'] as const;
 /**
  * A routine's progress. While it isn't running, `state` says how the last run ended (`idle`
  * before the first run) and `steps` keep that run's outcome, so a panel can show what happened.
@@ -408,6 +409,18 @@ const RunState = z.strictObject({
         status: z.enum(RunStepStatuses),
         /** Why it failed. */
         message: z.string().max(1_000).optional(),
+        /** A person does this one and ticks it off. */
+        manual: z.boolean().optional(),
+        /** The run doesn't wait for it. */
+        optional: z.boolean().optional(),
+        /** Manual, but ticks itself off when the server sees that it is done. */
+        auto: z.boolean().optional(),
+        /** Its guide: a help topic, with `#tab` to open at one of its tabs. */
+        help: z.string().max(200).optional(),
+        /** The steps it waits for, when that isn't simply the ones before it. */
+        after: z.array(z.number().int().min(0)).max(200).optional(),
+        /** Who ticked it off; absent when the server did. */
+        by: z.string().max(200).optional(),
       }),
     )
     .max(200),
@@ -415,6 +428,8 @@ const RunState = z.strictObject({
 const RunActions = {
   start: NoParams,
   stop: NoParams,
+  /** Tick off a manual step. `startedAt` names the run, so a late tap can't tick a newer one. */
+  confirm: z.strictObject({ step: z.number().int().min(0).max(199), startedAt: z.number() }),
 };
 
 // --- protocol capabilities: send and receive raw protocol messages -----------------------------

@@ -21,7 +21,12 @@ import path from 'node:path';
 import MarkdownIt from 'markdown-it';
 import { LineCounter, parseDocument } from 'yaml';
 import { slugify } from '@enlighten/core';
-import { HelpFrontMatter, type HelpTopic, type Issue } from '@enlighten/core/dashboard';
+import {
+  HelpFrontMatter,
+  type HelpTab,
+  type HelpTopic,
+  type Issue,
+} from '@enlighten/core/dashboard';
 
 export const HELP_DIR = 'help';
 const INCLUDE = /^[ \t]*!include[ \t]+(\S+)[ \t]*$/;
@@ -101,8 +106,39 @@ md.renderer.rules.image = (tokens, idx, options, env, self) => {
     const resolved = resolveRelative(fileOf(env), decode(src));
     token.attrSet('src', resolved ? `/api/dashboard-files/${encodeURI(resolved)}` : '');
   }
-  return renderImage(tokens, idx, options, env, self);
+  const image = renderImage(tokens, idx, options, env, self);
+  if (!(token.meta as { figure?: boolean } | null)?.figure || !token.children?.length) return image;
+  return `${image}<figcaption>${self.renderInline(token.children, options, env)}</figcaption>`;
 };
+
+// A picture in a paragraph of its own is a figure, with its text as the caption.
+md.core.ruler.push('figures', (state) => {
+  state.tokens.forEach((token, i) => {
+    const open = state.tokens[i - 1];
+    const close = state.tokens[i + 1];
+    const image = token.children?.length === 1 ? token.children[0] : undefined;
+    if (image?.type !== 'image' || open?.type !== 'paragraph_open' || !close) return;
+    open.tag = close.tag = 'figure';
+    open.hidden = close.hidden = false;
+    image.meta = { figure: true };
+  });
+});
+
+/**
+ * Each `##` section of a rendered topic, for a guide with tabs. What comes before the first one
+ * (less the title, which the guide shows itself) is repeated on every tab.
+ */
+function tabsOf(html: string): HelpTab[] {
+  // Raw HTML is off, so these tags only come from headings.
+  const sections = html.split(/(?=<h2>)/);
+  const intro = sections[0]?.startsWith('<h2>') ? '' : (sections.shift() ?? '');
+  const lead = intro.replace(/<h1>[\s\S]*?<\/h1>\s*/, '');
+  return sections.map((section) => {
+    const [, heading = '', body = ''] = /^<h2>([\s\S]*?)<\/h2>\s*([\s\S]*)$/.exec(section) ?? [];
+    const title = md.utils.unescapeAll(heading.replace(/<[^>]*>/g, ''));
+    return { id: slugify(title), title, html: lead + body };
+  });
+}
 
 /** Split off front matter. `bodyLine` is the 1-based line the body starts on. */
 function splitFrontMatter(text: string): {
@@ -188,6 +224,8 @@ class HelpLoader {
       order: front.order,
       pages: front.pages ?? [],
       html: rendered.html,
+      icon: front.icon,
+      tabs: front.tabs ? tabsOf(rendered.html) : undefined,
       file,
     };
   }

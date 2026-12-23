@@ -2,11 +2,20 @@
 # screen starts it and shows its progress; it runs on the server, so it keeps going if the
 # tablet sleeps. Each step's `alias` is what the progress screen shows.
 #
+# `manual` steps are for a person: the panel shows them in the list with a box to tick, and How
+# to opens their guide (help/equipment/). A step with `after` runs beside the others, waiting
+# only for the steps it names. When a smart plug takes over a job, replace its manual step.
+#
 # Written like a Home Assistant script: `action` is capability.action, `target.entity` an
 # alias from entities.yaml (or `device/key`), `data` the action's parameters.
 alias: Sunday service
 description: Full audio, stage lights, projector and ProPresenter, then walk-in.
 sequence:
+  - id: video-rack
+    manual: Switch on the video rack
+    help: equipment/video-rack#turn-on
+    after: [] # from the start, holding nothing up but the projector
+
   - alias: Powering stage rack
     action: switch.set
     target: { entity: stage-rack }
@@ -29,6 +38,7 @@ sequence:
     data: { on: true }
 
   - alias: Starting the projector
+    after: video-rack
     sequence:
       - action: power.set
         target: { entity: projector }
@@ -38,10 +48,16 @@ sequence:
       - wait_template: "{{ state('projector') == 'on' }}"
         timeout: 90s
 
-  - alias: Waking ProPresenter
+  - id: wake
+    alias: Waking ProPresenter
     action: power.set
     target: { entity: pp-audience }
     data: { state: 'on' }
+
+  - manual: Sign in to ProPresenter
+    help: equipment/sign-in
+    after: wake
+    until: "{{ state('pp-audience') == 'on' }}" # ticks itself off
 
   - alias: Walk-in scene and lights
     parallel:
@@ -51,3 +67,7 @@ sequence:
       - action: switch.set
         target: { entity: walk-in }
         data: { on: true }
+
+  - manual: Check the wireless mic batteries
+    help: equipment/wireless-mics#turn-on
+    optional: true # the room is ready without it

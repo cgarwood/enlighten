@@ -32,6 +32,7 @@ import {
   type RunState,
 } from '@enlighten/core';
 import {
+  actionKind,
   AutomationConfig,
   SceneConfig,
   ScriptConfig,
@@ -52,6 +53,7 @@ import {
   type RefTable,
 } from '@enlighten/core/dashboard';
 import type { RawCommand } from '../commands/router.ts';
+import { HELP_DIR, helpTopicId } from '../dashboards/help.ts';
 import { diskFs, overlayFs, type DashboardFs } from '../dashboards/service.ts';
 import { loadYaml, SourceRegistry, YamlError } from '../dashboards/yaml.ts';
 import type { Logger } from '../logger.ts';
@@ -59,6 +61,7 @@ import type { StateStore } from '../state/store.ts';
 import { whyConditionsFail } from './conditions.ts';
 import { asList, withVars, type EngineContext } from './context.ts';
 import { Routine } from './routine.ts';
+import { isOptionalStep } from './runner.ts';
 import type { ServiceLock } from './service-lock.ts';
 import {
   SYSTEM_DEVICE_ID,
@@ -77,8 +80,8 @@ const FOLDERS: Record<ItemKind, string> = {
   scene: 'scenes',
 };
 export const LOCK_FILE = 'service-lock.yaml';
-/** Folders and files this service reads; changes elsewhere are the dashboards' business. */
-const WATCHED = [...Object.values(FOLDERS), LOCK_FILE, 'entities.yaml', 'entities.yml'];
+/** Folders and files this service reads (help only to check that steps' guides exist); changes elsewhere are the dashboards' business. */
+const WATCHED = [...Object.values(FOLDERS), HELP_DIR, LOCK_FILE, 'entities.yaml', 'entities.yml'];
 
 type Parsed =
   | { kind: 'automation'; config: AutomationConfig }
@@ -278,6 +281,11 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
           if (command.action === 'stop') {
             live.routine.stop();
             return { ok: true };
+          }
+          if (command.action === 'confirm') {
+            const { step, startedAt } = command.params;
+            const who = by.kind === 'client' ? by.actor?.name : undefined;
+            return live.routine.confirm(step, startedAt, who);
           }
           // Starting by hand skips the automation's conditions, as in Home Assistant.
           return live.routine.start(by, 'started by hand');
@@ -545,6 +553,7 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
 
     const aliases = builtInAliases([...items.keys()]);
     this.#checkRefs(raws, registry, issues, this.#tableWith({ ...aliases, ...userAliases }));
+    this.#checkHelp(items, raws, issue, fs);
     return { items, issues, kept: keptIssues, fileKeys, aliases, userAliases, lockConfig };
   }
 
@@ -619,10 +628,49 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
       return ok ? { kind, config, commands } : undefined;
     }
     checkActions(result.data, raw);
+    const stepsKey = kind === 'automation' ? 'actions' : 'sequence';
+    const rawSteps = isPlainObject(raw) ? raw[stepsKey] : undefined;
+    checkSteps(
+      asList((result.data as Record<string, unknown>)[stepsKey] as Action | Action[]),
+      (index, key, message) => {
+        const node = Array.isArray(rawSteps) ? (rawSteps[index] as unknown) : rawSteps;
+        issue('error', message, file, isPlainObject(node) ? node : undefined, key);
+        ok = false;
+      },
+    );
     if (!ok) return undefined;
     return kind === 'automation'
       ? { kind, config: result.data as AutomationConfig }
       : { kind: 'script', config: result.data as z.infer<typeof ScriptConfig> };
+  }
+
+  /** Manual steps whose guide isn't there. */
+  #checkHelp(
+    items: Map<string, Item>,
+    raws: Map<string, unknown>,
+    issue: (
+      severity: Issue['severity'],
+      message: string,
+      file: string,
+      node?: object,
+      key?: string,
+    ) => void,
+    fs: DashboardFs,
+  ): void {
+    const topics = new Set(helpFiles(fs).map(helpTopicId));
+    const visit = (node: unknown, file: string): void => {
+      if (Array.isArray(node)) return node.forEach((n) => visit(n, file));
+      if (!isPlainObject(node)) return;
+      if (typeof node.manual === 'string' && typeof node.help === 'string') {
+        const topic = node.help.split('#')[0]!;
+        if (!topics.has(topic)) {
+          issue('warning', `No help topic "${topic}" (looked in help/)`, file, node, 'help');
+        }
+        return;
+      }
+      Object.values(node).forEach((n) => visit(n, file));
+    };
+    for (const file of new Set([...items.values()].map((i) => i.file))) visit(raws.get(file), file);
   }
 
   /** Entity references that don't resolve, and templates that don't compile. */
@@ -909,6 +957,57 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
 }
 
 const sameItem = (a: Item, b: Item | undefined) => a.json === b?.json && a.name === b.name;
+
+/**
+ * What the schema can't say about top-level steps: `id`s are unique, `after` names earlier steps
+ * something can wait for, and `manual`, `id` and `after` aren't used inside other actions.
+ */
+function checkSteps(
+  steps: Action[],
+  problem: (index: number, key: string, message: string) => void,
+): void {
+  const seen = new Map<string, Action>();
+  const nested = (node: unknown): string | undefined => {
+    if (Array.isArray(node)) return node.map(nested).find(Boolean);
+    if (!isPlainObject(node)) return undefined;
+    if (actionKind(node)) {
+      const key = ['manual', 'id', 'after'].find((k) => Object.hasOwn(node, k));
+      if (key) return key;
+    }
+    return inside(node);
+  };
+  const inside = (node: Record<string, unknown>) =>
+    Object.entries(node)
+      .filter(([key]) => key !== 'data' && key !== 'target')
+      .map(([, value]) => nested(value))
+      .find(Boolean);
+  steps.forEach((step, index) => {
+    const key = inside(step as unknown as Record<string, unknown>);
+    if (key) {
+      problem(index, 'alias', `"${key}" only works on top-level steps, not inside another action`);
+    }
+    for (const id of asList(step.after)) {
+      const target = seen.get(id);
+      if (!target) problem(index, 'after', `after: no earlier step has the id "${id}"`);
+      else if (isOptionalStep(target)) {
+        problem(index, 'after', `after: "${id}" is optional, so nothing can wait for it`);
+      }
+    }
+    if (step.id === undefined) return;
+    if (seen.has(step.id)) problem(index, 'id', `Another step already has the id "${step.id}"`);
+    seen.set(step.id, step);
+  });
+}
+
+/** Every help topic's file. */
+function helpFiles(fs: DashboardFs, dir = HELP_DIR): string[] {
+  return fs.list(dir).flatMap((name) => {
+    const child = `${dir}/${name}`;
+    if (name.startsWith('_')) return [];
+    if (fs.isDir(child)) return helpFiles(fs, child);
+    return /\.md$/i.test(name) ? [child] : [];
+  });
+}
 
 /** Config files under a folder, without the pieces for `!include`. */
 function yamlIn(fs: DashboardFs, dir: string): string[] {

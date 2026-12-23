@@ -13,7 +13,7 @@ import type {
   UserInfo,
   UserRole,
 } from '@enlighten/core';
-import type { Issue, ResolvedDashboard } from '@enlighten/core/dashboard';
+import type { HelpGuide, Issue, ResolvedDashboard } from '@enlighten/core/dashboard';
 
 export interface DeviceInfo {
   id: string;
@@ -139,6 +139,10 @@ export const api = {
   ) => request<DeviceInfo>('PUT', `/api/devices/${id}`, body),
   deviceUsage: (id: string) => request<DeviceUse[]>('GET', `/api/devices/${id}/usage`),
   deleteDevice: (id: string) => request<void>('DELETE', `/api/devices/${id}`),
+
+  /** One help topic, as the guide of a step someone does by hand. */
+  helpGuide: (topic: string) =>
+    request<HelpGuide>('GET', `/api/help/${topic.split('/').map(encodeURIComponent).join('/')}`),
 
   dashboards: () => request<DashboardSummary[]>('GET', '/api/dashboards'),
   dashboard: (id: string, signal?: AbortSignal) =>

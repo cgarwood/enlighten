@@ -316,6 +316,13 @@ const actionBase = {
   enabled: z.boolean().optional(),
   /** Go on with the next action when this one fails. */
   continue_on_error: z.boolean().optional(),
+  /** A name for `after`. Top-level steps only. */
+  id: Id.optional(),
+  /**
+   * Run beside the other steps, once these earlier ones are done (`[]`: from the start), instead
+   * of after everything before it. The steps after it don't wait for it. Top-level steps only.
+   */
+  after: oneOrMany(Id).optional(),
 };
 
 const waitBase = {
@@ -377,12 +384,21 @@ export interface StopAction {
   stop: string;
   error?: boolean | undefined;
 }
+/** Something a person does, and ticks off on a panel. Top-level steps only. */
+export interface ManualAction {
+  manual: string;
+  help?: string | undefined;
+  until?: string | undefined;
+  optional?: boolean | undefined;
+}
 export type ConditionAction = Exclude<Condition, string>;
 
 interface ActionCommon {
   alias?: string | undefined;
   enabled?: boolean | undefined;
   continue_on_error?: boolean | undefined;
+  id?: string | undefined;
+  after?: string | string[] | undefined;
 }
 
 export type Action = ActionCommon &
@@ -398,6 +414,7 @@ export type Action = ActionCommon &
     | SequenceAction
     | SceneAction
     | StopAction
+    | ManualAction
     | ConditionAction
   );
 
@@ -468,6 +485,21 @@ const ACTION_KINDS: [key: string, schema: () => z.ZodType][] = [
   [
     'stop',
     () => z.strictObject({ ...actionBase, stop: z.string(), error: z.boolean().optional() }),
+  ],
+  [
+    'manual',
+    () =>
+      z.strictObject({
+        ...actionBase,
+        /** What to do, e.g. "Switch on the video rack". */
+        manual: z.string().min(1).max(200),
+        /** The help topic that shows how, e.g. `equipment/sound#turn-on`. */
+        help: z.string().min(1).max(200).optional(),
+        /** Ticks itself off when this is true. */
+        until: Template.optional(),
+        /** The run doesn't wait for it, and can end without it. */
+        optional: z.boolean().optional(),
+      }),
   ],
   // An inline condition stops the run (quietly, as done) when it is false.
   ['condition', () => Condition],

@@ -12,13 +12,21 @@
  * so one projector that won't wake doesn't stop the rest of the room.
  */
 import { reactive, ref, watch } from 'vue';
-import type { EntityId, RunState } from '@enlighten/core';
+import type { EntityId, RunState, RunStepStatus } from '@enlighten/core';
 import { durationMs, evaluateBoolean, type WidgetScope } from '@enlighten/core/dashboard';
 import { failureFor, live, sendCommand, serverNow } from '../lib/live.ts';
 import { commandFailure, commandPending, type SentCommand } from './feedback.ts';
-import type { DashboardRuntime, FollowRequest, SequenceRequest } from './runtime.ts';
+import {
+  hasManualSteps,
+  type DashboardRuntime,
+  type FollowRequest,
+  type SequenceRequest,
+} from './runtime.ts';
 
-export type StepStatus = 'waiting' | 'doing' | 'done' | 'failed';
+/** One line of the progress screen; the rest of the keys come from a script (see `RunState`). */
+export type SequenceStep = Omit<RunState['steps'][number], 'status'> & {
+  status: Exclude<RunStepStatus, 'skipped'>;
+};
 
 export interface Sequence {
   title: string;
@@ -27,7 +35,11 @@ export interface Sequence {
   page: string | undefined;
   /** The preset's accent colour, for the progress screen. */
   color: string | undefined;
-  steps: { title: string; status: StepStatus }[];
+  steps: SequenceStep[];
+  /** Some steps are for a person to do and tick off. */
+  manual?: boolean | undefined;
+  /** Which run of the script this is. */
+  startedAt?: number | undefined;
   state: 'running' | 'done' | 'failed' | 'cancelled';
   /** Why it failed, when the server says. */
   message?: string | undefined;
@@ -123,7 +135,7 @@ export function useSequencer(
     const sequence = reactive<Sequence>({
       title: request.title,
       note: request.note,
-      openLabel: request.openLabel ?? 'Open dashboard',
+      openLabel: request.openLabel ?? (request.page ? 'Open dashboard' : 'Hide'),
       page: request.page,
       color: request.color,
       steps: [],
@@ -134,9 +146,12 @@ export function useSequencer(
     visible.value = true;
     // A run that started after this (with some slack for clocks) is the one asked for.
     const after = serverNow() - 2_000;
-    let ours = false;
+    let ours = request.join === true;
+    let begun = false;
     const runState = () => live.entities.get(request.entityId)?.state.run as RunState | undefined;
-    sendCommand({ entityId: request.entityId, capability: 'run', action: 'start', params: {} });
+    if (!request.join) {
+      sendCommand({ entityId: request.entityId, capability: 'run', action: 'start', params: {} });
+    }
 
     // `immediate` can finish before `watch` returns, so stopping is deferred until it has.
     const watching: { stop?: () => void } = {};
@@ -153,9 +168,11 @@ export function useSequencer(
         // Already running (e.g. started from another panel): follow that run.
         if (state.state === 'running' || (state.startedAt ?? 0) >= after) ours = true;
         sequence.steps = state.steps.map((step) => ({
-          title: step.title,
+          ...step,
           status: !ours ? 'waiting' : step.status === 'skipped' ? 'done' : step.status,
         }));
+        sequence.manual = hasManualSteps(state);
+        sequence.startedAt = state.startedAt;
         if (!ours) {
           if (failure) {
             sequence.state = 'failed';
@@ -164,9 +181,20 @@ export function useSequencer(
           }
           return;
         }
-        if (state.state === 'running' || state.state === 'idle') return;
+        if (state.state === 'idle') {
+          // It was running, and the server knows nothing of it: it restarted.
+          if (sequence.startedAt === undefined && begun) {
+            sequence.state = 'failed';
+            sequence.message = 'Enlighten restarted. Start it again.';
+          }
+          return;
+        }
+        begun = true;
         sequence.state = state.state;
         sequence.message = state.message;
+        if (state.state === 'running') return;
+        // Optional steps can still be ticked off, so keep the list up, and up to date.
+        if (sequence.manual) return;
         stop();
         if (state.state === 'done') {
           void sleep(FINISHED_PAUSE_MS).then(() => {
@@ -177,6 +205,13 @@ export function useSequencer(
       { immediate: true, deep: true },
     );
     if (finished) watching.stop();
+  }
+
+  /** Tick off a step someone has done. */
+  function confirm(step: number) {
+    const { entityId, startedAt } = current.value ?? {};
+    if (!entityId || startedAt === undefined) return;
+    sendCommand({ entityId, capability: 'run', action: 'confirm', params: { step, startedAt } });
   }
 
   function cancel() {
@@ -198,7 +233,16 @@ export function useSequencer(
     if (page) runtime.navigate(page);
   }
 
-  return { current, visible, start, follow, cancel, open, show: () => (visible.value = true) };
+  return {
+    current,
+    visible,
+    start,
+    follow,
+    confirm,
+    cancel,
+    open,
+    show: () => (visible.value = true),
+  };
 }
 
 export type Sequencer = ReturnType<typeof useSequencer>;

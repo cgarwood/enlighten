@@ -1091,6 +1091,16 @@ button.logo {
   color: var(--text);
   cursor: pointer;
 }
+.topbar .conn.waiting-for-you {
+  height: 48px;
+  max-width: 420px;
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
 .topbar .conn .spin,
 .dash .notice .spin {
   width: 14px;
@@ -1813,6 +1823,12 @@ button.logo {
   margin: 0 0 12px;
   padding-left: 26px;
 }
+.help-body ul {
+  list-style: disc;
+}
+.help-body ol {
+  list-style: decimal;
+}
 .help-body li {
   margin-bottom: 6px;
 }
@@ -2524,4 +2540,343 @@ button.logo {
 .live-btn:active,
 .live-btn.down {
   transform: scale(0.96);
+}
+
+/* ---------- A script's list, with steps for a person to tick off ---------- */
+
+.checklist,
+.guide {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.checklist {
+  z-index: 6;
+}
+.guide {
+  position: absolute;
+  inset: 0;
+}
+.cl-panel,
+.guide-panel {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--line-2);
+  border-radius: 26px;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+}
+.cl-panel {
+  width: min(760px, 100%);
+  height: min(756px, 100%);
+  padding: 22px 28px 20px;
+}
+.cl-head,
+.guide-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.cl-head .grow,
+.guide-head .grow {
+  flex: 1;
+  min-width: 0;
+}
+.cl-head h2,
+.guide-head h2 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.cl-head .sub {
+  color: var(--muted);
+  font-size: 15px;
+  margin-top: 3px;
+}
+.cl-ic {
+  width: 54px;
+  height: 54px;
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--c, var(--c-power));
+  background: color-mix(in srgb, var(--c, var(--c-power)) 16%, transparent);
+}
+.cl-bar {
+  height: 8px;
+  margin: 16px 0 10px;
+  border-radius: 4px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.cl-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--on);
+  transition: width 0.4s;
+}
+.cl-legend {
+  display: flex;
+  gap: 22px;
+  margin-bottom: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.cl-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.cl-legend svg.i {
+  width: 15px;
+  height: 15px;
+}
+.cl-legend .you svg.i {
+  color: var(--warn);
+}
+.cl-steps {
+  flex: 1;
+  margin: 0 -8px;
+  padding: 0 8px;
+  list-style: none;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--surface-3) transparent;
+}
+.cl-step {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 54px;
+  padding: 4px 10px;
+  border-radius: 16px;
+}
+.cl-step + .cl-step {
+  margin-top: 4px;
+}
+.cl-step.manual {
+  background: color-mix(in srgb, var(--warn) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--warn) 28%, transparent);
+}
+.cl-step.manual.done {
+  background: none;
+  border-color: transparent;
+}
+.cl-mark {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 2px solid var(--dim);
+  background: none;
+  color: transparent;
+  padding: 0;
+}
+.cl-step:not(.done, .failed) .cl-mark svg.i {
+  visibility: hidden;
+}
+.cl-mark svg.i {
+  width: 18px;
+  height: 18px;
+  stroke-width: 3;
+}
+button.cl-mark {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  border-color: var(--warn);
+  cursor: pointer;
+}
+.cl-step.doing .cl-mark {
+  border-color: var(--warn);
+  border-top-color: transparent;
+  animation: dash-spin 0.8s linear infinite;
+}
+.cl-step.done .cl-mark {
+  background: var(--on);
+  border-color: var(--on);
+  color: var(--mark-ink, #000);
+}
+.cl-step.failed .cl-mark {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--mark-ink, #000);
+}
+.cl-step.failed .cl-txt span,
+.cl-head .sub.failed {
+  color: var(--danger);
+}
+.cl-step.waiting button.cl-mark {
+  border-color: var(--dim);
+  opacity: 0.5;
+}
+.cl-txt {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.35;
+}
+.cl-txt b {
+  display: block;
+  font-size: 17px;
+  font-weight: 600;
+}
+.cl-txt span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.cl-step.waiting .cl-txt b {
+  color: var(--muted);
+}
+.cl-step.done .cl-txt span {
+  color: var(--on);
+}
+.cl-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+}
+.cl-tag svg.i {
+  width: 13px;
+  height: 13px;
+}
+.cl-step.done .cl-tag {
+  opacity: 0.5;
+}
+.btn.cl-how {
+  --c: var(--warn);
+  min-height: 44px;
+  padding: 0 14px;
+  font-size: 14px;
+}
+.btn.cl-how svg.i {
+  width: 18px;
+  height: 18px;
+  color: var(--warn);
+}
+.cl-failure {
+  margin: 12px 0 0;
+  color: var(--danger);
+}
+.cl-foot {
+  display: flex;
+  gap: 12px;
+  margin-top: 16px;
+}
+.cl-foot .btn {
+  flex: 1;
+  text-decoration: none;
+}
+.cl-foot .btn.solid {
+  --c: var(--on);
+}
+
+/* ---------- Equipment guide ---------- */
+
+.guide-panel {
+  width: min(1000px, 100%);
+  height: min(720px, 100%);
+  overflow: hidden;
+}
+.guide-head {
+  padding: 20px 22px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.guide-head .seg .btn {
+  white-space: nowrap;
+}
+.guide-head .cl-ic {
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
+}
+.guide-head .label {
+  margin-bottom: 2px;
+}
+.guide-head .help-close {
+  position: static;
+}
+.guide-body {
+  flex: 1;
+  min-height: 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--surface-3) transparent;
+  padding: 26px 48px;
+  font-size: 18px;
+}
+.guide-body figure {
+  margin: 6px 0 22px;
+  max-width: 620px;
+}
+.guide-body figure img {
+  display: block;
+  width: 100%;
+  border-radius: 16px;
+  border: 1px solid var(--line-2);
+}
+.guide-body figcaption {
+  margin-top: 8px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.guide-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 22px;
+  border-top: 1px solid var(--line);
+}
+.guide-foot span {
+  flex: 1;
+  color: var(--muted);
+}
+.guide-foot .btn {
+  min-height: 52px;
+}
+.guide-foot .btn.solid {
+  --c: var(--on);
+}
+/* The guide's heading already says it. */
+.guide-body > h1:first-child {
+  display: none;
+}
+.bp-phone .cl-panel {
+  padding: 18px 14px 14px;
+}
+.bp-phone .cl-tag {
+  display: none;
+}
+.bp-phone .btn.cl-how {
+  padding: 0 10px;
+}
+.bp-phone .guide-head {
+  flex-wrap: wrap;
+  padding: 14px;
+}
+.bp-phone .guide-head .seg {
+  order: 1;
+  width: 100%;
+}
+.bp-phone .guide-body {
+  padding: 18px;
+}
+.bp-phone .guide-foot span {
+  display: none;
+}
+.bp-phone .guide-foot .btn {
+  flex: 1;
 }

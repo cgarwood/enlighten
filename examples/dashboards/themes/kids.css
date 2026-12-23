@@ -349,3 +349,23 @@
 .help-body {
   color: #2c4a5f;
 }
+
+/* ---------- Checklists and their guides ---------- */
+
+.checklist,
+.guide {
+  background: rgba(18, 50, 74, 0.28);
+}
+.cl-panel,
+.guide-panel {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: #fff;
+  box-shadow: 0 30px 80px -20px rgba(18, 50, 74, 0.6);
+}
+.guide-panel {
+  background: rgba(255, 255, 255, 0.97);
+}
+.cl-step.manual:not(.done) {
+  background: rgba(255, 237, 213, 0.7);
+  border-color: rgba(251, 146, 60, 0.45);
+}

@@ -123,7 +123,9 @@ function describeRun(state: RunState | undefined): string {
   const when = state.endedAt ?? state.startedAt;
   const at = when ? ` ${dateTime(when)}` : '';
   if (state.state === 'running') {
-    const done = state.steps.filter((s) => s.status !== 'waiting' && s.status !== 'doing').length;
+    const done = state.steps.filter((s) => !['waiting', 'doing', 'todo'].includes(s.status)).length;
+    const todo = state.steps.find((s) => s.status === 'todo' && !s.optional);
+    if (todo) return `Waiting for someone: ${todo.title}`;
     return `Running · step ${Math.min(done + 1, state.steps.length)} of ${state.steps.length}`;
   }
   return `${STATE_LABEL[state.state]}${at}${state.message ? ` · ${state.message}` : ''}`;
@@ -137,6 +139,7 @@ function toggleSteps(key: string) {
 const STEP_MARK: Record<RunState['steps'][number]['status'], string> = {
   waiting: '·',
   doing: '…',
+  todo: '☐',
   done: '✓',
   failed: '✕',
   skipped: '–',

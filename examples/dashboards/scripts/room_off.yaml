@@ -13,7 +13,8 @@ sequence:
     action: trigger.fire
     target: { entity: release-all }
     continue_on_error: true
-  - alias: Projector off
+  - id: projector
+    alias: Projector off
     action: power.set
     target: { entity: projector }
     data: { state: 'off' }
@@ -24,3 +25,10 @@ sequence:
     action: switch.set
     target: { entity: [stage-rack, nx-wing] }
     data: { on: false }
+  # Jobs for a person, beside the steps above (see sunday_service.yaml).
+  - manual: Put the wireless mics on charge
+    help: equipment/wireless-mics#put-away
+    after: []
+  - manual: Switch off the video rack
+    help: equipment/video-rack#turn-off
+    after: projector

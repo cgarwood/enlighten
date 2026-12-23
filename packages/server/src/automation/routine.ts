@@ -6,7 +6,7 @@ import type { CommandOrigin, CommandResult, RunState } from '@enlighten/core';
 import type { Action, RunMode } from '@enlighten/core/automation';
 import { originLabel } from '../commands/router.ts';
 import { withVars, type EngineContext } from './context.ts';
-import { describeAction, RunCancelled, RunStopped, runSteps } from './runner.ts';
+import { describeStep, RunCancelled, RunStopped, runSteps, type OpenSteps } from './runner.ts';
 
 export interface RoutineOptions {
   /** Its entity key, e.g. `script.room_on`; also the origin of its commands. */
@@ -24,6 +24,8 @@ type Vars = Record<string, unknown>;
 
 interface Run {
   controller: AbortController;
+  /** Manual steps waiting for someone. */
+  open: OpenSteps;
   done: Promise<void>;
 }
 
@@ -39,7 +41,7 @@ const busy = (message: string): CommandResult => ({
 export class Routine {
   readonly key: string;
   readonly #options: RoutineOptions;
-  readonly #titles: string[];
+  readonly #steps: RunState['steps'];
   readonly #runs = new Set<Run>();
   readonly #queue: { origin: CommandOrigin; reason: string; vars: Vars | undefined }[] = [];
   /** The run whose progress is published. */
@@ -50,12 +52,10 @@ export class Routine {
   constructor(options: RoutineOptions, previous?: RunState) {
     this.key = options.key;
     this.#options = options;
-    this.#titles = options.actions.map(describeAction);
+    this.#steps = options.actions.map((action) => describeStep(action, options.actions));
     // A reloaded routine keeps showing how its last run ended.
     this.#state =
-      previous?.state === 'running' || !previous
-        ? { state: 'idle', steps: this.#titles.map((title) => ({ title, status: 'waiting' })) }
-        : previous;
+      previous?.state === 'running' || !previous ? { state: 'idle', steps: this.#steps } : previous;
     options.publish(this.#state);
   }
 
@@ -123,6 +123,36 @@ export class Routine {
     this.#cancelRuns();
   }
 
+  /** Someone ticked off a manual step of the run that began at `startedAt`. */
+  confirm(step: number, startedAt: number, by: string | undefined): CommandResult {
+    const gone: CommandResult = {
+      ok: false,
+      error: { code: 'invalid_params', message: 'That step isn’t open any more' },
+    };
+    const state = this.#state;
+    const current = state.steps[step];
+    if (state.startedAt !== startedAt || !current?.manual) return gone;
+    // Two panels, or a second tap.
+    if (current.status === 'done') return { ok: true };
+    if (current.status !== 'todo') return gone;
+    const who = by?.slice(0, 200);
+    const tick = this.#shown?.open.get(step);
+    if (tick) tick(who);
+    // Ticked a moment ago, or seen to be done; the run is about to say so.
+    else if (state.state === 'running') return { ok: true };
+    else {
+      // An optional step can still be ticked off after the run has ended.
+      const steps = state.steps.map((s, i) =>
+        i === step ? { ...s, status: 'done' as const, ...(who ? { by: who } : {}) } : s,
+      );
+      this.#publish({ ...state, steps });
+    }
+    this.#options.ctx.log.info(
+      `${this.#options.name}: "${current.title}" ticked off${who ? ` by ${who}` : ''}`,
+    );
+    return { ok: true };
+  }
+
   /** Resolves when nothing is running or queued (for tests and shutdown). */
   async idle(): Promise<void> {
     while (this.#runs.size > 0) await Promise.all([...this.#runs].map((r) => r.done));
@@ -151,9 +181,9 @@ export class Routine {
     const { key, name, actions } = this.#options;
     const ctx = withVars(this.#options.ctx, vars);
     const controller = new AbortController();
-    const steps: RunState['steps'] = this.#titles.map((title) => ({ title, status: 'waiting' }));
+    const steps: RunState['steps'] = this.#steps.map((step) => ({ ...step }));
     const startedAt = Date.now();
-    const run: Run = { controller, done: Promise.resolve() };
+    const run: Run = { controller, open: new Map(), done: Promise.resolve() };
     this.#runs.add(run);
     this.#shown = run;
     const about = { startedAt, reason: this.#why(origin, reason) };
@@ -185,11 +215,14 @@ export class Routine {
             name,
           },
           actions,
-          (index, status, message) => {
-            steps[index]!.status = status;
-            if (message) steps[index]!.message = message.slice(0, MAX_TEXT);
+          (index, status, { message, by } = {}) => {
+            const step = steps[index]!;
+            step.status = status;
+            if (message) step.message = message.slice(0, MAX_TEXT);
+            if (by) step.by = by;
             show({ state: 'running' });
           },
+          run.open,
         );
         if (failed > 0) {
           state = 'failed';
