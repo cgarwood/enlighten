@@ -1,0 +1,21 @@
+# Kids theater off: the "All off" button on its standby screen. A script rather than a list of
+# actions on the button, because the rack has to wait until the amplifiers are off.
+alias: Kids theater off
+mode: restart
+sequence:
+  # No `continue_on_error`: if the amplifiers may still be on, leave the rack alone.
+  - alias: Amplifiers off
+    action: switch.set
+    target: { entity: amp-rack }
+    data: { on: false }
+  - alias: Projector off
+    action: power.set
+    target: { entity: projector }
+    data: { state: 'off' }
+    continue_on_error: true
+  - alias: Letting the amplifiers drain
+    delay: 10s
+  - alias: Rack off
+    action: switch.set
+    target: { entity: stage-rack }
+    data: { on: false }

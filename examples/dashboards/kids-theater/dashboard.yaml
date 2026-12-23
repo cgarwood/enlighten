@@ -40,10 +40,7 @@ standby:
     icon: power
     color: $danger
     confirm: Turn everything off?
-    tap:
-      - { action: call, entity: projector, call: power.set, params: { state: 'off' } }
-      - { action: call, entity: stage-rack, call: switch.set, params: { on: false } }
-      - { action: call, entity: amp-rack, call: switch.set, params: { on: false } }
+    tap: { action: call, entity: script.kids_off, call: run.start }
   width: 520
   widgets:
     - type: light

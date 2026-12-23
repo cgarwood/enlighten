@@ -7,17 +7,26 @@
 alias: Sunday service
 description: Full audio, stage lights, projector and ProPresenter, then walk-in.
 sequence:
-  - alias: Powering audio rack
+  - alias: Powering stage rack
     action: switch.set
-    target: { entity: amp-rack }
+    target: { entity: stage-rack }
     data: { on: true }
 
   - alias: Powering lighting rig
     action: switch.set
-    target: { entity: [stage-rack, nx-wing] }
+    target: { entity: nx-wing }
     data: { on: true }
     # The NX-Wing's smart plug is optional; go on if it doesn't answer.
     continue_on_error: true
+
+  # The amplifiers come on last of the sound gear, once what feeds them has settled, so nothing
+  # thumps through the speakers. If the stage rack fails, the run stops before this.
+  - alias: Letting the stage rack settle
+    delay: 10s
+  - alias: Powering amplifiers
+    action: switch.set
+    target: { entity: amp-rack }
+    data: { on: true }
 
   - alias: Starting the projector
     sequence:

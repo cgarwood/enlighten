@@ -117,12 +117,14 @@ does.
 alias: Room off
 mode: restart
 sequence:
-  - alias: Releasing lighting looks # shown on the progress screen
-    action: trigger.fire
-    target: { entity: release-all }
-  - delay: 5s
-  - action: switch.set
-    target: { entity: [stage-rack, amp-rack] }
+  - alias: Amplifiers off # shown on the progress screen; amplifiers go off first, on last
+    action: switch.set
+    target: { entity: amp-rack }
+    data: { on: false }
+  - delay: 10s
+  - alias: Racks off
+    action: switch.set
+    target: { entity: stage-rack }
     data: { on: false }
 ```
 
