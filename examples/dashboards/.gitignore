@@ -1,4 +1,4 @@
-# Room photos and logos are site-specific: keep them out of the repository.
+# Photos and logos of a real room stay out of the repository. logo.svg is a neutral stand-in.
 *.jpg
 *.jpeg
 *.png

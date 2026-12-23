@@ -86,8 +86,8 @@ what each role can do.
 | `ENLIGHTEN_DB`              | `data/enlighten.db`         | SQLite file holding the device configuration.                                                                                              |
 | `ENLIGHTEN_DASHBOARDS`      | `data/dashboards`           | Config folder: dashboards, automations, scripts, scenes, help. Demo mode uses `data/demo-dashboards`.                                      |
 | `ENLIGHTEN_MODULES`         | `data/companion-modules`    | Installed [Companion modules](drivers/companion-module/README.md).                                                                         |
-| `ENLIGHTEN_SITE_NAME`       | `Example Church`      | Site name, used when the database is created.                                                                                              |
-| `ENLIGHTEN_ROOM_NAME`       | `Main Auditorium`           | Room name, used when the database is created.                                                                                              |
+| `ENLIGHTEN_SITE_NAME`       | `My Site`                   | Site name, used when the database is created.                                                                                              |
+| `ENLIGHTEN_ROOM_NAME`       | `Main Room`                 | Room name, used when the database is created.                                                                                              |
 | `ENLIGHTEN_WEB_DIR`         | `apps/web/dist`             | Built web app to serve.                                                                                                                    |
 | `ENLIGHTEN_DEMO`            | off (`--demo` also sets it) | `true` adds any missing simulated devices (one per simulator profile).                                                                     |
 | `ENLIGHTEN_SETUP_CODE`      | random, in the log          | Code for creating the first admin.                                                                                                         |

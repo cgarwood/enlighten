@@ -20,14 +20,14 @@ describe('entity ids', () => {
   it('round-trips site/room/device/entity', () => {
     const id = makeEntityId({
       site: 'example-church',
-      room: 'main-auditorium',
+      room: 'main-room',
       device: 'k3x9',
       entity: 'ch1',
     });
-    expect(id).toBe('example-church/main-auditorium/k3x9/ch1');
+    expect(id).toBe('example-church/main-room/k3x9/ch1');
     expect(parseEntityId(id)).toEqual({
       site: 'example-church',
-      room: 'main-auditorium',
+      room: 'main-room',
       device: 'k3x9',
       entity: 'ch1',
     });
@@ -41,7 +41,7 @@ describe('entity ids', () => {
 
   it('slugifies display names', () => {
     expect(slugify('Example Church')).toBe('example-church');
-    expect(slugify('  Main Auditorium!  ')).toBe('main-auditorium');
+    expect(slugify('  Main Room!  ')).toBe('main-room');
     expect(slugify('Café')).toBe('cafe');
     expect(slugify('***')).toBe('unnamed');
   });

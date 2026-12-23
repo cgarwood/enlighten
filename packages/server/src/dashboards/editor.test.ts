@@ -146,8 +146,8 @@ describe('writeRaw', () => {
   it('round-trips every example file', () => {
     const examples = path.resolve(import.meta.dirname, '../../../../examples/dashboards');
     for (const file of [
-      'main-auditorium/dashboard.yaml',
-      'kids-theater/dashboard.yaml',
+      'main-room/dashboard.yaml',
+      'kids-room/dashboard.yaml',
       'shared/power.yaml',
       'themes/main.yaml',
       'templates/mic-strip.yaml',

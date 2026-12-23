@@ -4,7 +4,7 @@ For an agent (or person) with access to a running Companion. Record the results 
 [Findings](#findings).
 
 **Before you start:** a Companion button can do anything: switch live video, turn off projectors.
-Best is Companion on a spare computer. On the church's, ask for a page with harmless buttons (one
+Best is Companion on a spare computer. On one that runs a live room, ask for a page with harmless buttons (one
 that only sets a custom variable, say) and press only those. Restarting a connection drops that
 equipment's control for a moment, so ask for each one. Changing Companion's settings is the
 person's job, not yours.

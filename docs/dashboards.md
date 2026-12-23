@@ -33,12 +33,12 @@ error, panels keep showing its last good version until it is fixed.
 
 Config never needs full entity ids. Anywhere an entity is expected, write one of:
 
-| Form         | Example                                          | Meaning                                                                                  |
-| ------------ | ------------------------------------------------ | ---------------------------------------------------------------------------------------- |
-| alias        | `vip1`                                           | from `entities.yaml`, or the dashboard's own `entities:`                                 |
-| `device/key` | `dlive-sim/ip-1`                                 | the device's label as a slug ("dLive (sim)"), or its id                                  |
-| full id      | `example-church/main-auditorium/k3x9/ip-1` | as the server names it                                                                   |
-| built in     | `service-lock`, `script.room_off`                | the service lock, and every automation, script and scene ([automations](automations.md)) |
+| Form         | Example                              | Meaning                                                                                  |
+| ------------ | ------------------------------------ | ---------------------------------------------------------------------------------------- |
+| alias        | `vip1`                               | from `entities.yaml`, or the dashboard's own `entities:`                                 |
+| `device/key` | `dlive-sim/ip-1`                     | the device's label as a slug ("dLive (sim)"), or its id                                  |
+| full id      | `example-church/main-room/k3x9/ip-1` | as the server names it                                                                   |
+| built in     | `service-lock`, `script.room_off`    | the service lock, and every automation, script and scene ([automations](automations.md)) |
 
 Renaming a device doesn't break references: its former names keep working until another device
 takes them. Two devices can't have the same name. A widget whose reference names nothing shows
@@ -50,7 +50,7 @@ room from the simulator to real gear, or swapping a device, then means editing o
 ## Dashboard file
 
 ```yaml
-title: Main Auditorium # required
+title: Main Room # required
 theme: main # themes/main.yaml; `default` if there is one
 home: audio # first page to open; defaults to the first page
 tokens: { accent: '#38bdf8' } # override theme tokens for this dashboard
@@ -341,7 +341,7 @@ standby:
   idle: 10m # also open after this long untouched (only while `when` is true, if given)
   logo: themes/logo.png # default: shell.logo
   name: Example Church # default: the site's name
-  room: Main Auditorium # default: the room's name
+  room: Main Room # default: the room's name
   status: # the line under the date; both dynamic
     text: "{{ state('stage-rack') ? 'Some systems are on' : 'All systems off' }}"
     severity: "{{ state('stage-rack') ? 'ok' : 'off' }}" # off / ok / warning / error
@@ -582,7 +582,7 @@ for files you'd rather format yourself or keep tidy in git:
 
 ```yaml
 editor: false
-title: Main Auditorium
+title: Main Room
 ```
 
 The editor leaves `help/`, `automations/`, `scripts/`, `scenes/` and `service-lock.yaml`

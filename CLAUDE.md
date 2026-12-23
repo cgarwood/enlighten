@@ -29,6 +29,10 @@ The equipment on the AV network runs a live room. These rules come before finish
 Don't commit passwords, tokens, stream keys, serial numbers or the church's network addresses.
 Site details go in `docs_local/`.
 
+Keep the repository generic. One site's dashboards, scripts, automations, scenes, guides, names and
+photos belong in that server's own config folder (`ENLIGHTEN_DASHBOARDS`), which git doesn't track.
+`examples/dashboards` is a made-up room for the simulated devices; never copy a real one into it.
+
 ### Recording findings
 
 Follow the ProPresenter driver: record what was verified, with date, model and firmware, in the

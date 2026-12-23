@@ -18,7 +18,7 @@ export async function startServer(options: Partial<ServerOptions> = {}): Promise
   const server = await createServer({
     dbPath: ':memory:',
     siteName: 'Example Church',
-    roomName: 'Main Auditorium',
+    roomName: 'Main Room',
     logLevel: 'silent',
     setupCode: SETUP_CODE,
     scryptCost: FAST_SCRYPT,

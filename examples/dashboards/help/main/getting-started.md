@@ -4,7 +4,7 @@ order: 1
 
 # Getting started
 
-This panel controls the sound, lights and screens in the **Main Auditorium**.
+This panel controls the sound, lights and screens in the **Main Room**.
 
 ## Starting the room
 

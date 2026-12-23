@@ -6,8 +6,8 @@
  *   ENLIGHTEN_DATA        Folder for everything the server keeps (default ./data). The paths
  *                         below that start with <data> are in it unless set themselves.
  *   ENLIGHTEN_DB          SQLite file (default <data>/enlighten.db)
- *   ENLIGHTEN_SITE_NAME   Site name on first run (default "Example Church")
- *   ENLIGHTEN_ROOM_NAME   Room name on first run (default "Main Auditorium")
+ *   ENLIGHTEN_SITE_NAME   Site name on first run (default "My Site")
+ *   ENLIGHTEN_ROOM_NAME   Room name on first run (default "Main Room")
  *   ENLIGHTEN_WEB_DIR     Built web app to serve (default ../../apps/web/dist)
  *   ENLIGHTEN_DASHBOARDS  Folder of dashboard YAML (default <data>/dashboards; in demo mode
  *                         <data>/demo-dashboards, copied from examples/dashboards on first
@@ -49,8 +49,8 @@ function demoDashboards(): string {
 
 const server = await createServer({
   dbPath: env.ENLIGHTEN_DB ?? path.join(dataDir, 'enlighten.db'),
-  siteName: env.ENLIGHTEN_SITE_NAME ?? 'Example Church',
-  roomName: env.ENLIGHTEN_ROOM_NAME ?? 'Main Auditorium',
+  siteName: env.ENLIGHTEN_SITE_NAME ?? 'My Site',
+  roomName: env.ENLIGHTEN_ROOM_NAME ?? 'Main Room',
   webDir:
     env.ENLIGHTEN_WEB_DIR ?? fileURLToPath(new URL('../../../apps/web/dist', import.meta.url)),
   logLevel: env.LOG_LEVEL ?? 'info',

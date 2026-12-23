@@ -51,7 +51,7 @@ describe('DashboardService', () => {
     write(
       'main/dashboard.yaml',
       [
-        'title: Main Auditorium',
+        'title: Main Room',
         'pages:',
         '  - id: audio',
         '    title: Audio',
@@ -338,8 +338,8 @@ describe('example dashboards', () => {
     dashboards.reload();
     automations.stop();
     expect(dashboards.issues().issues).toEqual([]);
-    expect(dashboards.list(admin).map((d) => d.id)).toEqual(['kids-theater', 'main-auditorium']);
-    const kids = dashboards.get('kids-theater', admin)!;
+    expect(dashboards.list(admin).map((d) => d.id)).toEqual(['kids-room', 'main-room']);
+    const kids = dashboards.get('kids-room', admin)!;
     expect(kids.theme.colorScheme).toBe('light');
     expect(kids.pages.map((p) => p.id)).toEqual(['sound', 'lights', 'power']);
     expect(kids.help?.topics.map((t) => t.id)).toEqual([
@@ -349,7 +349,7 @@ describe('example dashboards', () => {
       'kids/power',
       'shared/status',
     ]);
-    const main = dashboards.get('main-auditorium', admin)!;
+    const main = dashboards.get('main-room', admin)!;
     expect(main.help?.topics.map((t) => t.category)).toEqual([
       undefined,
       'Using the room',

@@ -1,13 +1,12 @@
-# Kids Theater: the same widgets as the main room with the light glass theme, bigger touch
-# targets, friendlier names and fewer controls. In the building this room runs its own
-# server; here it shares the simulated devices.
-title: Kids Theater
+# Kids Room: the same widgets as the main room with the light glass theme, bigger touch
+# targets, friendlier names and fewer controls. It shares the main room's simulated devices.
+title: Kids Room
 theme: kids
 home: sound
 shell:
-  logo: themes/logo.png
+  logo: themes/logo.svg
 
-# Kids Theater names: these override entities.yaml for this dashboard only.
+# Kids Room names: these override entities.yaml for this dashboard only.
 entities:
   mic1: vip1
   mic2: vip2

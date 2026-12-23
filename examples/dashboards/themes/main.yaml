@@ -1,4 +1,4 @@
-# The Main Auditorium look: dark, with a dimmed room photo behind everything.
+# The Main Room look: dark, with a dimmed room photo behind everything.
 # The built-in styles already are this look; the theme adds the wallpaper and
 # per-widget defaults every dashboard using it should share.
 title: Main room (dark)

@@ -142,7 +142,7 @@ changes.
 An entity is one controllable thing, named for a person running a service: "Channel 3", "LED
 wall", "Program". Its `key` is unique within the device and must be a lowercase id segment
 (`[a-z0-9][a-z0-9._-]*`). The server turns it into a full id,
-`site/room/device/key`, e.g. `example-church/main-auditorium/k3x9q2mw/ch3`.
+`site/room/device/key`, e.g. `example-church/main-room/k3x9q2mw/ch3`.
 
 An entity has **at most one capability of each type**. A mixer channel is one entity with
 `level` and `mute`; an ATEM M/E is four entities (program, preview, cut, auto). If a device

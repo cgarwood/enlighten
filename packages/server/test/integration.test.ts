@@ -13,8 +13,7 @@ describe('server with the simulator driver', () => {
   let http: Http;
   let deviceId: string;
   let client: TestClient;
-  const entity = (key: string): EntityId =>
-    `example-church/main-auditorium/${deviceId}/${key}`;
+  const entity = (key: string): EntityId => `example-church/main-room/${deviceId}/${key}`;
 
   const api = (path: string, init?: { method?: string; body?: string }) =>
     http.request(
@@ -54,7 +53,7 @@ describe('server with the simulator driver', () => {
     expect(welcome).toMatchObject({
       protocol: 1,
       site: { id: 'example-church', name: 'Example Church' },
-      room: { id: 'main-auditorium', name: 'Main Auditorium' },
+      room: { id: 'main-room', name: 'Main Room' },
     });
     expect(Math.abs(welcome.serverTime - Date.now())).toBeLessThan(5_000);
   });

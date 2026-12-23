@@ -25,7 +25,7 @@ services:
     environment:
       # Used on first start only; rename later with PUT /api/settings.
       ENLIGHTEN_SITE_NAME: Example Church
-      ENLIGHTEN_ROOM_NAME: Main Auditorium
+      ENLIGHTEN_ROOM_NAME: Main Room
       # The room's time zone. Automations run by it ("Sundays at 9:55"); a container is
       # otherwise on UTC.
       TZ: America/New_York

@@ -25,8 +25,8 @@ const usage =
 const config = new ConfigStore({
   path: process.env.ENLIGHTEN_DB ?? path.join(process.env.ENLIGHTEN_DATA ?? 'data', 'enlighten.db'),
   defaultSettings: {
-    siteName: process.env.ENLIGHTEN_SITE_NAME ?? 'Example Church',
-    roomName: process.env.ENLIGHTEN_ROOM_NAME ?? 'Main Auditorium',
+    siteName: process.env.ENLIGHTEN_SITE_NAME ?? 'My Site',
+    roomName: process.env.ENLIGHTEN_ROOM_NAME ?? 'Main Room',
   },
 });
 const auth = new AuthStore({ db: config.db });

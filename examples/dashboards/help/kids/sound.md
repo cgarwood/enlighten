@@ -6,7 +6,7 @@ pages: [sound]
 
 # Mics and music
 
-Spare batteries are in the blue box under the counter.
+Say here where the spare batteries are kept.
 
 !include ../_sections/silent-mic.md
 
@@ -16,4 +16,4 @@ Music plays through the **Computer** channel, so turn that fader down before som
 
 ## Aux
 
-Plug a phone or laptop into the **Aux** cable on the stage-left wall plate.
+Plug a phone or laptop into the **Aux** cable.

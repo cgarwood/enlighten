@@ -19,7 +19,7 @@ const INPUT_LABELS = [
   'ATEM Multiview',
   'Stage PC',
   'Stream Graphics',
-  'Kids Theater',
+  'Kids Room',
   'Apple TV',
   'Color Bars',
 ];
@@ -29,7 +29,7 @@ const OUTPUT_LABELS = [
   'Lobby TV',
   'Stream',
   'Stage confidence',
-  'Kids Theater',
+  'Kids Room',
   'Recorder',
   'ATEM In 6',
 ];

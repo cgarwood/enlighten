@@ -25,7 +25,7 @@ headset-battery: wireless-sim/rx-3-battery
 headset-rf: wireless-sim/rx-3-rf
 headset-pack: wireless-sim/rx-3-pack
 
-# Music Mac
+# Music computer
 music: music-sim/music
 spotify: music-sim/spotify
 
@@ -35,7 +35,7 @@ preview: atem-sim/me1-preview
 cut: atem-sim/me1-cut
 auto: atem-sim/me1-auto
 
-# ProPresenter (side screens). Timer keys are ProPresenter's own ids, so alias them.
+# ProPresenter. Timer keys are ProPresenter's own ids, so alias them.
 pp-next: propresenter-screens-sim/next
 pp-previous: propresenter-screens-sim/previous
 pp-slide: propresenter-screens-sim/slide

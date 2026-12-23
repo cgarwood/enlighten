@@ -39,7 +39,7 @@ Commands record who sent them (user or panel) in the server log.
 Every entity has an id of the form `site/room/device/entity`, each part a lowercase id segment:
 
 ```
-example-church/main-auditorium/k3x9q2mw/ch3
+example-church/main-room/k3x9q2mw/ch3
 ```
 
 The site and room ids are set when the server first starts (from `ENLIGHTEN_SITE_NAME` and
@@ -65,7 +65,7 @@ Otherwise the server sends `welcome` straight away:
   "protocol": 1,
   "serverTime": 1797550000000,
   "site": { "id": "example-church", "name": "Example Church" },
-  "room": { "id": "main-auditorium", "name": "Main Auditorium" },
+  "room": { "id": "main-room", "name": "Main Room" },
   "configVersion": "3f9a1c07-4"
 }
 ```
@@ -88,7 +88,7 @@ protocol version it replies with an `unsupported_protocol` error and closes the 
 ### Subscribing to state
 
 ```json
-{ "type": "subscribe", "entities": ["example-church/main-auditorium/k3x9q2mw/ch1"] }
+{ "type": "subscribe", "entities": ["example-church/main-room/k3x9q2mw/ch1"] }
 { "type": "subscribe", "entities": "*" }
 ```
 

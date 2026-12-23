@@ -7,7 +7,7 @@ import { isValidSegment } from '@enlighten/core';
 import { ConfigExportSchema, ConfigStore, newDeviceId } from './config-store.ts';
 import { MIGRATIONS } from './schema.ts';
 
-const DEFAULTS = { siteName: 'Example Church', roomName: 'Main Auditorium' };
+const DEFAULTS = { siteName: 'Example Church', roomName: 'Main Room' };
 const stores: ConfigStore[] = [];
 const dirs: string[] = [];
 
@@ -40,14 +40,14 @@ describe('ConfigStore', () => {
   it('seeds room settings from the defaults with slug ids', () => {
     expect(open().getSettings()).toEqual({
       site: { id: 'example-church', name: 'Example Church' },
-      room: { id: 'main-auditorium', name: 'Main Auditorium' },
+      room: { id: 'main-room', name: 'Main Room' },
     });
   });
 
   it('renames the room without changing its id', () => {
     const store = open();
     store.renameRoom({ roomName: 'Sanctuary' });
-    expect(store.getSettings().room).toEqual({ id: 'main-auditorium', name: 'Sanctuary' });
+    expect(store.getSettings().room).toEqual({ id: 'main-room', name: 'Sanctuary' });
   });
 
   it('creates, updates and deletes devices, keeping secrets apart', () => {
@@ -132,17 +132,17 @@ describe('ConfigStore', () => {
 
     const target = new ConfigStore({
       path: ':memory:',
-      defaultSettings: { siteName: 'Example Church', roomName: 'Youth Center' },
+      defaultSettings: { siteName: 'Example Church', roomName: 'Second Room' },
     });
     stores.push(target);
     target.createDevice({ driverId: 'old', label: 'Old', enabled: true, config: {}, secrets: {} });
 
     target.importConfig(exported, { restoreSettings: false });
     expect(target.listDevices().map((d) => d.id)).toEqual([device.id]);
-    expect(target.getSettings().room.name).toBe('Youth Center');
+    expect(target.getSettings().room.name).toBe('Second Room');
 
     target.importConfig(exported, { restoreSettings: true });
-    expect(target.getSettings().room.name).toBe('Main Auditorium');
+    expect(target.getSettings().room.name).toBe('Main Room');
   });
 
   it('persists to disk and does not re-run migrations on reopen', () => {

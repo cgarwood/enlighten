@@ -1,7 +1,7 @@
 # Testing Wake-on-LAN on real computers
 
-For an agent (or person) on the same network as the computers to wake: at the church, the ONYX
-PC and both ProPresenter machines. The driver has only been tested against local sockets.
+For an agent (or person) on the same network as the computers to wake, such as
+the ONYX PC and the ProPresenter machines. The driver has only been tested against local sockets.
 Record the results under [Findings](#findings), one row per computer.
 
 ## Before you start

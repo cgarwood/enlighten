@@ -1,8 +1,7 @@
 # Testing the RossTalk driver with a real device
 
 For an agent (or person) with Ross equipment (Carbonite, XPression, DashBoard) or something else
-that speaks RossTalk. The church's main auditorium has none on PLAN.md's equipment list, so skip
-this unless there is some. Record the results under [Findings](#findings).
+that speaks RossTalk. Skip this if the room has none. Record the results under [Findings](#findings).
 
 **Before you start:** a RossTalk command can switch live video or fire graphics. Ask for one that
 is safe, and when. Allow incoming TCP 7788 in this computer's firewall for step 2.

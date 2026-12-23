@@ -1,9 +1,9 @@
-# Main Auditorium: the booth and stage panels. Rebuilds the UI mockups from config.
-title: Main Auditorium
+# Main Room: an example for a made-up room, driving the simulated devices.
+title: Main Room
 theme: main
 home: audio
 shell:
-  logo: themes/logo.png
+  logo: themes/logo.svg
 access:
   panels: all
   technicians: all
@@ -206,10 +206,10 @@ pages:
       - type: channel-strip
         entity: music-input
         title: Music
-        subtitle: Mac Mini
+        subtitle: Booth computer
         icon: music
         at: [1, 1, 2, 1]
-      - { type: now-playing, entity: music, title: Music (Mac), at: [3, 1, 5, 1] }
+      - { type: now-playing, entity: music, title: Music, at: [3, 1, 5, 1] }
       - { type: now-playing, entity: spotify, title: Spotify, at: [8, 1, 5, 1] }
 
   - id: lighting

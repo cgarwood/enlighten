@@ -1,6 +1,6 @@
-# Kids theater off: the "All off" button on its standby screen. A script rather than a list of
+# Kids Room off: the "All off" button on its standby screen. A script rather than a list of
 # actions on the button, because the rack has to wait until the amplifiers are off.
-alias: Kids theater off
+alias: Kids Room off
 mode: restart
 sequence:
   # No `continue_on_error`: if the amplifiers may still be on, leave the rack alone.

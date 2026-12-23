@@ -9,7 +9,7 @@ pages: [audio]
 
 ## Handheld mics (VIP 1 and VIP 2)
 
-Batteries are in the green drawer at the back of the booth.
+Say where the spare batteries are kept, so nobody has to ask.
 
 ## Headset
 

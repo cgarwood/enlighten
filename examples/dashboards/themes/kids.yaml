@@ -1,6 +1,6 @@
-# Kids Theater: light "aero" glass over a bright wallpaper. Colours and sizes are tokens;
+# Kids Room: light "aero" glass over a bright wallpaper. Colours and sizes are tokens;
 # kids.css redraws a few components (glass cards, glossy buttons, floating rail).
-title: Kids Theater (light glass)
+title: Kids Room (light glass)
 color_scheme: light
 css: kids.css
 # Needs the internet; without it the font falls back to the system's.
