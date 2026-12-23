@@ -286,7 +286,7 @@ Each phase starts once the gate before it is met: phase 2 waits for a small even
 
 *Live video on kiosks.* Some panels benefit from seeing a feed (the program output on a booth tablet, the stage camera at the door), even delayed or at a low frame rate.
 
-- **Sources.** NDI (ProPresenter outputs, NDI cameras), or a capture input on the server for SDI/HDMI from the Videohub.
+- **Sources.** Any camera or capture device the server’s operating system recognises: a webcam, an SDI or HDMI capture card, or a switcher’s USB output. The admin picks it from a list, so a room can add a capture card later without other changes. NDI (ProPresenter outputs, NDI cameras) is an optional second kind of source.
 - **Pipeline.** The server pulls one stream per source and re-encodes it once (ffmpeg): low resolution, low bitrate H.264, or periodic JPEG frames for very low frame rates. Every panel watching that source shares the one encode.
 - **Delivery.** WebRTC for the lowest delay, or HLS if a few seconds’ delay is acceptable and simpler; JPEG snapshots as the fallback that works everywhere.
 - **Budget.** The admin sets resolution, frame rate and bitrate per source, and a cap on concurrent viewers, so kiosks cannot saturate the AV network. The stream stops when no panel is watching.
@@ -323,4 +323,4 @@ The largest technical unknowns are dLive feedback, Onyx feedback and Dante; each
 - [x] Media upload into ProPresenter: hot folders import dropped files into the media bin automatically.
 - [x] Workstation commands and input: preset by an admin on the server; panels only set them off.
 - [ ] Workstation agent: do window focus, display sleep and input work on macOS as they do on Windows?
-- [ ] Live video: which ATEM model, and does it have a streaming or USB output that could feed the server directly?
+- [x] Live video: rooms differ in what their switcher can output, so the server takes any camera or capture device. A switcher without USB video needs a capture card.
