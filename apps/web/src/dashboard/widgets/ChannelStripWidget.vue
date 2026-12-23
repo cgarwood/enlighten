@@ -9,7 +9,7 @@ import DashIcon from '../DashIcon.vue';
 import type { WidgetContext } from '../runtime.ts';
 import FaderControl from './FaderControl.vue';
 import MeterBars from './MeterBars.vue';
-import { DLIVE_TICKS, dliveDbToPosition, dlivePositionToDb, useToggle } from './shared.ts';
+import { DLIVE_TICKS, dliveDbToPosition, dlivePositionToDb, levelDb, useToggle } from './shared.ts';
 
 const props = defineProps<{ widget: WidgetConfig; ctx: WidgetContext }>();
 const level = props.ctx.slot('level');
@@ -47,7 +47,8 @@ const readout = computed(() => {
     return scale.value ? formatDb(dlivePositionToDb(position)) : `${Math.round(position * 100)}`;
   }
   const state = level.state<{ value: number; db?: number }>('level');
-  if (state?.db !== undefined) return formatDb(state.db);
+  const db = levelDb(state, scale.value);
+  if (db !== undefined) return formatDb(db);
   return state ? `${Math.round(state.value * 100)}` : '';
 });
 const unit = computed(() =>

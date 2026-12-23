@@ -5,7 +5,7 @@ import { formatDb, type WidgetConfig } from '@enlighten/core/dashboard';
 import type { WidgetContext } from '../runtime.ts';
 import FaderControl from './FaderControl.vue';
 import MeterBars from './MeterBars.vue';
-import { DLIVE_TICKS, dliveDbToPosition, dlivePositionToDb } from './shared.ts';
+import { DLIVE_TICKS, dliveDbToPosition, dlivePositionToDb, levelDb } from './shared.ts';
 
 const props = defineProps<{ widget: WidgetConfig; ctx: WidgetContext }>();
 const level = props.ctx.slot('level');
@@ -28,7 +28,8 @@ const readout = computed(() => {
     return scale.value ? { db: dlivePositionToDb(position) } : { percent: position };
   }
   const state = level.state<{ value: number; db?: number }>('level');
-  if (state?.db !== undefined) return { db: state.db };
+  const db = levelDb(state, scale.value);
+  if (db !== undefined) return { db };
   return { percent: state?.value ?? 0 };
 });
 </script>

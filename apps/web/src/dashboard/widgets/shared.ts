@@ -100,6 +100,18 @@ export function dlivePositionToDb(position: number): number {
   return lv >= 17 ? (lv - 107) / 2 : (lv * 64) / 127 - 54;
 }
 
+/**
+ * A level's dB, if it has one. A driver leaves `db` out when the fader is fully down (−∞ can't be
+ * sent), so on a dLive scale it then comes from the position; otherwise it would read as 0 dB.
+ */
+export function levelDb(
+  state: { value: number; db?: number } | undefined,
+  dliveScale: boolean,
+): number | undefined {
+  if (!state) return undefined;
+  return state.db ?? (dliveScale ? dlivePositionToDb(state.value) : undefined);
+}
+
 export const DLIVE_TICKS = [10, 5, 0, -5, -10, -20, -30, -40];
 
 /** Server time, updated every animation frame while the component is mounted. */
