@@ -4,7 +4,7 @@ Dec 17, 2026 · @Charles V Garwood
 
 ## Overview and goals
 
-Enlighten is a locally hosted control system that lets untrained volunteers run a room’s sound, lighting, video and screens from simple touch panels, without touching the dLive surface, the Onyx desk or the ATEM. It combines Bitfocus Companion’s broad device control, Home Assistant’s entity and automation model, and Q-SYS-style end-user panels. Phase 1 targets the main auditorium. The project will be open source under the Apache 2.0 license.
+Enlighten is a locally hosted control system that lets untrained volunteers run a room’s sound, lighting, video and screens from simple touch panels, without touching the dLive surface, the Onyx desk or the ATEM. It combines Bitfocus Companion’s broad device control, Home Assistant’s entity and automation model, and Q-SYS-style end-user panels. Phase 1 targets a single auditorium. The project will be open source under the Apache 2.0 license.
 
 **Goals**
 
@@ -24,7 +24,7 @@ Enlighten is a locally hosted control system that lets untrained volunteers run 
 
 ## Scope and deployment
 
-Each room runs its own standalone instance; phase 1 is the main auditorium only. The children’s auditorium and youth center get their own instances later.
+Each room runs its own standalone instance; phase 1 is one main room. A building’s other rooms, such as a children’s or youth room, get their own instances later.
 
 **Deployment model**
 
@@ -119,13 +119,13 @@ Clients never talk to equipment directly: every command passes through the serve
 
 ## Device support
 
-Every device in the main auditorium has a usable network protocol, and most report state back; Onyx feedback and the dLive’s unprompted updates still need testing on our hardware.
+Every device below has a usable network protocol, and most report state back. What has been verified on real hardware is in each driver’s README.
 
 | Device | Protocol | Phase 1 capabilities | Feedback | Phase |
 | --- | --- | --- | --- | --- |
 | Allen & Heath dLive | A&H MIDI over TCP to the MixRack | Input fader level, input mute, DCA level, DCA mute, scene recall | To verify: what the MixRack sends unprompted vs. what must be queried | 1 |
 | Blackmagic ATEM | `atem-connection` (npm) | Program/preview source, cut/auto, keyer on/off, macros | Full live state | 1 |
-| ProPresenter 7 (2 machines: side screens, LED wall) | Official REST API with streaming status | Next/previous slide, trigger presentation or cue, clear layers, looks, timers | Current slide, layers, timers | 1 |
+| ProPresenter 7 (one or more machines) | Official REST API with streaming status | Next/previous slide, trigger presentation or cue, clear layers, looks, timers | Current slide, layers, timers | 1 |
 | Blackmagic Videohub | Text protocol, TCP port 9990 | Route input to output, labels | Full routing table, pushed on change | 1 |
 | Roku TVs | ECP (HTTP, port 8060) | Power, input, app launch, keypress | Polled: power, active app | 1 |
 | Onyx | Telnet remote | Cuelist go, release, pause; playback level | To verify: active cuelist status | 1 |
@@ -133,18 +133,18 @@ Every device in the main auditorium has a usable network protocol, and most repo
 | Mac and Windows computers | Workstation agent (see [Workstation agent](#workstation-agent)) | Power, apps, windows, screens, sound, messages, preset commands and input | Running apps, locked, idle time, signed-in user, sound, health | 1 |
 | Bitfocus Companion | Companion HTTP API (button press) | Press existing Companion buttons during migration | None | 1 (bridge) |
 | Home Assistant | HA WebSocket API | Lights, switches, smart plugs, climate | Full live state | 1 |
-| Wake-on-LAN | Magic packet | Wake PCs (Onyx PC, both ProPresenter machines) | None (pair with a ping check) | 1 |
+| Wake-on-LAN | Magic packet | Wake PCs (lighting PC, ProPresenter machines) | None (pair with a ping check) | 1 |
 | Companion modules | Module host (`@companion-module/base` IPC) | Long-tail device support | Variables, boolean feedbacks | 2 |
 | sACN / Art-Net output | E1.31 / Art-Net | Simple stored lighting looks for rooms without a console | Not applicable | 2 |
 | dLive routing and EQ | A&H MIDI over TCP | Patching, EQ, dynamics | To verify | 2 |
 | Dante | No official open API; community reverse-engineered tools | Subscription routing | Limited | 3 |
 
-**Notes on the current setup**
+**Notes on typical setups**
 
 - **Music.** Spotify’s Web API controls Spotify on whichever computer or speaker is playing; it needs internet and a Premium account. Music Assistant plays Spotify, other services and local files, and is controlled over the local network. Either can be used, or both. When the internet is down, panels show Spotify as unavailable and local files keep playing.
-- **Two ProPresenter machines.** One runs the side screens (slides, lower thirds) and the other the LED wall backdrop; neither is the music Mac. Each is its own device, so a panel can target either one or both, and the power-on sequence wakes both.
-- **Onyx DMX output.** The Onyx PC stays on, but the NX-Wing that outputs DMX does not. Putting the NX-Wing on a smart plug (through Home Assistant) lets the power-on sequence bring it up.
-- **Companion migration.** Companion currently powers on the Roku TVs, fires ProPresenter graphics, and controls ATEM inputs, keyers and lighting from other stations. Native drivers cover all of these in phase 1. The Companion button bridge keeps anything not yet migrated working.
+- **Several ProPresenter machines.** One might run the side screens (slides, lower thirds) and another an LED wall backdrop. Each is its own device, so a panel can target any of them, and a power-on sequence can wake them all.
+- **Onyx DMX output.** Where the Onyx PC stays on but the interface that outputs DMX (an NX-Wing, for example) does not, a smart plug (through Home Assistant) lets the power-on sequence bring it up.
+- **Companion migration.** A room may already use Companion for TVs, ProPresenter graphics, ATEM inputs, keyers and lighting. Native drivers cover all of these in phase 1. The Companion button bridge keeps anything not yet migrated working.
 - **Stream Deck.** A Companion module for this system (phase 2) exposes its entities as Companion actions, feedbacks and variables, which gives Stream Deck support through Companion.
 
 ## Workstation agent
@@ -224,17 +224,17 @@ Admins build dashboards in a grid editor by placing widgets and binding each one
 - No hidden menus, long-presses or gestures needed for routine tasks.
 - A visible lock indicator, so volunteers know why a control is not responding.
 
-**First volunteer panel: dLive inputs**
+**Example volunteer panel: dLive inputs**
 
 | Channel | Source | Panel controls |
 | --- | --- | --- |
 | VIP1 | Wireless handheld mic | Fader, mute |
 | VIP2 | Wireless handheld mic | Fader, mute |
 | Headset | Headset mic | Fader, mute |
-| Video playback | Main ProPresenter CG computer | Fader, mute |
+| Video playback | ProPresenter computer | Fader, mute |
 | Music | Spotify or Music Assistant | Fader, mute, paired with the now-playing widget |
 
-DCAs are not on the first panel; they can be added once the input layout is proven. Each fader gets a ceiling set by the admin.
+Each fader gets a ceiling set by the admin.
 
 ## Automation
 
@@ -252,7 +252,7 @@ Automations are ordered step sequences with triggers and conditions, built in a 
 
 Trigger: Sunday at 7:00, or the “Room on” button.
 
-1. Wake the Onyx PC and both ProPresenter machines (Wake-on-LAN); wait until all three answer, using each device’s timeout.
+1. Wake the Onyx PC and the ProPresenter machines (Wake-on-LAN); wait until they all answer, using each device’s timeout.
 2. Turn on the NX-Wing smart plug; wait its start-up time (a few seconds).
 3. Power on the Roku TVs; wait until each reports on, timeout 60 s, then continue.
 4. Recall the dLive “Service default” scene.
@@ -266,9 +266,9 @@ A matching “Room off” runs in reverse with longer delays before amplifier an
 
 ## Roadmap
 
-Phase 1 ships what the main auditorium’s panels need: the volunteer controls used alongside the desks on Sundays, and everything needed to run a small event or group meeting from panels alone. Phases 2 and 3 add other rooms, more equipment and building-wide features. No dates are set yet.
+Phase 1 ships what one main room’s panels need: the volunteer controls used alongside the desks on Sundays, and everything needed to run a small event or group meeting from panels alone. Phases 2 and 3 add other rooms, more equipment and building-wide features. No dates are set yet.
 
-*Diagram: Phase 1 delivers small events run from panels in the main auditorium (roadmap · 3 phases, 2 gates)*
+*Diagram: Phase 1 delivers small events run from panels in one main room (roadmap · 3 phases, 2 gates)*
 
 Each phase starts once the gate before it is met: phase 2 waits for a small event or group meeting run from panels alone, with no one at the sound desk, lighting desk or switcher, phase 3 for a second room running on its own instance.
 
@@ -298,7 +298,7 @@ The largest technical unknowns are dLive feedback, Onyx feedback and Dante; each
 
 | Risk | Impact | Mitigation |
 | --- | --- | --- |
-| dLive sends little state unprompted | Faders on panels drift from the desk | Query on connect and poll the bound channels; test against our MixRack early |
+| dLive sends little state unprompted | Faders on panels drift from the desk | Query on connect and poll the bound channels; test against a real MixRack early |
 | Onyx Telnet gives limited status | Look buttons cannot show which look is live | Track the last look sent; check what the current Onyx release reports for active cuelists |
 | Companion module API changes between versions | Module host breaks on upgrade | Pin a supported API version; test a fixed set of modules |
 | Dante has no official open control API | Routing feature may be fragile | Keep Dante in phase 3; evaluate community tools before committing |
@@ -315,8 +315,8 @@ The largest technical unknowns are dLive feedback, Onyx feedback and Dante; each
 - [x] Project name: Enlighten.
 - [x] License: Apache 2.0.
 - [x] First panel inputs: VIP1, VIP2, Headset, Video playback, Music.
-- [x] ProPresenter: two machines (side screens, LED wall), separate from the music Mac.
-- [x] Onyx: current release, with each look as a cuelist.
+- [x] ProPresenter: a room can have several machines, each its own device.
+- [x] Onyx: each look is a cuelist.
 - [x] Home Assistant: same host or separate; the bridge supports both.
 - [x] Start-up times: configurable per device and per step.
 - [x] Media upload networking: handled by the building's network setup, not the server, at first.
