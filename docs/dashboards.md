@@ -157,7 +157,7 @@ shows its error on the widget for a few seconds.
 | `fader`         | `level`, `meter`                                                                                                                                    | `orientation`, `min`, `max`, `touch` (relative/jump), `scale` (dlive/none), `meter`, `readout` |
 | `channel-strip` | `level`, `mute`, `meter`; `battery`, `rf`, `pack` (sensors, only through `bind`)                                                                    | as `fader`, plus `low_battery` (default 20)                                                    |
 | `source-picker` | `select` (source-select)                                                                                                                            | `options` (ids or `{id, label, icon, visibility}`), `columns`, `tone`, `compact`               |
-| `status`        | `target` (status, sensor, power, switch, transport, run)                                                                                            | `text`, `severity` (ok/warning/error)                                                          |
+| `status`        | `target` (status, sensor, power, switch, transport, number, text, source-select, datetime, run)                                                     | `text`, `severity` (ok/warning/error)                                                          |
 | `clock`         | `clock`                                                                                                                                             | `format` (auto/mm:ss/h:mm:ss), `controls`, `compact`                                           |
 | `light`         | `level`, `power` (power or switch)                                                                                                                  | `label`, `levels` (% list, `{value, label}` items, or `false`)                                 |
 | `preset`        | `run` (run)                                                                                                                                         | `steps`, `page`, `note`, `open_label`                                                          |
@@ -168,6 +168,8 @@ shows its error on the widget for a few seconds.
 | `music-library` | `browse` (browse)                                                                                                                                   | `sources` (`{entity, title?}` list), `search` (default true)                                   |
 | `message`       | `message` (message)                                                                                                                                 | `suggestions` (values by field name)                                                           |
 | `text-entry`    | `text` (text)                                                                                                                                       | `placeholder`, `presets`, `clear` (default true)                                               |
+| `number`        | `number` (number)                                                                                                                                   | `mode` (stepper/slider), `step`                                                                |
+| `datetime`      | `datetime` (datetime)                                                                                                                               | —                                                                                              |
 | `live-button`   | `button` (button)                                                                                                                                   | `hold`                                                                                         |
 | `checklist`     | `checklist` (checklist)                                                                                                                             | `reset` (default true)                                                                         |
 
@@ -206,6 +208,46 @@ to tick or untick, the item, and under it who ticked it and when ("Done · Booth
 when the dashboard doesn't list it, and can tick the item from there. **Reset** asks first, then
 clears every tick on every panel; `reset: false` hides it. The ticks live on the server, so every
 panel shows the same list.
+
+`number` sets a number: − and + buttons with the value and its unit between (`mode: stepper`),
+or a slider (`mode: slider`), never past the entity's minimum and maximum. Without `mode` it
+uses what the entity asks for (a variable's "Panels show it as"), else the stepper; `step`
+overrides how much − and + change it. `datetime` sets a date, a time of day or both with the
+tablet's own picker, and shows the value in words ("Sunday 3 January, 10:00").
+
+### Variables on panels
+
+[Variables](automations.md#variables) (Admin › Variables) are entities named `variable.<id>`,
+so the usual widgets bind to them:
+
+| Variable type | Widgets                                                      |
+| ------------- | ------------------------------------------------------------ |
+| On/off        | `toggle`, `button` (toggles it), `status`                    |
+| Number        | `number`, `status`; `label` with `{{ state('variable.x') }}` |
+| Text          | `text-entry`, `status`, `label`                              |
+| Choice list   | `source-picker`, `button` with `option: Youth`, `status`     |
+| Date and time | `datetime`, `status`                                         |
+
+Their main values are typed (true/false, a number, the text, the chosen option, a date string),
+so a variable can switch a feature on and off for every panel at once:
+
+```yaml
+- { type: toggle, entity: variable.walk_in_music, title: Walk-in music }
+- type: group
+  title: Walk-in
+  visibility: "{{ state('variable.walk_in_music') }}" # hidden while it is off
+  widgets: [...]
+- type: label
+  text: 'Youth night: keep the house lights low.'
+  visibility: "{{ state('variable.service_type') == 'Youth' }}"
+- type: button
+  title: Start countdown
+  disabled: "{{ state('variable.attendance') < 10 }}"
+```
+
+A page can use `visibility` the same way. A variable this panel or person may not change (its
+"Who may change it" leaves them out) shows greyed out with the reason, such as "Technicians
+only", and the server refuses the change. The example room's **Service** page uses all five.
 
 `live-button` is a [Companion](../drivers/companion/README.md) button drawn as Companion draws it,
 following its text and colours. A tap presses and releases it; with `hold: true` it goes down on

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { NamedDevice } from '@enlighten/core/dashboard';
 import type { AuthPrincipal } from '../auth/principal.ts';
+import { EXAMPLE_VARIABLES } from '../automation/example-variables.ts';
 import { AutomationService } from '../automation/service.ts';
 import { ServiceLock } from '../automation/service-lock.ts';
 import { SystemDevice } from '../automation/system-device.ts';
@@ -351,6 +352,9 @@ describe('example dashboards', () => {
       devices,
       loadEnabled: () => undefined,
       saveEnabled: () => {},
+      // The variables demo mode adds.
+      systemAliases: () =>
+        Object.fromEntries(EXAMPLE_VARIABLES.map((v) => [`variable.${v.id}`, `variable.${v.id}`])),
       log: silentLogger,
     });
     automations.reload();
@@ -378,6 +382,7 @@ describe('example dashboards', () => {
       'shared/status',
     ]);
     const main = dashboards.get('main-room', admin)!;
+    expect(main.pages.map((p) => p.id)).toContain('service');
     expect(main.help?.topics.map((t) => t.category)).toEqual([
       undefined,
       'Using the room',

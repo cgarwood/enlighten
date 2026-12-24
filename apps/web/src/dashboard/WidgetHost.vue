@@ -1,19 +1,22 @@
 <script setup lang="ts">
 /**
  * Wraps every widget with what all of them share: placement in the grid, visibility,
- * `disabled`, tokens and accent colour, the offline look with its reason, and the last command
- * failure. The widget component itself only draws its controls.
+ * `disabled`, tokens and accent colour, the offline look with its reason, the read-only look of
+ * a variable this panel may not change, and the last command failure. The widget component itself only draws its controls.
  */
 import { computed, type Component } from 'vue';
 import type { CapabilityType } from '@enlighten/core';
 import type { WidgetConfig } from '@enlighten/core/dashboard';
 import { useEditBridge } from './editing.ts';
+import { live } from '../lib/live.ts';
 import { css, useWidget } from './runtime.ts';
 import BrowserWidget from './widgets/BrowserWidget.vue';
 import ButtonWidget from './widgets/ButtonWidget.vue';
 import ChannelStripWidget from './widgets/ChannelStripWidget.vue';
 import ChecklistWidget from './widgets/ChecklistWidget.vue';
 import ClockWidget from './widgets/ClockWidget.vue';
+import DateTimeWidget from './widgets/DateTimeWidget.vue';
+import NumberWidget from './widgets/NumberWidget.vue';
 import CueListWidget from './widgets/CueListWidget.vue';
 import FaderWidget from './widgets/FaderWidget.vue';
 import GroupWidget from './widgets/GroupWidget.vue';
@@ -51,6 +54,8 @@ const COMPONENTS: Record<string, Component> = {
   message: MessageWidget,
   checklist: ChecklistWidget,
   'text-entry': TextEntryWidget,
+  number: NumberWidget,
+  datetime: DateTimeWidget,
 };
 
 const props = defineProps<{ widget: WidgetConfig; placement: Record<string, string> }>();
@@ -82,6 +87,12 @@ const offlineReason = computed(
     primary.value?.reason.value ??
     (TAP_ONLY.includes(props.widget.type) ? ctx.tap.reason.value : undefined),
 );
+
+/** The server won't take changes to it from here (a variable's change rule): why, if so. */
+const readOnlyReason = computed(() => {
+  const id = primary.value?.id.value;
+  return id === undefined ? undefined : live.readOnly.get(id);
+});
 
 const failure = computed(() => {
   for (const [name, spec] of Object.entries(ctx.spec.value?.slots ?? {})) {
@@ -126,6 +137,7 @@ const innerClass = computed(() => ctx.text('class'));
       `w-${widget.type}`,
       {
         'is-offline': offlineReason !== undefined,
+        'is-readonly': offlineReason === undefined && readOnlyReason !== undefined,
         'is-disabled': disabled,
         'edit-selected': selected,
         'edit-hidden': bridge && hiddenNow,
@@ -146,6 +158,7 @@ const innerClass = computed(() => ctx.text('class'));
       :class="innerClass"
     />
     <span v-if="offlineReason" class="why">{{ offlineReason }}</span>
+    <span v-else-if="readOnlyReason" class="why">{{ readOnlyReason }}</span>
     <p v-else-if="failure" class="fail" role="alert">{{ failure }}</p>
     <span v-if="selected && !bridge?.readonly(editKey!)" class="edit-ui edit-resize" />
   </div>

@@ -40,6 +40,7 @@ const links = computed(() => [
         { to: '/admin/automations', label: 'Automations' },
         { to: '/admin/devices', label: 'Devices' },
         { to: '/admin/entities', label: 'Entities' },
+        { to: '/admin/variables', label: 'Variables' },
         { to: '/admin/panels', label: 'Panels' },
         { to: '/admin/users', label: 'Users' },
       ]

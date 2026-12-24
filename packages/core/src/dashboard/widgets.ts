@@ -180,7 +180,20 @@ export const WIDGETS = {
   status: {
     description: 'A read-only value: device status, a sensor, a power state.',
     slots: {
-      target: slot(['status', 'sensor', 'power', 'switch', 'transport'], 'The value to show'),
+      target: slot(
+        [
+          'status',
+          'sensor',
+          'power',
+          'switch',
+          'transport',
+          'number',
+          'text',
+          'source-select',
+          'datetime',
+        ],
+        'The value to show',
+      ),
     },
     size: [3, 1],
     props: {
@@ -369,6 +382,28 @@ export const WIDGETS = {
       /** Show Clear, which sends an empty text (default true). */
       clear: z.boolean().optional(),
     },
+  },
+  number: {
+    description:
+      'A number to set, e.g. a variable: − and + buttons with the value between, or a slider. ' +
+      'Shows the unit; never goes past the minimum or maximum.',
+    slots: { number: slot(['number'], 'The number to set, e.g. `variable.attendance`') },
+    size: [3, 2],
+    props: {
+      /** `stepper`: − value +; `slider`: drag. Default: what the entity says, else stepper. */
+      mode: z.enum(['stepper', 'slider']).optional(),
+      /** How much − and + change it. Default: the entity's step, else 1. */
+      step: z.number().positive().optional(),
+    },
+  },
+  datetime: {
+    description:
+      'A date, a time of day or both to set, e.g. a variable, with the device’s own picker.',
+    slots: {
+      datetime: slot(['datetime'], 'The date or time to set, e.g. `variable.next_service`'),
+    },
+    size: [3, 2],
+    props: {},
   },
   'live-button': {
     description:

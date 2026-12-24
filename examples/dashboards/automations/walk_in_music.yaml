@@ -1,0 +1,24 @@
+# Start walk-in music at 9:30 on Sundays, unless the team has turned "Walk-in music" off for
+# today (a variable: the Service page's toggle, or Admin › Variables), and never for a special
+# event. Variables read like any entity: `state: 'on'` matches an on/off variable that is on.
+alias: Walk-in music
+triggers:
+  - trigger: time
+    at: '09:30'
+    weekday: sun
+conditions:
+  - condition: state
+    entity: variable.walk_in_music
+    state: 'on'
+  - condition: template
+    value_template: "{{ state('variable.service_type') != 'Special event' }}"
+actions:
+  - action: source-select.select
+    target: { entity: scenes }
+    data: { option: scene-2 }
+  - action: transport.play
+    target: { entity: music }
+  # Setting a variable is an action like any other, and its value can be a template.
+  - action: text.set
+    target: { entity: variable.stage_note }
+    data: { value: "{{ state('variable.service_type') }} service: walk-in music is playing" }

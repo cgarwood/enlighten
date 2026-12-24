@@ -70,6 +70,7 @@ use it like any other entity, by name:
 | `script.<id>`     | `run`           | `run.start`, `run.stop`.                                                              |
 | `scene.<id>`      | `trigger`       | `trigger.fire` recalls it.                                                            |
 | `checklist.<id>`  | `checklist`     | `checklist.check`, `checklist.uncheck`, `checklist.reset` (see [below](#checklists)). |
+| `variable.<id>`   | by its type     | A value the server keeps, defined under Admin › Variables (see [below](#variables)).  |
 
 These names work everywhere an entity reference does, with no alias needed: in dashboards
 (`entity: script.room_off`), in templates (`state('service-lock')`) and in automations. The
@@ -534,6 +535,113 @@ The ticks live in the server's database, by the checklist's id and each item's i
 renamed file starts fresh. Panels held by the service lock can't tick items unless the checklist
 is in its `allow` list.
 
+## Variables
+
+Variables are values Enlighten keeps for the room, like Home Assistant's `input_boolean`,
+`input_number`, `input_text`, `input_select` and `input_datetime` helpers or Companion's custom
+variables: "Walk-in music" on or off, "Service type", tonight's attendance, the next service's
+start. Panels show and set them with the usual widgets, so a feature can be switched on and off
+from a toggle (a widget's `visibility` or `disabled`), and automations read them to decide what
+to do.
+
+They are defined under **Admin › Variables**, not in YAML: each has a name, an id, a type with
+its settings, an initial value and a rule for who may change it. Definitions and current values
+are stored in the server's database, so values survive a restart, and they travel in the
+config export. Each is the entity `variable.<id>` on the Enlighten device, with the capability
+of its type:
+
+| Type          | Capability      | Settings                                    | `state('variable.x')` is                                  |
+| ------------- | --------------- | ------------------------------------------- | --------------------------------------------------------- |
+| On/off        | `switch`        |                                             | `true` or `false`                                         |
+| Number        | `number`        | min, max, step, unit, slider or − / + shown | a number                                                  |
+| Text          | `text`          | longest, a pattern it must match            | a string                                                  |
+| Choice list   | `source-select` | the options                                 | the chosen option as written, e.g. `'Youth'`              |
+| Date and time | `datetime`      | a date, a time of day, or both              | `'2027-01-03'`, `'09:30'`, `'2027-01-03T09:30'` or `null` |
+
+Values are typed, so templates compare them naturally:
+
+```yaml
+"{{ state('variable.walk_in_music') }}"                 # true or false
+"{{ state('variable.attendance') > 50 }}"
+"{{ state('variable.service_type') == 'Youth' }}"
+"{{ state('variable.next_service') >= '2027-01-03' }}"  # dates compare as text
+"{{ state('variable.stage_note') | upper }}"
+```
+
+Dates and times always have one shape: `YYYY-MM-DD`, `HH:MM` (24-hour, no seconds) or
+`YYYY-MM-DDTHH:MM`, in the server's local time. Because the shape is fixed, comparing them as
+text puts them in time order: compare with a string of the same shape, such as `'09:30'` for a
+time or `'2027-01-03'` for a date (a date and time is after its date alone). A value sent with
+seconds or a UTC offset is stored in that shape.
+
+In `state` triggers and conditions they work as other entities do: `state: 'on'` matches an
+on/off variable that is on, `to: Youth` a choice, and `numeric_state` with `above` / `below`
+a number.
+
+```yaml
+# automations/walk_in_music.yaml
+alias: Walk-in music
+triggers:
+  - trigger: time
+    at: '09:30'
+    weekday: sun
+conditions:
+  - condition: state
+    entity: variable.walk_in_music
+    state: 'on'
+  - condition: template
+    value_template: "{{ state('variable.service_type') != 'Special event' }}"
+actions:
+  - action: source-select.select
+    target: { entity: scenes }
+    data: { option: scene-2 }
+```
+
+A `state` trigger on a variable fires when someone changes it:
+
+```yaml
+triggers: { trigger: state, entity: variable.service_type, to: Youth }
+```
+
+**Setting one** is an ordinary action, with templates if needed. The value must fit the
+variable's settings (in range, one of the options, short enough); otherwise the step fails with
+the reason. Numbers are rounded to the step.
+
+| Type          | Action                                               |
+| ------------- | ---------------------------------------------------- |
+| On/off        | `switch.set` with `{ on: true }`, or `switch.toggle` |
+| Number        | `number.set` with `{ value: 42 }`                    |
+| Text          | `text.set` with `{ value: 'Communion today' }`       |
+| Choice list   | `source-select.select` with `{ option: Youth }`      |
+| Date and time | `datetime.set` with `{ value: '2027-01-03T09:30' }`  |
+
+```yaml
+- action: number.set
+  target: { entity: variable.attendance }
+  data: { value: "{{ state('variable.attendance') + 1 }}" }
+```
+
+**Who may change it** from a panel or an account is part of each variable: anyone (the
+default), technicians (anyone signed in: technicians and admins), admins only, or a list of
+panels (by name, former name or id, as in `service-lock.yaml`; signed-in admins may too). The
+server enforces it: a command from anyone else is refused with the error `not_allowed`
+("Only admins can change Service type"), and their panels show the widget greyed out with the
+reason. Automations and scripts can always change variables. The service lock applies to them
+as to any entity.
+
+**Changing a definition** keeps the value where it still fits: a number is clamped into a new
+range, text is cut to a new length, a date and time becomes its date when the time is
+dropped, and a value the new settings rule out (a removed option) goes back to the initial
+value. A new type starts from its initial value. **Renaming** a variable's id keeps the old id
+working in dashboards and automations, as a renamed device's old name does, until another
+variable takes it; the admin page shows what uses it, so you can update those when convenient.
+**Removing** one shows what uses it first; those references stop working.
+
+Variables live in the database, not the config folder, so a config folder copied to another
+server needs its variables too: export and import the configuration, or add them by hand.
+References to variables that don't exist are reported like any unknown entity. In demo mode
+(`pnpm dev`) the server adds the example room's variables.
+
 ## The service lock
 
 While the service lock is on, the panels it applies to can't change anything: the server
@@ -624,5 +732,8 @@ Scripts started with `run.start` don't see the `trigger` of the automation that 
   `trigger.to_state.state`).
 - A wait can `retry` on timeout (`on_timeout`, `retries`, `retry_from`), which Home Assistant
   can't; `continue_on_timeout` works as there.
+- Helpers (`input_boolean`, `input_number`, `input_text`, `input_select`, `input_datetime`)
+  are [variables](#variables), defined under Admin › Variables and named `variable.<id>`. A
+  time trigger can't yet take its time from a variable (`at: input_datetime.x`).
 - Not (yet) supported: trigger ids, `variables`, `for_each`, Home Assistant `event` triggers,
   `time_pattern`, `sun` and `zone`.

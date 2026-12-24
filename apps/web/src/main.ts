@@ -69,6 +69,11 @@ const router = createRouter({
       meta: { access: 'admin' },
     },
     {
+      path: '/admin/variables',
+      component: () => import('./pages/AdminVariablesPage.vue'),
+      meta: { access: 'admin' },
+    },
+    {
       path: '/admin/modules',
       component: () => import('./pages/AdminModulesPage.vue'),
       meta: { access: 'admin' },

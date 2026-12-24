@@ -13,6 +13,8 @@ import type {
   PendingPairing,
   UserInfo,
   UserRole,
+  VariableDefinitionInput,
+  VariableInfo,
   Zone,
 } from '@enlighten/core';
 import type { HelpGuide, Issue, ResolvedDashboard } from '@enlighten/core/dashboard';
@@ -157,6 +159,18 @@ export const api = {
   renameZone: (id: string, name: string) => request<Zone>('PUT', `/api/zones/${id}`, { name }),
   removeZone: (id: string) => request<void>('DELETE', `/api/zones/${id}`),
   orderZones: (ids: string[]) => request<Zone[]>('POST', '/api/zones/order', { ids }),
+
+  /** Enlighten's own variables, in order, with their values. */
+  variables: () => request<VariableInfo[]>('GET', '/api/variables'),
+  createVariable: (body: VariableDefinitionInput) =>
+    request<VariableInfo>('POST', '/api/variables', body),
+  /** Change a definition, possibly its id; the value is kept where it still fits. */
+  updateVariable: (id: string, body: VariableDefinitionInput) =>
+    request<VariableInfo>('PUT', `/api/variables/${id}`, body),
+  removeVariable: (id: string) => request<void>('DELETE', `/api/variables/${id}`),
+  orderVariables: (ids: string[]) =>
+    request<VariableInfo[]>('POST', '/api/variables/order', { ids }),
+  variableUsage: (id: string) => request<DeviceUse[]>('GET', `/api/variables/${id}/usage`),
 
   /** One help topic, as the guide of a step someone does by hand. */
   helpGuide: (topic: string) =>

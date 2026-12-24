@@ -119,6 +119,14 @@ export type ServerMessage =
    * whenever it changes. A locked panel's commands are refused, except for allowed entities.
    */
   | { type: 'lock'; locked: boolean; since?: number }
+  /**
+   * Entities this connection may see but not change, with why ("Admins only"): variables whose
+   * change rule leaves it out. Sent after `welcome` when there are any, and whenever the list
+   * changes. Commands to them are refused.
+   */
+  | { type: 'read-only'; entities: Record<EntityId, string> }
+  /** An admin changed the variables' definitions: pages that list them refetch. */
+  | { type: 'variables-changed' }
   | { type: 'error'; code: 'bad_message' | 'unsupported_protocol'; message: string };
 
 export type ServerMessageType = ServerMessage['type'];

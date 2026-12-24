@@ -12,7 +12,7 @@
  *   node packages/server/scripts/command.ts send midi-1/midi midi.noteOn channel=1 note=60
  *
  * `list` shows each entity's friendly name (with the driver's name after it) and its zone after
- * `@`, and [text] matches those too.
+ * `@`, and [text] matches those too. Variables (`enlighten/variable.<id>`) show their value.
  *
  * <entity> is `device/key` (the device's label as a slug, or its id), `script.<id>` and the
  * like, or a full id. Values are read as JSON where they parse (`fade=2`, `values=[255,0]`)
@@ -24,6 +24,7 @@
  */
 import { setTimeout as sleep } from 'node:timers/promises';
 import { slugify, type EntitySnapshot, type ServerMessage } from '@enlighten/core';
+import { primaryValue } from '@enlighten/core/dashboard';
 
 const url = (process.env.ENLIGHTEN_URL ?? 'http://127.0.0.1:3000').replace(/\/$/, '');
 const [mode, ref, ...rest] = process.argv.slice(2);
@@ -99,6 +100,7 @@ const nameOf = ({ definition }: EntitySnapshot) =>
 
 const describe = (e: EntitySnapshot) =>
   `${shortName(e)}  ${nameOf(e)}  [${Object.keys(e.definition.capabilities).join(', ')}]` +
+  (e.definition.key.startsWith('variable.') ? `  = ${JSON.stringify(primaryValue(e.state))}` : '') +
   (e.availability.online ? '' : `  OFFLINE: ${e.availability.reason ?? ''}`);
 
 if (mode === 'list') {

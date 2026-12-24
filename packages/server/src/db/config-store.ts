@@ -10,14 +10,20 @@ import { eq } from 'drizzle-orm';
 import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { z } from 'zod';
 import {
+  repairVariableValue,
   SEGMENT_PATTERN,
   slugify,
+  VARIABLE_ID_PATTERN,
+  VariableDefinitionSchema,
   type DeviceConfig,
   type DeviceSecrets,
   type NamedId,
+  type VariableDefinition,
+  type VariableValue,
 } from '@enlighten/core';
 import { ChecklistTickStore } from './checklist-ticks.ts';
 import { EntityLabelStore, MAX_NAME_LENGTH } from './entity-labels.ts';
+import { VariableStore } from './variables.ts';
 import { MIGRATIONS, deviceSecrets, devices, settings } from './schema.ts';
 
 export interface DeviceRecord {
@@ -54,6 +60,38 @@ const NamedIdSchema = z.strictObject({
 const RoomSettingsSchema = z.strictObject({ site: NamedIdSchema, room: NamedIdSchema });
 
 const ConfigValueSchema = z.union([z.string(), z.number(), z.boolean()]);
+
+const VariableExtras = z.strictObject({
+  formerIds: z.array(z.string().regex(VARIABLE_ID_PATTERN)).optional(),
+  value: z.union([z.boolean(), z.number(), z.string(), z.null()]).optional(),
+  changedAt: z.number().int().optional(),
+  changedBy: z.string().max(200).optional(),
+});
+
+/** A variable in the export: its definition, with its current value and earlier ids. */
+export type VariableExport = VariableDefinition & z.infer<typeof VariableExtras>;
+
+const VariableExportSchema = z
+  .record(z.string(), z.unknown())
+  .transform((raw, ctx): VariableExport => {
+    const { formerIds, value, changedAt, changedBy, ...definition } = raw;
+    const extras = VariableExtras.safeParse(
+      Object.fromEntries(
+        Object.entries({ formerIds, value, changedAt, changedBy }).filter(
+          ([, v]) => v !== undefined,
+        ),
+      ),
+    );
+    const parsed = VariableDefinitionSchema.safeParse(definition);
+    for (const issue of [
+      ...(extras.success ? [] : extras.error.issues),
+      ...(parsed.success ? [] : parsed.error.issues),
+    ]) {
+      ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message });
+    }
+    if (!extras.success || !parsed.success) return z.NEVER;
+    return { ...parsed.data, ...extras.data };
+  });
 
 /** The JSON file an admin exports and imports. */
 export const ConfigExportSchema = z.strictObject({
@@ -94,6 +132,20 @@ export const ConfigExportSchema = z.strictObject({
       }),
     )
     .optional(),
+  /** Enlighten's own variables, in order. Files from before they existed have none. */
+  variables: z
+    .array(VariableExportSchema)
+    .max(1_000)
+    .superRefine((list, ctx) => {
+      const seen = new Set<string>();
+      for (const v of list) {
+        for (const id of [v.id, ...(v.formerIds ?? [])]) {
+          if (seen.has(id)) ctx.addIssue({ code: 'custom', message: `variable id "${id}" twice` });
+          seen.add(id);
+        }
+      }
+    })
+    .optional(),
 });
 export type ConfigExport = z.infer<typeof ConfigExportSchema>;
 
@@ -122,6 +174,8 @@ export class ConfigStore {
   readonly labels: EntityLabelStore;
   /** Ticks on checklists. */
   readonly checklistTicks: ChecklistTickStore;
+  /** Enlighten's own variables. */
+  readonly variables: VariableStore;
 
   constructor(options: ConfigStoreOptions) {
     if (options.path !== ':memory:') mkdirSync(dirname(options.path), { recursive: true });
@@ -132,6 +186,7 @@ export class ConfigStore {
     this.#db = drizzle(this.#sqlite);
     this.labels = new EntityLabelStore(this.#db);
     this.checklistTicks = new ChecklistTickStore(this.#db);
+    this.variables = new VariableStore(this.#db);
     this.#seedSettings(options.defaultSettings);
   }
 
@@ -290,6 +345,13 @@ export class ConfigStore {
         ...(label.name ? { name: label.name } : {}),
         ...(label.zone ? { zone: label.zone } : {}),
       })),
+      variables: this.variables.list().map((v): VariableExport => ({
+        ...v.definition,
+        ...(v.formerIds.length > 0 ? { formerIds: v.formerIds } : {}),
+        value: v.value,
+        ...(v.changedAt !== undefined ? { changedAt: v.changedAt } : {}),
+        ...(v.changedBy !== undefined ? { changedBy: v.changedBy } : {}),
+      })),
     };
   }
 
@@ -299,7 +361,8 @@ export class ConfigStore {
    * room's setup can be cloned into another room's instance. A device the export gives no
    * secrets for keeps the ones stored here, if it is the same device with the same driver.
    * Zones and friendly names are replaced by the file's; a file from before they existed keeps
-   * those of the devices it still has.
+   * those of the devices it still has. Variables are replaced by the file's, keeping their
+   * values where they still fit; a file from before variables existed keeps those stored here.
    */
   importConfig(data: ConfigExport, options: { restoreSettings: boolean }): void {
     const now = Date.now();
@@ -349,6 +412,18 @@ export class ConfigStore {
         );
       } else {
         this.labels.restore(tx, labelsBefore, deviceIds);
+      }
+      if (data.variables) {
+        this.variables.replaceAll(
+          tx,
+          data.variables.map(({ formerIds, value, changedAt, changedBy, ...definition }) => ({
+            definition,
+            formerIds: formerIds ?? [],
+            value: repairVariableValue(definition, value as VariableValue),
+            ...(changedAt !== undefined ? { changedAt } : {}),
+            ...(changedBy !== undefined ? { changedBy } : {}),
+          })),
+        );
       }
       if (options.restoreSettings) {
         tx.insert(settings)

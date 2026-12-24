@@ -41,6 +41,8 @@ export const CommandErrorCodes = [
   'locked',
   /** The command was valid but can't be done now, e.g. a routine that is already running. */
   'busy',
+  /** This panel or person may not change this entity (a variable's change rule). */
+  'not_allowed',
 ] as const;
 export type CommandErrorCode = (typeof CommandErrorCodes)[number];
 

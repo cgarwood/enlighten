@@ -13,9 +13,11 @@ import {
   parseEntityId,
   slugify,
   WEBSOCKET_PATH,
+  variableKey,
   type DeviceUse,
   type EntityId,
   type EntityListing,
+  type VariableDefinitionInput,
 } from '@enlighten/core';
 import {
   AutomationDraftBody,
@@ -27,6 +29,8 @@ import {
 import { AutomationService } from './automation/service.ts';
 import { ServiceLock } from './automation/service-lock.ts';
 import { SYSTEM_DEVICE_ID, SYSTEM_DEVICE_LABEL, SystemDevice } from './automation/system-device.ts';
+import { EXAMPLE_VARIABLES } from './automation/example-variables.ts';
+import { VariableError, VariableService } from './automation/variables.ts';
 import { AuthStore } from './auth/auth-store.ts';
 import { registerAuth } from './auth/http.ts';
 import { PairingManager } from './auth/pairing.ts';
@@ -103,6 +107,7 @@ export interface EnlightenServer {
   dashboards: DashboardService | undefined;
   automations: AutomationService | undefined;
   lock: ServiceLock;
+  variables: VariableService;
   /** Stops drivers, closes connections and the database. */
   close(): Promise<void>;
 }
@@ -138,6 +143,8 @@ const LabelBody = z.strictObject({
 const ZoneBody = z.strictObject({ name: z.string().max(200) });
 const ZoneOrderBody = z.strictObject({ ids: z.array(z.string()).max(1000) });
 
+const VariableOrderBody = z.strictObject({ ids: z.array(z.string()).max(1000) });
+
 const ImportQuery = z.object({ restoreSettings: z.enum(['true', 'false']).optional() });
 
 function badRequest(reply: FastifyReply, error: z.ZodError) {
@@ -146,6 +153,12 @@ function badRequest(reply: FastifyReply, error: z.ZodError) {
 
 function labelError(reply: FastifyReply, error: unknown) {
   if (error instanceof LabelError)
+    return reply.code(error.statusCode).send({ error: error.message });
+  throw error;
+}
+
+function variableError(reply: FastifyReply, error: unknown) {
+  if (error instanceof VariableError)
     return reply.code(error.statusCode).send({ error: error.message });
   throw error;
 }
@@ -210,12 +223,21 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     panel: (id) => auth.getPanel(id),
     emergencyEntities: (panel) => dashboards?.emergencyEntities(panel) ?? new Set(),
   });
+  // The room's own variables (`variable.<id>`), defined under Admin › Variables.
+  const variables = new VariableService({
+    store: config.variables,
+    device: system,
+    log: log.child({ component: 'variables' }),
+    // Both only called once a command or connection arrives, by which time `auth` exists.
+    role: (id) => auth.getUser(id)?.role,
+    panel: (id) => auth.getPanel(id),
+  });
   const targetFor = (deviceId: string) =>
     deviceId === SYSTEM_DEVICE_ID ? system : devices.targetFor(deviceId);
   const router = new CommandRouter({
     store: state,
     targetFor,
-    guard: lock.check,
+    guard: (command, origin) => lock.check(command, origin) ?? variables.check(command, origin),
     log: log.child({ component: 'commands' }),
     ...(options.commandTimeoutMs ? { timeoutMs: options.commandTimeoutMs } : {}),
   });
@@ -240,6 +262,7 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
         loadEnabled: () => config.getValue('automations-enabled'),
         saveEnabled: (enabled) => config.setValue('automations-enabled', enabled),
         checklistTicks: config.checklistTicks,
+        systemAliases: () => variables.aliases(),
         log: log.child({ component: 'automations' }),
       })
     : undefined;
@@ -510,6 +533,7 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     // Dashboards and the service lock list panels by name.
     if (request.method !== 'GET' && route.startsWith('/api/panels')) {
       lock.panelsChanged();
+      variables.panelsChanged();
       dashboards?.panelsChanged();
     }
   });
@@ -778,6 +802,65 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     }
   });
 
+  // --- variables ------------------------------------------------------------------------------
+  // Definitions are changed here, by admins; values change through commands like any entity's.
+
+  app.get('/api/variables', async () => variables.list());
+
+  app.post('/api/variables', async (request, reply) => {
+    try {
+      return await reply.code(201).send(variables.create(request.body));
+    } catch (error) {
+      return variableError(reply, error);
+    }
+  });
+
+  /** `{ ids }`: the variables in their new order. */
+  app.post('/api/variables/order', async (request, reply) => {
+    const body = VariableOrderBody.safeParse(request.body);
+    if (!body.success) return badRequest(reply, body.error);
+    try {
+      return variables.reorder(body.data.ids);
+    } catch (error) {
+      return variableError(reply, error);
+    }
+  });
+
+  app.put<{ Params: { id: string }; Body: VariableDefinitionInput }>(
+    '/api/variables/:id',
+    async (request, reply) => {
+      try {
+        return variables.update(request.params.id, request.body);
+      } catch (error) {
+        return variableError(reply, error);
+      }
+    },
+  );
+
+  app.delete<{ Params: { id: string } }>('/api/variables/:id', async (request, reply) => {
+    try {
+      variables.remove(request.params.id);
+      return await reply.code(204).send();
+    } catch (error) {
+      return variableError(reply, error);
+    }
+  });
+
+  /** What refers to the variable (by its id or an earlier one), to show before a rename or delete. */
+  app.get<{ Params: { id: string } }>('/api/variables/:id/usage', async (request, reply) => {
+    const { id } = request.params;
+    if (!variables.get(id)) return reply.code(404).send({ error: `No variable "${id}"` });
+    const key = variableKey(id);
+    const uses: DeviceUse[] = [
+      ...(dashboards?.usesOf(SYSTEM_DEVICE_ID, key) ?? []).map((d) => ({
+        kind: 'dashboard' as const,
+        name: d.title,
+      })),
+      ...(automations?.usesOf(SYSTEM_DEVICE_ID, { key }) ?? []),
+    ];
+    return uses;
+  });
+
   app.get('/api/devices', async () => devices.list());
 
   app.get<{ Params: { id: string } }>('/api/devices/:id', async (request, reply) => {
@@ -944,6 +1027,7 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
         restoreSettings: query.data.restoreSettings === 'true',
       });
       labelsChanged();
+      variables.reload();
       return { ok: true, devices: devices.list().length, missingSecrets };
     } catch (error) {
       return deviceError(reply, error);
@@ -970,6 +1054,17 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
   // Panels learn at once when the service lock starts or stops holding them.
   lock.on('changed', () => {
     for (const session of sessions) session.refreshLock();
+  });
+  // A variable added, removed or renamed changes what `variable.x` names in config; pages that
+  // list them refetch, and panels learn which they may only look at.
+  // Before start (demo mode adding the example's), loading at start sees them all at once.
+  let started = false;
+  variables.on('changed', () => {
+    if (started) automations?.reload();
+    for (const session of sessions) session.push({ type: 'variables-changed' });
+  });
+  variables.on('access', () => {
+    for (const session of sessions) session.refreshReadOnly();
   });
 
   // A tablet that loses Wi-Fi or power doesn't close its connection. Browsers answer pings by
@@ -1007,6 +1102,7 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
       room: () => config.getSettings(),
       configVersion: configVersion(),
       lockState: (who) => lock.stateFor(who),
+      readOnly: () => variables.readOnlyFor(actor),
     });
     sessions.add(session);
     answered.set(socket, true);
@@ -1065,8 +1161,13 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
       if (names.has(slugify(label))) continue;
       await devices.create({ driverId: 'simulator', label, config: { profile } });
     }
+    // The example dashboards and automations use these; add them once, by id.
+    for (const example of EXAMPLE_VARIABLES) {
+      if (!variables.get(example.id)) variables.create(example);
+    }
   }
 
+  started = true;
   automations?.start();
   dashboards?.start();
 
@@ -1080,6 +1181,7 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     dashboards,
     automations,
     lock,
+    variables,
     async close() {
       clearInterval(revalidateTimer);
       clearInterval(pingTimer);

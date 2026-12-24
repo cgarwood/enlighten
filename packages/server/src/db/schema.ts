@@ -106,6 +106,31 @@ export const checklistTicks = sqliteTable(
   (table) => [primaryKey({ columns: [table.checklist, table.item] })],
 );
 
+/**
+ * Enlighten's own variables (`variable.<id>`), defined under Admin › Variables: the definition
+ * (type, its settings, who may change it) and the current value with when and by whom it was
+ * last changed, so a restart keeps it. `settings` holds the type's own fields (min, max,
+ * options...).
+ */
+export const variables = sqliteTable('variables', {
+  id: text('id').primaryKey(),
+  /** Ids it had before, which dashboards and automations may still use. */
+  formerIds: text('former_ids', { mode: 'json' }).$type<string[]>().notNull(),
+  name: text('name').notNull(),
+  type: text('type').notNull(),
+  settings: text('settings', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
+  change: text('change').notNull(),
+  panels: text('panels', { mode: 'json' }).$type<string[]>().notNull(),
+  initial: text('initial', { mode: 'json' }).$type<boolean | number | string | null>(),
+  notes: text('notes'),
+  position: integer('position').notNull(),
+  value: text('value', { mode: 'json' }).$type<boolean | number | string | null>(),
+  changedAt: integer('changed_at'),
+  changedBy: text('changed_by'),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+});
+
 /** Each entry runs once, in order; `PRAGMA user_version` records how many have run. */
 export const MIGRATIONS: string[] = [
   `CREATE TABLE devices (
@@ -174,5 +199,22 @@ export const MIGRATIONS: string[] = [
      by TEXT,
      automatic INTEGER NOT NULL,
      PRIMARY KEY (checklist, item)
+   );`,
+  `CREATE TABLE variables (
+     id TEXT PRIMARY KEY,
+     former_ids TEXT NOT NULL DEFAULT '[]',
+     name TEXT NOT NULL,
+     type TEXT NOT NULL,
+     settings TEXT NOT NULL,
+     change TEXT NOT NULL,
+     panels TEXT NOT NULL DEFAULT '[]',
+     initial TEXT,
+     notes TEXT,
+     position INTEGER NOT NULL,
+     value TEXT,
+     changed_at INTEGER,
+     changed_by TEXT,
+     created_at INTEGER NOT NULL,
+     updated_at INTEGER NOT NULL
    );`,
 ];

@@ -75,6 +75,10 @@ interface LiveState {
   labelsVersion: number;
   /** Whether the service lock holds this panel (people are never held). */
   serviceLock: { locked: boolean; since: number | undefined };
+  /** Entities this panel or person may look at but not change, with why ("Admins only"). */
+  readOnly: Map<string, string>;
+  /** Goes up each time an admin changes the variables' definitions. */
+  variablesVersion: number;
 }
 
 const state = reactive<LiveState>({
@@ -88,6 +92,8 @@ const state = reactive<LiveState>({
   dashboardsVersion: 0,
   labelsVersion: 0,
   serviceLock: { locked: false, since: undefined },
+  readOnly: new Map(),
+  variablesVersion: 0,
 });
 
 /**
@@ -257,6 +263,7 @@ function reset(): void {
   state.pending.clear();
   state.failures.clear();
   state.serviceLock = { locked: false, since: undefined };
+  state.readOnly.clear();
   telemetry.clear();
 }
 
@@ -292,6 +299,8 @@ function receive(message: ServerMessage): void {
       serverOffset = message.serverTime - Date.now();
       // Only changes are sent, so statuses from before may be out of date.
       state.devices.clear();
+      // Sent after welcome only when there are any.
+      state.readOnly.clear();
       if (configVersion !== undefined && configVersion !== message.configVersion) {
         state.dashboardsVersion++;
       }
@@ -370,6 +379,12 @@ function receive(message: ServerMessage): void {
       return;
     case 'lock':
       state.serviceLock = { locked: message.locked, since: message.since };
+      return;
+    case 'read-only':
+      state.readOnly = new Map(Object.entries(message.entities));
+      return;
+    case 'variables-changed':
+      state.variablesVersion++;
       return;
     case 'error':
       // It may have refused a subscribe, so snapshots can't be matched to what's still due.

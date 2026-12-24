@@ -42,6 +42,8 @@ export interface SessionOptions {
   configVersion: string;
   /** Whether the service lock holds this connection; panels are told after `welcome`. */
   lockState?: (actor: Actor | undefined) => { locked: boolean; since?: number };
+  /** Entities this connection may not change, with why; sent after `welcome` if any. */
+  readOnly?: () => Record<EntityId, string>;
 }
 
 /** Skip telemetry when this much data is still waiting to go out on the socket. */
@@ -59,6 +61,8 @@ export class ClientSession {
   readonly #actor: Actor | undefined;
   readonly #lockState: SessionOptions['lockState'];
   #lockSent: string | undefined;
+  readonly #readOnly: SessionOptions['readOnly'];
+  #readOnlySent = '{}';
 
   #entities: Selection = new Set();
   #telemetry: Selection = new Set();
@@ -78,6 +82,7 @@ export class ClientSession {
     this.#unsubscribe = this.#store.subscribe((event) => this.#onStoreEvent(event));
 
     this.#lockState = options.lockState;
+    this.#readOnly = options.readOnly;
 
     const { site, room } = options.room();
     this.#send({
@@ -89,6 +94,17 @@ export class ClientSession {
       configVersion: options.configVersion,
     });
     this.refreshLock();
+    this.refreshReadOnly();
+  }
+
+  /** Tell the client which entities it may only look at, if that changed. */
+  refreshReadOnly(): void {
+    if (!this.#readOnly) return;
+    const entities = this.#readOnly();
+    const key = JSON.stringify(entities);
+    if (key === this.#readOnlySent) return;
+    this.#readOnlySent = key;
+    this.#send({ type: 'read-only', entities });
   }
 
   /** Tell a panel whether the service lock holds it, if that changed. */

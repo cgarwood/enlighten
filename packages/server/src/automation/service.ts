@@ -162,6 +162,11 @@ export interface AutomationServiceOptions {
   saveEnabled: (enabled: Record<string, boolean>) => void;
   /** Where checklists keep their ticks; in memory only without it. */
   checklistTicks?: ChecklistTicks;
+  /**
+   * Other names for the Enlighten device's entities, by entity key: `variable.walk_in`. Call
+   * {@link AutomationService.reload} when they change.
+   */
+  systemAliases?: () => Record<string, string>;
   log: Logger;
   debounceMs?: number;
 }
@@ -587,7 +592,7 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
       else if (raw !== undefined) zodIssues(parsed.error, raw, LOCK_FILE);
     }
 
-    const aliases = builtInAliases([...items.keys()]);
+    const aliases = builtInAliases([...items.keys()], this.#options.systemAliases?.() ?? {});
     this.#checkRefs(raws, registry, issues, this.#tableWith({ ...aliases, ...userAliases }));
     this.#checkHelp(items, raws, issue, fs);
     return {
@@ -1159,9 +1164,10 @@ function yamlIn(fs: DashboardFs, dir: string): string[] {
   });
 }
 
-/** `service-lock` and every item's key, pointing at the Enlighten device. */
-function builtInAliases(keys: string[]): Record<string, string> {
+/** `service-lock`, every item's key and the variables, pointing at the Enlighten device. */
+function builtInAliases(keys: string[], others: Record<string, string>): Record<string, string> {
   const aliases: Record<string, string> = { 'service-lock': `${SYSTEM_DEVICE_ID}/service-lock` };
+  for (const [alias, key] of Object.entries(others)) aliases[alias] = `${SYSTEM_DEVICE_ID}/${key}`;
   for (const key of keys) aliases[key] = `${SYSTEM_DEVICE_ID}/${key}`;
   return aliases;
 }

@@ -229,6 +229,68 @@ pages:
         entity: checklist.between_services
         at: { tablet: [3, 1, 8, 6] }
 
+  # Enlighten's own variables (Admin › Variables): values the server keeps, set here and read
+  # by automations (automations/walk_in_music.yaml). `pnpm dev` adds them; elsewhere, add them
+  # under Admin › Variables or these widgets show "Not set up".
+  - id: service
+    title: Service
+    icon: star
+    columns: { tablet: 12, phone: 1 }
+    rows: auto
+    widgets:
+      - type: group
+        title: This service
+        columns: { tablet: 2, phone: 1 }
+        rows: auto
+        at: { tablet: [1, 1, 7, 4] }
+        widgets:
+          - type: toggle
+            entity: variable.walk_in_music
+            title: Walk-in music
+            on_label: Plays at 9:30
+            off_label: Not today
+            icon: music
+            size: [1, 1]
+          - { type: number, entity: variable.attendance, title: Attendance, size: [1, 1] }
+          # Only technicians can change it; panels show it greyed out.
+          - type: source-picker
+            entity: variable.service_type
+            title: Service type
+            columns: 3
+            compact: true
+            size: [2, 1]
+          - { type: datetime, entity: variable.next_service, title: Next service, size: [1, 1] }
+          - type: text-entry
+            entity: variable.stage_note
+            title: Note for the stage
+            size: [1, 1]
+            placeholder: A note the stage screen shows
+            presets: [Communion today, Baptism after the service]
+      # Shown only while walk-in music is on: the variable's main value is true or false.
+      - type: group
+        title: Walk-in
+        visibility: "{{ state('variable.walk_in_music') }}"
+        rows: auto
+        at: { tablet: [8, 2, 5, 2] }
+        widgets:
+          - type: button
+            entity: scenes
+            option: scene-2
+            title: Walk-in scene now
+            icon: music
+            confirm: true
+          - {
+              type: button,
+              title: Music player,
+              icon: music,
+              tap: { action: navigate, page: music },
+            }
+      - type: label
+        text: 'Youth night: keep the house lights low.'
+        visibility: "{{ state('variable.service_type') == 'Youth' }}"
+        size: lg
+        at: { tablet: [8, 1, 5, 1] }
+
   - id: lighting
     title: Lighting
     icon: light

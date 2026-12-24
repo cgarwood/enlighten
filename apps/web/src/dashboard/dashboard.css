@@ -329,6 +329,19 @@ button.logo {
   opacity: 0.4;
   pointer-events: none;
 }
+/* A variable this panel may look at but not change: readable, not touchable, the reason in
+   the corner so the value stays readable (whatever the widget type). */
+.w.is-readonly > :not(.why) {
+  opacity: 0.55;
+  pointer-events: none;
+}
+.w.w.is-readonly > .why {
+  top: 8px;
+  right: 8px;
+  left: auto;
+  transform: none;
+  border: 1px solid var(--line);
+}
 .w.is-disabled > * {
   opacity: 0.45;
   pointer-events: none;
@@ -3415,4 +3428,69 @@ button.cl-mark {
 }
 .bp-phone .guide-foot .btn {
   flex: 1;
+}
+
+/* ---------- Number and date/time (variables) ---------- */
+
+.number-w,
+.datetime-w {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+}
+.number-row {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.number-row .btn {
+  flex: none;
+  width: var(--target);
+  padding: 0;
+  font-size: 26px;
+  font-weight: 500;
+}
+.number-row .btn:disabled {
+  opacity: 0.35;
+}
+.number-value {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  font-size: 30px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.number-value small {
+  margin-left: 4px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.number-slide {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+}
+.number-slide .number-value {
+  flex: none;
+  text-align: start;
+  font-size: 24px;
+}
+.number-slide input[type='range'] {
+  width: 100%;
+  height: var(--target);
+  accent-color: var(--c, var(--accent));
+}
+.datetime-words {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
 }

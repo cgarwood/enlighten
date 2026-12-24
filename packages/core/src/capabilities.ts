@@ -196,6 +196,8 @@ const NumberMeta = z.strictObject({
   max: z.number(),
   step: z.number().positive().optional(),
   unit: z.string().optional(),
+  /** How panels show it by default: a slider, or − and + buttons with the value between. */
+  mode: z.enum(['slider', 'stepper']).optional(),
 });
 const NumberState = z.strictObject({ value: z.number() });
 /** The driver rejects values outside the entity's `min`..`max` with `invalid_params`. */
