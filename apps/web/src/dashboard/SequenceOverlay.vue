@@ -20,6 +20,14 @@ const sub = computed(() => {
   }
   return props.sequence.note ?? 'You can leave this screen; it keeps going.';
 });
+
+/** Under a step: that it is retrying, or why it didn't finish. */
+function note(step: Sequence['steps'][number]): string | undefined {
+  if (step.status === 'doing' && step.retry) {
+    return `Trying again · retry ${step.retry.attempt} of ${step.retry.of}`;
+  }
+  return step.status === 'failed' ? step.message : undefined;
+}
 </script>
 
 <template>
@@ -35,7 +43,9 @@ const sub = computed(() => {
       <div class="steps">
         <div v-for="(step, i) in sequence.steps" :key="i" class="step" :class="step.status">
           <span class="mark"><DashIcon :name="step.status === 'failed' ? 'x' : 'check'" /></span
-          >{{ step.title }}
+          ><span class="what"
+            >{{ step.title }}<small v-if="note(step)" class="why">{{ note(step) }}</small></span
+          >
         </div>
       </div>
       <div class="row">

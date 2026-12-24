@@ -126,10 +126,18 @@ function describeRun(state: RunState | undefined): string {
     const done = state.steps.filter((s) => !['waiting', 'doing', 'todo'].includes(s.status)).length;
     const todo = state.steps.find((s) => s.status === 'todo' && !s.optional);
     if (todo) return `Waiting for someone: ${todo.title}`;
+    const retrying = state.steps.find((s) => s.status === 'doing' && s.retry);
+    if (retrying?.retry) {
+      return `Running · ${retrying.title}: retry ${retrying.retry.attempt} of ${retrying.retry.of}`;
+    }
     return `Running · step ${Math.min(done + 1, state.steps.length)} of ${state.steps.length}`;
   }
   return `${STATE_LABEL[state.state]}${at}${state.message ? ` · ${state.message}` : ''}`;
 }
+
+/** When a retry happened, to the second. */
+const clock = (at: number) =>
+  new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
 
 /** Which items show their steps. */
 const opened = ref(new Set<string>());
@@ -276,9 +284,16 @@ const where = (issue: Issue) =>
                     STEP_MARK[step.status]
                   }}</span>
                   <span
-                    >{{ step.title
-                    }}<template v-if="step.message">: {{ step.message }}</template></span
-                  >
+                    >{{ step.title }}<template v-if="step.message">: {{ step.message }}</template
+                    ><template v-if="step.retry && step.status === 'doing'">
+                      · retry {{ step.retry.attempt }} of {{ step.retry.of }}</template
+                    >
+                    <ul v-if="step.attempts?.length" class="text-ink-400">
+                      <li v-for="(attempt, j) in step.attempts" :key="j">
+                        {{ clock(attempt.at) }} · {{ attempt.message }}
+                      </li>
+                    </ul>
+                  </span>
                 </li>
               </ol>
             </div>

@@ -139,7 +139,7 @@ shows its error on the widget for a few seconds.
 | `fader`         | `level`, `meter`                                                                   | `orientation`, `min`, `max`, `touch` (relative/jump), `scale` (dlive/none), `meter`, `readout` |
 | `channel-strip` | `level`, `mute`, `meter`; `battery`, `rf`, `pack` (sensors, only through `bind`)   | as `fader`, plus `low_battery` (default 20)                                                    |
 | `source-picker` | `select` (source-select)                                                           | `options` (ids or `{id, label, icon, visibility}`), `columns`, `tone`, `compact`               |
-| `status`        | `target` (status, sensor, power, switch, transport)                                | `text`, `severity` (ok/warning/error)                                                          |
+| `status`        | `target` (status, sensor, power, switch, transport, run)                           | `text`, `severity` (ok/warning/error)                                                          |
 | `clock`         | `clock`                                                                            | `format` (auto/mm:ss/h:mm:ss), `controls`, `compact`                                           |
 | `light`         | `level`, `power` (power or switch)                                                 | `label`, `levels` (% list, `{value, label}` items, or `false`)                                 |
 | `preset`        | `run` (run)                                                                        | `steps`, `page`, `note`, `open_label`                                                          |

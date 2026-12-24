@@ -60,7 +60,8 @@ A `run` state says how the routine is doing: `state` is `idle` (never run), `run
 `failed` or `cancelled`, with `message`, `startedAt`, `endedAt`, and `steps`, the top-level
 actions with their status (`waiting`, `doing`, `done`, `failed`, `skipped`; `todo` for an open
 [manual step](#manual-steps)) and a failed one's
-`message`. `reason` is what started it. When a trigger goes off but starts nothing, `skipped`
+`message`. A step whose wait [retried](#retrying-a-wait) has `retry` (the latest, e.g.
+`{ attempt: 1, of: 2 }`) and `attempts`, each retry's time and reason. `reason` is what started it. When a trigger goes off but starts nothing, `skipped`
 says why (a condition, or it was already running) until the next run. After a run, the
 state shows how it ended until the next run starts. An automation's main value is its switch
 (on or off); a script's is its run state, so `state('script.room_off') == 'running'` works.
@@ -230,20 +231,20 @@ match switches that are true and false, as Home Assistant writes them. Every con
 Every action takes `alias` (its name on the progress screen and in logs), `enabled: false` (skip
 it) and `continue_on_error: true` (go on with the next action if this one fails).
 
-| Action              | Example                                                                                               |
-| ------------------- | ----------------------------------------------------------------------------------------------------- |
-| Call an entity      | `action: mute.set`, `target: { entity: [vip1, vip2] }`, `data: { muted: true }`                       |
-| Wait                | `delay: 5s` (or `90`, `00:01:30`, `{ minutes: 1, seconds: 30 }`)                                      |
-| Wait for a template | `wait_template: "{{ state('projector') == 'on' }}"`, `timeout: 90s`, `continue_on_timeout`            |
-| Wait for a trigger  | `wait_for_trigger: { trigger: state, entity: projector, to: 'on' }`, `timeout`, `continue_on_timeout` |
-| Stop unless         | `condition: state`, `entity: amp-rack`, `state: 'on'` (any condition)                                 |
-| If                  | `if: <conditions>`, `then: <actions>`, `else: <actions>`                                              |
-| Choose              | `choose: [{ conditions, sequence }, …]`, `default: <actions>`                                         |
-| Repeat              | `repeat: { count: 3 \| while: … \| until: …, sequence: <actions> }`                                   |
-| In parallel         | `parallel: [<action>, { sequence: <actions> }, …]`                                                    |
-| A group             | `sequence: <actions>` (one step on the progress screen)                                               |
-| Recall a scene      | `scene: scene.service_defaults`                                                                       |
-| Stop                | `stop: Nothing to do`, `error: true` to mark the run failed                                           |
+| Action              | Example                                                                                      |
+| ------------------- | -------------------------------------------------------------------------------------------- |
+| Call an entity      | `action: mute.set`, `target: { entity: [vip1, vip2] }`, `data: { muted: true }`              |
+| Wait                | `delay: 5s` (or `90`, `00:01:30`, `{ minutes: 1, seconds: 30 }`)                             |
+| Wait for a template | `wait_template: "{{ state('projector') == 'on' }}"`, `timeout: 90s`, `on_timeout`            |
+| Wait for a trigger  | `wait_for_trigger: { trigger: state, entity: projector, to: 'on' }`, `timeout`, `on_timeout` |
+| Stop unless         | `condition: state`, `entity: amp-rack`, `state: 'on'` (any condition)                        |
+| If                  | `if: <conditions>`, `then: <actions>`, `else: <actions>`                                     |
+| Choose              | `choose: [{ conditions, sequence }, …]`, `default: <actions>`                                |
+| Repeat              | `repeat: { count: 3 \| while: … \| until: …, sequence: <actions> }`                          |
+| In parallel         | `parallel: [<action>, { sequence: <actions> }, …]`                                           |
+| A group             | `sequence: <actions>` (one step on the progress screen)                                      |
+| Recall a scene      | `scene: scene.service_defaults`                                                              |
+| Stop                | `stop: Nothing to do`, `error: true` to mark the run failed                                  |
 
 **Calling an entity** sends `capability.action` with `data` as its parameters, as a panel
 would: `switch.set { on }`, `level.set { value }`, `power.set { state }`,
@@ -289,13 +290,56 @@ midi.noteOn, params: { channel: 1, note: 60 } }`. An alias in `entities.yaml` sh
 names (`midi: midi-1/midi`).
 
 **When something fails.** A failing action stops the run, which ends `failed`, unless it has
-`continue_on_error: true`. A wait that times out goes on to the next action, as in Home
-Assistant, unless it has `continue_on_timeout: false`. Either way the progress screen marks
-that step with a cross. A run in which a step failed but the rest went on ends `failed`, saying
-how many steps didn't finish, so the panel shows that something needs attention. A false
-inline condition and `stop` end the run quietly (`done`).
+`continue_on_error: true`. A wait that times out does what its `on_timeout` says: `continue`
+with the next action (the default, as in Home Assistant), `abort` the run, or
+[`retry`](#retrying-a-wait). `continue_on_timeout: false` still works as `abort`. Either way
+the progress screen marks that step with a cross. A run in which a step failed but the rest went
+on ends `failed`, saying how many steps didn't finish, so the panel shows that something needs
+attention. A false inline condition and `stop` end the run quietly (`done`).
 
-To retry, repeat until it worked:
+### Retrying a wait
+
+A TV that missed its power-on command won't come on however long you wait. `on_timeout: retry`
+resends the step before the wait, then waits again:
+
+```yaml
+- alias: TV on
+  action: power.set
+  target: { entity: lobby-tv/tv }
+  data: { state: 'on' }
+- wait_template: "{{ state('lobby-tv/tv') == 'on' }}"
+  timeout: 30s
+  on_timeout: retry
+  retries: 2 # resend at most twice (the default)
+```
+
+| Key                   | What it does                                                                                                                                                                                |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `on_timeout`          | `continue`, `abort` or `retry`. Needs a `timeout`.                                                                                                                                          |
+| `retries`             | How many times to resend, 1–10 (default 2). Only with `retry`.                                                                                                                              |
+| `retry_from`          | Resend every step from this one to the wait: an earlier step of the same list, by its `alias` (or a top-level step's `id`). Without it, only the step just before (skipping disabled ones). |
+| `continue_on_timeout` | With `retry`: `true` goes on with the next step once the retries run out. Without it the run stops (`failed`).                                                                              |
+
+While it retries, the step shows "retry 1 of 2" on the progress screen, the automations page
+and a `status` widget on the script. Each retry is in the run's step history (`attempts`) and the
+log, with what was resent. When the retries run out, the run stops and says so on the panel, the
+status widget and in the log, unless the step has `continue_on_timeout: true`: then the run goes
+on, with the top-level step that holds the wait marked failed (even when the wait is inside its
+`sequence`), and ends `failed` so someone looks. Stopping the run from a panel stops it mid-retry
+too.
+
+What can be resent, so a retry never does something surprising:
+
+- Only steps in the **same list** as the wait: the wait's own `sequence`, `then`, `else` and so
+  on. `retry_from` can't reach into a branch or out of one, and a wait alone in a `parallel`
+  branch has nothing to resend (make the branch a `sequence`).
+- Never **manual steps**: a person did those. Start the retry after one with `retry_from`.
+- At the top level, not a step with **`after`**, and not a wait that has one: put the wait and
+  what it resends in a `sequence`, and give that the `after`.
+- Resent steps run as they did the first time (a resent step that fails stops the wait the same
+  way), but keep their own tick on the progress screen; the wait's step shows the retry.
+
+For anything more involved, repeat until it worked:
 
 ```yaml
 - repeat:
@@ -316,7 +360,8 @@ the brand: `tv` has power, inputs and remote keys, and `apps` launches apps.
   data: { state: on }
 - wait_template: "{{ state('lobby-tv/tv') == 'on' and state('cafe-tv/tv') == 'on' }}"
   timeout: 60s
-  continue_on_timeout: true
+  on_timeout: retry # resend power-on to both, twice at most
+  continue_on_timeout: true # then go on without them
 - action: source-select.select
   target: { entity: [lobby-tv/tv, cafe-tv/tv] }
   data: { option: hdmi1 }
@@ -488,5 +533,7 @@ Scripts started with `run.start` don't see the `trigger` of the automation that 
 - `midi`, `dmx` and `rosstalk` triggers react to incoming protocol messages; templates read
   what fired the automation as `trigger`, as in Home Assistant (with `trigger.to` rather than
   `trigger.to_state.state`).
+- A wait can `retry` on timeout (`on_timeout`, `retries`, `retry_from`), which Home Assistant
+  can't; `continue_on_timeout` works as there.
 - Not (yet) supported: trigger ids, `variables`, `for_each`, Home Assistant `event` triggers,
   `time_pattern`, `sun` and `zone`.

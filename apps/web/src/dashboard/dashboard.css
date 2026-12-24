@@ -1432,6 +1432,13 @@ button.logo {
   font-size: 17px;
   color: var(--dim);
 }
+.boot .step .what {
+  display: grid;
+}
+.boot .step .why {
+  font-size: 13px;
+  color: var(--muted);
+}
 .boot .step .mark {
   width: 28px;
   height: 28px;

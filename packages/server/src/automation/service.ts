@@ -37,6 +37,7 @@ import {
   SceneConfig,
   ScriptConfig,
   ServiceLockFile,
+  retryProblems,
   sceneCommands,
   type Action,
   type SceneCommand,
@@ -638,6 +639,17 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
         ok = false;
       },
     );
+    // Retrying waits have steps they can resend.
+    for (const problem of retryProblems(
+      (result.data as Record<string, unknown>)[stepsKey] as Action | Action[],
+    )) {
+      let node: unknown = rawSteps;
+      for (const part of problem.path) {
+        node = isPlainObject(node) || Array.isArray(node) ? (node as never)[part] : undefined;
+      }
+      issue('error', problem.message, file, isPlainObject(node) ? node : undefined, problem.key);
+      ok = false;
+    }
     if (!ok) return undefined;
     return kind === 'automation'
       ? { kind, config: result.data as AutomationConfig }

@@ -43,10 +43,14 @@ sequence:
       - action: power.set
         target: { entity: projector }
         data: { state: 'on' }
-      # Wait for the projector itself, not just the command. A projector that won't warm up
-      # is marked failed and the rest of the room still starts.
+      # Wait for the projector itself, not just the command. If it hasn't warmed up in 90 s,
+      # send power-on again (twice at most): it may have missed the first. A projector that
+      # still won't come on is marked failed and the rest of the room still starts.
       - wait_template: "{{ state('projector') == 'on' }}"
         timeout: 90s
+        on_timeout: retry
+        retries: 2
+        continue_on_timeout: true
 
   - id: wake
     alias: Waking ProPresenter

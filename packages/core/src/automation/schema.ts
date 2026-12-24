@@ -328,9 +328,55 @@ const actionBase = {
 const waitBase = {
   /** Give up waiting after this long. Without it, wait as long as it takes. */
   timeout: Duration.optional(),
-  /** On timeout: go on (default, as in Home Assistant) or stop the run as failed. */
+  /**
+   * On timeout: go on (default, as in Home Assistant) or stop the run as failed. With
+   * `on_timeout: retry`, what happens once the retries have run out (default: stop).
+   */
   continue_on_timeout: z.boolean().optional(),
+  /**
+   * On timeout: `continue` with the next step, `abort` the run as failed, or `retry`: resend the
+   * step before the wait (or from `retry_from`) and wait again, up to `retries` times.
+   */
+  on_timeout: z.enum(['continue', 'abort', 'retry']).optional(),
+  /** How many times `on_timeout: retry` resends (default 2). */
+  retries: z.number().int().min(1).max(10).optional(),
+  /**
+   * Resend from this earlier step of the same list, named by its `alias` (or, among top-level
+   * steps, its `id`), instead of only the step just before the wait.
+   */
+  retry_from: z.string().min(1).max(200).optional(),
 };
+
+/** What the wait keys can't say one by one. */
+function checkWait(
+  wait: {
+    timeout?: unknown;
+    on_timeout?: string | undefined;
+    continue_on_timeout?: boolean | undefined;
+    retries?: number | undefined;
+    retry_from?: string | undefined;
+  },
+  ctx: z.RefinementCtx,
+): void {
+  const problem = (key: string, message: string) =>
+    ctx.addIssue({ code: 'custom', path: [key], message });
+  if (wait.on_timeout !== undefined && wait.timeout === undefined) {
+    problem('on_timeout', 'on_timeout needs a timeout: without one the wait never times out');
+  }
+  if (wait.on_timeout !== undefined && wait.on_timeout !== 'retry') {
+    if (wait.continue_on_timeout !== undefined) {
+      problem(
+        'continue_on_timeout',
+        `on_timeout: ${wait.on_timeout} already says what happens; leave out continue_on_timeout`,
+      );
+    }
+  }
+  if (wait.on_timeout !== 'retry') {
+    for (const key of ['retries', 'retry_from'] as const) {
+      if (wait[key] !== undefined) problem(key, `${key} only works with on_timeout: retry`);
+    }
+  }
+}
 
 export interface CallAction {
   action: string;
@@ -344,11 +390,17 @@ export interface WaitTemplateAction {
   wait_template: string;
   timeout?: Duration | undefined;
   continue_on_timeout?: boolean | undefined;
+  on_timeout?: 'continue' | 'abort' | 'retry' | undefined;
+  retries?: number | undefined;
+  retry_from?: string | undefined;
 }
 export interface WaitTriggerAction {
   wait_for_trigger: Trigger | Trigger[];
   timeout?: Duration | undefined;
   continue_on_timeout?: boolean | undefined;
+  on_timeout?: 'continue' | 'abort' | 'retry' | undefined;
+  retries?: number | undefined;
+  retry_from?: string | undefined;
 }
 export interface IfAction {
   if: Condition | Condition[];
@@ -435,10 +487,19 @@ const ACTION_KINDS: [key: string, schema: () => z.ZodType][] = [
       }),
   ],
   ['delay', () => z.strictObject({ ...actionBase, delay: Duration })],
-  ['wait_template', () => z.strictObject({ ...actionBase, ...waitBase, wait_template: Template })],
+  [
+    'wait_template',
+    () =>
+      z
+        .strictObject({ ...actionBase, ...waitBase, wait_template: Template })
+        .superRefine(checkWait),
+  ],
   [
     'wait_for_trigger',
-    () => z.strictObject({ ...actionBase, ...waitBase, wait_for_trigger: oneOrMany(Trigger) }),
+    () =>
+      z
+        .strictObject({ ...actionBase, ...waitBase, wait_for_trigger: oneOrMany(Trigger) })
+        .superRefine(checkWait),
   ],
   [
     'if',

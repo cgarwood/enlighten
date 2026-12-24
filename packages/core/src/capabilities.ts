@@ -421,6 +421,18 @@ const RunState = z.strictObject({
         after: z.array(z.number().int().min(0)).max(200).optional(),
         /** Who ticked it off; absent when the server did. */
         by: z.string().max(200).optional(),
+        /**
+         * A wait in it timed out and the steps before it were resent: the latest retry, e.g.
+         * `{ attempt: 1, of: 2 }` ("retry 1 of 2"). It stays once the step has ended.
+         */
+        retry: z
+          .strictObject({ attempt: z.number().int().min(1), of: z.number().int().min(1) })
+          .optional(),
+        /** Each retry, oldest first, and why it was needed. */
+        attempts: z
+          .array(z.strictObject({ at: z.number(), message: z.string().max(1_000) }))
+          .max(50)
+          .optional(),
       }),
     )
     .max(200),

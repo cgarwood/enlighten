@@ -53,7 +53,9 @@ function note(step: SequenceStep, index: number): string {
     case 'failed':
       return step.message ?? 'Didn’t finish';
     case 'doing':
-      return 'Working on it…';
+      return step.retry
+        ? `Trying again · retry ${step.retry.attempt} of ${step.retry.of}`
+        : 'Working on it…';
     case 'todo':
       if (step.optional) return 'Optional';
       return step.auto

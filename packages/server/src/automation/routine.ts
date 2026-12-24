@@ -32,6 +32,8 @@ interface Run {
 /** Triggers can come in bursts (a MIDI fader): report skipped ones at most this often. */
 const SKIP_PUBLISH_MS = 1_000;
 const MAX_TEXT = 1_000;
+/** Retries kept in a step's history. */
+const MAX_ATTEMPTS = 50;
 
 const busy = (message: string): CommandResult => ({
   ok: false,
@@ -215,10 +217,14 @@ export class Routine {
             name,
           },
           actions,
-          (index, status, { message, by } = {}) => {
+          (index, status, { message, by, retry } = {}) => {
             const step = steps[index]!;
             step.status = status;
-            if (message) step.message = message.slice(0, MAX_TEXT);
+            if (retry) {
+              step.retry = retry;
+              const attempt = { at: Date.now(), message: (message ?? '').slice(0, MAX_TEXT) };
+              step.attempts = [...(step.attempts ?? []), attempt].slice(-MAX_ATTEMPTS);
+            } else if (message) step.message = message.slice(0, MAX_TEXT);
             if (by) step.by = by;
             show({ state: 'running' });
           },

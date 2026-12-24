@@ -3,14 +3,19 @@
  * Home Assistant script.
  *
  * A failing action stops the run unless it says `continue_on_error`. A wait that times out goes
- * on (marked failed) unless it says `continue_on_timeout: false`. Either way the progress
- * screen shows which steps didn't finish, so one projector that won't wake is visible without
- * stopping the rest of the room.
+ * on (marked failed) unless it says `continue_on_timeout: false` or `on_timeout: abort`. With
+ * `on_timeout: retry` it first resends the steps before it and waits again (see `retry.ts` in
+ * core). Either way the progress screen shows which steps didn't finish, so one projector that
+ * won't wake is visible without stopping the rest of the room.
  */
 import type { CommandOrigin, RunState, RunStepStatus } from '@enlighten/core';
 import {
   actionKind,
+  continuesOnTimeout,
+  DEFAULT_RETRIES,
   durationToMs,
+  isRetryWait,
+  retryStart,
   type Action,
   type CallAction,
   type ChooseAction,
@@ -60,6 +65,10 @@ export interface RunEnv {
   signal: AbortSignal;
   /** For log lines, e.g. "script.room_on". */
   name: string;
+  /** A wait timed out and is about to resend the steps before it. */
+  onRetry?: (retry: { attempt: number; of: number }, message: string) => void;
+  /** A retrying wait ran out of retries, and the run goes on without it. */
+  onGaveUp?: (message: string) => void;
 }
 
 const MAX_LOOP = 10_000;
@@ -140,16 +149,51 @@ async function call(env: RunEnv, action: CallAction): Promise<void> {
   if (failures.length > 0) throw new ActionError(`${action.action}: ${failures.join('; ')}`);
 }
 
-async function wait(env: RunEnv, action: WaitTemplateAction | WaitTriggerAction): Promise<void> {
+/** Wait once; false when it timed out. */
+function waitOnce(env: RunEnv, action: WaitTemplateAction | WaitTriggerAction): Promise<boolean> {
   const timeoutMs = action.timeout === undefined ? undefined : durationToMs(action.timeout);
-  const happened =
-    'wait_template' in action
-      ? await waitFor(env, () => Boolean(template(env.ctx, action.wait_template)), timeoutMs)
-      : await waitFor(env, undefined, timeoutMs, (done) =>
-          asList(action.wait_for_trigger).map((trigger) => armTrigger(env.ctx, trigger, done)),
-        );
-  if (!happened) {
-    throw new ActionError('Timed out waiting', action.continue_on_timeout !== false);
+  return 'wait_template' in action
+    ? waitFor(env, () => Boolean(template(env.ctx, action.wait_template)), timeoutMs)
+    : waitFor(env, undefined, timeoutMs, (done) =>
+        asList(action.wait_for_trigger).map((trigger) => armTrigger(env.ctx, trigger, done)),
+      );
+}
+
+async function wait(env: RunEnv, action: WaitTemplateAction | WaitTriggerAction): Promise<void> {
+  if (!(await waitOnce(env, action))) {
+    throw new ActionError('Timed out waiting', continuesOnTimeout(action));
+  }
+}
+
+/**
+ * Run `list[index]`. A wait with `on_timeout: retry` that times out resends the steps before it
+ * in `list` and waits again, until it has retried `retries` times.
+ */
+async function runStep(env: RunEnv, list: Action[], index: number, topLevel: boolean) {
+  const action = list[index]!;
+  if (!isRetryWait(action)) return runAction(env, action);
+  checkCancelled(env);
+  const of = action.retries ?? DEFAULT_RETRIES;
+  const title = describeAction(action);
+  for (let attempt = 1; ; attempt++) {
+    if (await waitOnce(env, action)) return;
+    if (attempt > of) {
+      const message = `Timed out waiting, ${of === 1 ? 'also after 1 retry' : `also after ${of} retries`}`;
+      const goOn = continuesOnTimeout(action);
+      if (goOn) env.onGaveUp?.(message);
+      throw new ActionError(message, goOn);
+    }
+    const from = retryStart(list, index, topLevel);
+    // The server's checks catch this before a run; this is for config that skipped them.
+    if (typeof from === 'string') throw new ActionError(from);
+    const resent = list
+      .slice(from, index)
+      .filter((a) => a.enabled !== false)
+      .map((a) => describeAction(a));
+    const message = `${title} timed out; resending ${resent.map((t) => `"${t}"`).join(', ')}`;
+    env.onRetry?.({ attempt, of }, message);
+    env.ctx.log.warn(`${env.name}: ${message} (retry ${attempt} of ${of})`);
+    await runRange(env, list, from, index, topLevel);
   }
 }
 
@@ -235,11 +279,24 @@ export async function runAction(env: RunEnv, action: Action): Promise<void> {
 }
 
 /** Run nested actions; a failure stops them unless the failing action says to go on. */
-async function runNested(env: RunEnv, actions: Action | Action[]): Promise<void> {
-  for (const action of asList(actions)) {
+function runNested(env: RunEnv, actions: Action | Action[]): Promise<void> {
+  const list = asList(actions);
+  return runRange(env, list, 0, list.length, false);
+}
+
+/** Run `list[from..to)` in order, as {@link runNested} does. */
+async function runRange(
+  env: RunEnv,
+  list: Action[],
+  from: number,
+  to: number,
+  topLevel: boolean,
+): Promise<void> {
+  for (let index = from; index < to; index++) {
+    const action = list[index]!;
     if (action.enabled === false) continue;
     try {
-      await runAction(env, action);
+      await runStep(env, list, index, topLevel);
     } catch (error) {
       if (!(error instanceof ActionError)) throw error;
       if (!error.proceed && !action.continue_on_error) throw error;
@@ -248,11 +305,14 @@ async function runNested(env: RunEnv, actions: Action | Action[]): Promise<void>
   }
 }
 
-/** How a step's status changed: why it failed, or who ticked it off. */
+/**
+ * How a step's status changed: why it failed, or who ticked it off. With `retry`, a wait in it
+ * timed out and is resending: `message` says what, for the step's history.
+ */
 export type OnStep = (
   index: number,
   status: RunStepStatus,
-  detail?: { message?: string; by?: string },
+  detail?: { message?: string; by?: string; retry?: { attempt: number; of: number } },
 ) => void;
 
 /** Manual steps that are open, by index; calling one ticks it off. */
@@ -328,9 +388,20 @@ export async function runSteps(
     checkCancelled(env);
     if (actionKind(action) === 'manual') return manual(index, action as ManualAction);
     onStep(index, 'doing');
+    let gaveUp: string | undefined;
+    const own: RunEnv = {
+      ...env,
+      onRetry: (retry, message) => onStep(index, 'doing', { retry, message }),
+      onGaveUp: (message) => (gaveUp ??= message),
+    };
     try {
-      await runAction(env, action);
-      onStep(index, 'done');
+      await runStep(own, actions, index, true);
+      if (gaveUp === undefined) onStep(index, 'done');
+      else {
+        // A wait inside it ran out of retries, and the rest of it went on: it didn't finish.
+        onStep(index, 'failed', { message: gaveUp });
+        failed++;
+      }
     } catch (error) {
       if (error instanceof RunStopped) {
         onStep(

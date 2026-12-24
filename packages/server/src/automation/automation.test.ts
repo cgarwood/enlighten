@@ -1021,3 +1021,223 @@ describe('manual steps', () => {
     ]);
   });
 });
+
+describe('retrying waits', () => {
+  const powerOn = '  - { action: power.set, target: { entity: projector }, data: { state: "on" } }';
+  const waitOn = "  - wait_template: \"{{ state('projector') == 'on' }}\"";
+  const houseOn = '  - { action: switch.set, target: { entity: house }, data: { on: true } }';
+  const powered = () => device.sent.filter((c) => c.entity === 'projector').length;
+
+  it('resend the step before the wait, and go on once it works', async () => {
+    write(
+      'scripts/p.yaml',
+      lines('sequence:', powerOn, waitOn, '    timeout: 10s', '    on_timeout: retry', houseOn),
+    );
+    setup();
+    await start('script.p');
+    await settle();
+    expect(powered()).toBe(1);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(powered()).toBe(2);
+    const step = run('script.p')!.steps[1]!;
+    expect(step).toMatchObject({ status: 'doing', retry: { attempt: 1, of: 2 } });
+    expect(step.attempts?.map((a) => a.message)).toEqual([
+      'Wait timed out; resending "power.set projector"',
+    ]);
+    device.warm('projector');
+    await settle();
+    expect(on('house')).toBe(true);
+    expect(run('script.p')).toMatchObject({ state: 'done' });
+    expect(run('script.p')!.steps[1]).toMatchObject({ status: 'done', retry: { attempt: 1 } });
+  });
+
+  it('stop the run when the retries run out, or go on if the step says so', async () => {
+    write(
+      'scripts/abort.yaml',
+      lines('sequence:', powerOn, waitOn, '    timeout: 10s', '    on_timeout: retry', houseOn),
+    );
+    write(
+      'scripts/go_on.yaml',
+      lines(
+        'sequence:',
+        powerOn,
+        waitOn,
+        '    alias: Projector warm',
+        '    timeout: 10s',
+        '    on_timeout: retry',
+        '    retries: 1',
+        '    continue_on_timeout: true',
+        houseOn,
+      ),
+    );
+    setup();
+    await start('script.abort');
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(powered()).toBe(3);
+    expect(run('script.abort')).toMatchObject({
+      state: 'failed',
+      message: 'Timed out waiting, also after 2 retries',
+    });
+    expect(run('script.abort')!.steps[1]).toMatchObject({
+      status: 'failed',
+      retry: { attempt: 2, of: 2 },
+    });
+    expect(run('script.abort')!.steps[1]!.attempts).toHaveLength(2);
+    expect(on('house')).toBe(false);
+
+    device.sent = [];
+    await start('script.go_on');
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(powered()).toBe(2);
+    expect(on('house')).toBe(true);
+    expect(run('script.go_on')).toMatchObject({
+      state: 'failed',
+      message: 'Projector warm: Timed out waiting, also after 1 retry',
+    });
+  });
+
+  it('resend from retry_from, inside a sequence or among top-level steps', async () => {
+    write(
+      'scripts/nested.yaml',
+      lines(
+        'sequence:',
+        '  - alias: Projector',
+        '    sequence:',
+        '      - { alias: Amp, action: switch.set, target: { entity: amp }, data: { on: true } }',
+        '      - { alias: Mute, action: mute.set, target: { entity: vip1 }, data: { muted: true } }',
+        '      - { action: power.set, target: { entity: projector }, data: { state: "on" } }',
+        "      - wait_template: \"{{ state('projector') == 'on' }}\"",
+        '        timeout: 10s',
+        '        on_timeout: retry',
+        '        retries: 1',
+        '        retry_from: Mute',
+        '        continue_on_timeout: true',
+        houseOn,
+      ),
+    );
+    write(
+      'scripts/top.yaml',
+      lines(
+        'sequence:',
+        '  - { id: amp, action: switch.set, target: { entity: amp }, data: { on: true } }',
+        powerOn,
+        waitOn,
+        '    timeout: 10s',
+        '    on_timeout: retry',
+        '    retries: 1',
+        '    retry_from: amp',
+      ),
+    );
+    setup();
+    await start('script.nested');
+    await vi.advanceTimersByTimeAsync(20_000);
+    // It gives up on the projector, marks the step failed, and goes on.
+    expect(device.sent.map((c) => c.entity)).toEqual([
+      'amp',
+      'vip1',
+      'projector',
+      'vip1',
+      'projector',
+      'house',
+    ]);
+    expect(run('script.nested')!.steps[0]).toMatchObject({
+      status: 'failed',
+      retry: { attempt: 1, of: 1 },
+    });
+    expect(run('script.nested')!.message).toBe('Projector: Timed out waiting, also after 1 retry');
+
+    device.sent = [];
+    await start('script.top');
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(device.sent.map((c) => c.entity)).toEqual(['amp', 'projector', 'amp', 'projector']);
+    // The resent steps keep their own status; the wait shows the retry.
+    expect(run('script.top')!.steps.map((s) => s.status)).toEqual(['done', 'done', 'failed']);
+  });
+
+  it('can be stopped mid-retry', async () => {
+    write(
+      'scripts/p.yaml',
+      lines(
+        'sequence:',
+        powerOn,
+        waitOn,
+        '    timeout: 10s',
+        '    on_timeout: retry',
+        '    retries: 5',
+        houseOn,
+      ),
+    );
+    setup();
+    await start('script.p');
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(powered()).toBe(2);
+    await router.execute(
+      { entityId: sys('script.p'), capability: 'run', action: 'stop' },
+      userOrigin,
+    );
+    await settle();
+    expect(run('script.p')?.state).toBe('cancelled');
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(powered()).toBe(2);
+    expect(on('house')).toBe(false);
+  });
+
+  it('report retries that have nothing to resend, or keys that don’t fit', () => {
+    const retry = ['    timeout: 10s', '    on_timeout: retry'];
+    write('scripts/a.yaml', lines('sequence:', waitOn, ...retry));
+    write('scripts/b.yaml', lines('sequence:', powerOn, waitOn, ...retry, '    retry_from: nope'));
+    write(
+      'scripts/c.yaml',
+      lines(
+        'sequence:',
+        waitOn,
+        ...retry,
+        '    retry_from: later',
+        '  - { alias: later, delay: 1s }',
+      ),
+    );
+    write(
+      'scripts/d.yaml',
+      lines('sequence:', '  - manual: Plug in the projector', waitOn, ...retry),
+    );
+    write(
+      'scripts/e.yaml',
+      lines(
+        'sequence:',
+        '  - parallel:',
+        "      - wait_template: \"{{ state('projector') == 'on' }}\"",
+        '        timeout: 10s',
+        '        on_timeout: retry',
+      ),
+    );
+    write(
+      'scripts/f.yaml',
+      lines('sequence:', powerOn, waitOn, '    timeout: 10s', '    retries: 3'),
+    );
+    write('scripts/g.yaml', lines('sequence:', powerOn, waitOn, '    on_timeout: abort'));
+    write('scripts/h.yaml', lines('sequence:', powerOn, waitOn, ...retry, '    after: []'));
+    write(
+      'scripts/i.yaml',
+      lines(
+        'sequence:',
+        waitOn,
+        '    timeout: 1s',
+        '    on_timeout: continue',
+        '    continue_on_timeout: false',
+      ),
+    );
+    setup();
+    const found = service.issues().issues.map((i) => `${i.file}:${i.line} ${i.message}`);
+    expect(found).toEqual([
+      'scripts/a.yaml:4 on_timeout: retry resends the step before the wait, and there is none. Put the step to resend just before it, in the same list',
+      'scripts/b.yaml:6 retry_from: no earlier step in the same list has the id or alias "nope"',
+      'scripts/c.yaml:5 retry_from: "later" comes after the wait; it has to be earlier',
+      'scripts/d.yaml:5 on_timeout: retry can’t resend a manual step ("Plug in the projector"): a person did it. Start the retry after it with retry_from',
+      'scripts/e.yaml:5 on_timeout: retry has nothing to resend in a branch of its own. Make the branch a sequence: the step to resend, then the wait',
+      'scripts/f.yaml:5 sequence.1.retries: retries only works with on_timeout: retry',
+      'scripts/g.yaml:4 sequence.1.on_timeout: on_timeout needs a timeout: without one the wait never times out',
+      'scripts/h.yaml:5 on_timeout: retry doesn’t work on a step with after. Put the wait and the steps it resends in a sequence',
+      'scripts/i.yaml:5 sequence.0.continue_on_timeout: on_timeout: continue already says what happens; leave out continue_on_timeout',
+    ]);
+  });
+});
