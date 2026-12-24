@@ -12,6 +12,9 @@ import type {
   PanelInfo,
   PendingPairing,
   UserInfo,
+  Overview,
+  Room,
+  RoomInfo,
   UserRole,
   VariableDefinitionInput,
   VariableInfo,
@@ -30,6 +33,9 @@ export interface DeviceInfo {
   status: DeviceStatus;
   statusMessage?: string;
   entityCount: number;
+  /** Its room and zone (ids), if it is in one. */
+  room?: string;
+  zone?: string;
 }
 
 export class ApiError extends Error {
@@ -99,6 +105,9 @@ export const api = {
     request<PanelInfo>('POST', '/api/panels', body),
   renamePanel: (id: string, name: string) =>
     request<PanelInfo>('PUT', `/api/panels/${id}`, { name }),
+  /** Set or clear (null) a panel's home room. */
+  setPanelRoom: (id: string, room: string | null) =>
+    request<PanelInfo>('PUT', `/api/panels/${id}`, { room }),
   removePanel: (id: string) => request<void>('DELETE', `/api/panels/${id}`),
 
   users: () => request<UserInfo[]>('GET', '/api/users'),
@@ -131,6 +140,8 @@ export const api = {
     enabled: boolean;
     config: DeviceConfig;
     secrets: Record<string, string>;
+    room?: string | null;
+    zone?: string | null;
   }) => request<DeviceInfo>('POST', '/api/devices', body),
   updateDevice: (
     id: string,
@@ -139,6 +150,9 @@ export const api = {
       enabled?: boolean;
       config?: DeviceConfig;
       secrets?: Record<string, string>;
+      /** Moving a device doesn't restart it. A zone implies its room; null clears. */
+      room?: string | null;
+      zone?: string | null;
     },
   ) => request<DeviceInfo>('PUT', `/api/devices/${id}`, body),
   /** Signing a device in to its online account (drivers with `signIn`, e.g. Spotify). */
@@ -150,15 +164,30 @@ export const api = {
   deviceUsage: (id: string) => request<DeviceUse[]>('GET', `/api/devices/${id}/usage`),
   deleteDevice: (id: string) => request<void>('DELETE', `/api/devices/${id}`),
 
-  /** Every entity with its friendly name and zone, and the zones in order. */
-  entities: () => request<{ zones: Zone[]; entities: EntityListing[] }>('GET', '/api/entities'),
-  /** `null` or `""` clears the name or zone; a part left out stays as it is. */
-  setEntityLabel: (id: string, body: { name?: string | null; zone?: string | null }) =>
-    request<unknown>('PUT', `/api/entities/${encodeURIComponent(id)}`, body),
-  createZone: (name: string) => request<Zone>('POST', '/api/zones', { name }),
+  /** Every entity with its friendly name, room and zone, and the rooms and zones in order. */
+  entities: () =>
+    request<{ rooms: Room[]; zones: Zone[]; entities: EntityListing[] }>('GET', '/api/entities'),
+  /** `null` or `""` clears the name, room or zone; a part left out stays as it is. */
+  setEntityLabel: (
+    id: string,
+    body: { name?: string | null; room?: string | null; zone?: string | null },
+  ) => request<unknown>('PUT', `/api/entities/${encodeURIComponent(id)}`, body),
+
+  /** Rooms in order, each with its zones and quick actions. */
+  rooms: () => request<RoomInfo[]>('GET', '/api/rooms'),
+  createRoom: (name: string) => request<Room>('POST', '/api/rooms', { name }),
+  updateRoom: (id: string, body: { name?: string; quickActions?: string[] }) =>
+    request<Room>('PUT', `/api/rooms/${encodeURIComponent(id)}`, body),
+  removeRoom: (id: string) => request<void>('DELETE', `/api/rooms/${encodeURIComponent(id)}`),
+  orderRooms: (ids: string[]) => request<Room[]>('POST', '/api/rooms/order', { ids }),
+  createZone: (room: string, name: string) =>
+    request<Zone>('POST', `/api/rooms/${encodeURIComponent(room)}/zones`, { name }),
   renameZone: (id: string, name: string) => request<Zone>('PUT', `/api/zones/${id}`, { name }),
   removeZone: (id: string) => request<void>('DELETE', `/api/zones/${id}`),
-  orderZones: (ids: string[]) => request<Zone[]>('POST', '/api/zones/order', { ids }),
+  orderZones: (room: string, ids: string[]) =>
+    request<Zone[]>('POST', `/api/rooms/${encodeURIComponent(room)}/zones/order`, { ids }),
+  /** The building overview: every room's devices, entities, routines and lock. */
+  overview: () => request<Overview>('GET', '/api/overview'),
 
   /** Enlighten's own variables, in order, with their values. */
   variables: () => request<VariableInfo[]>('GET', '/api/variables'),
@@ -216,4 +245,6 @@ export interface DashboardSummary {
   id: string;
   title: string;
   icon?: string;
+  /** The room it is for, if its file says. */
+  room?: { id: string; name: string };
 }

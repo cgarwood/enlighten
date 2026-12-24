@@ -12,3 +12,4 @@ export * from './events.ts';
 export * from './tv.ts';
 export * from './variables.ts';
 export * from './video.ts';
+export * from './rooms.ts';

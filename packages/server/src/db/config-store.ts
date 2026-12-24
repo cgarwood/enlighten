@@ -20,9 +20,11 @@ import {
   type NamedId,
   type VariableDefinition,
   type VariableValue,
+  type Zone,
 } from '@enlighten/core';
 import { ChecklistTickStore } from './checklist-ticks.ts';
-import { EntityLabelStore, MAX_NAME_LENGTH } from './entity-labels.ts';
+import { EntityLabelStore } from './entity-labels.ts';
+import { MAX_NAME_LENGTH, MAX_QUICK_ACTIONS, RoomStore, type RoomRecord } from './rooms.ts';
 import { VariableStore } from './variables.ts';
 import { MIGRATIONS, deviceSecrets, devices, settings } from './schema.ts';
 
@@ -36,8 +38,16 @@ export interface DeviceRecord {
   config: DeviceConfig;
   createdAt: number;
   updatedAt: number;
+  /** Its room and zone (Admin › Rooms); null when it is in none. */
+  roomId: string | null;
+  zoneId: string | null;
 }
 
+/**
+ * The server's site and room names and ids. The ids are part of every entity id and never
+ * change. The room here names the server, not one of the rooms it holds (Admin › Rooms): a
+ * database from before rooms existed got its first room from it.
+ */
 export interface RoomSettings {
   site: NamedId;
   room: NamedId;
@@ -110,24 +120,42 @@ export const ConfigExportSchema = z.strictObject({
       secrets: z.record(z.string(), z.string()).optional(),
       /** In an export without secrets: which ones had a value, so an import can ask for them. */
       secretsSet: z.array(z.string()).optional(),
+      /** Its room and zone, by id. */
+      room: z.string().regex(SEGMENT_PATTERN).optional(),
+      zone: z.string().regex(SEGMENT_PATTERN).optional(),
     }),
   ),
-  /** Rooms and zones, in order. Files from before they existed have none. */
+  /**
+   * Rooms, in order, with their overview's quick actions (entity ids). Files from before rooms
+   * existed have none: their zones then go into one room named as in their settings.
+   */
+  rooms: z
+    .array(
+      z.strictObject({
+        id: z.string().regex(SEGMENT_PATTERN),
+        name: z.string().trim().min(1).max(MAX_NAME_LENGTH),
+        quickActions: z.array(z.string().min(1).max(500)).max(MAX_QUICK_ACTIONS).optional(),
+      }),
+    )
+    .optional(),
+  /** Zones, in order, each with its room. Files from before they existed have none. */
   zones: z
     .array(
       z.strictObject({
         id: z.string().regex(SEGMENT_PATTERN),
         name: z.string().trim().min(1).max(MAX_NAME_LENGTH),
+        room: z.string().regex(SEGMENT_PATTERN).optional(),
       }),
     )
     .optional(),
-  /** Friendly names and zones of entities, by device id and entity key. */
+  /** Friendly names, rooms and zones of entities, by device id and entity key. */
   entities: z
     .array(
       z.strictObject({
         device: z.string().regex(SEGMENT_PATTERN),
         key: z.string().regex(SEGMENT_PATTERN),
         name: z.string().trim().min(1).max(MAX_NAME_LENGTH).optional(),
+        room: z.string().regex(SEGMENT_PATTERN).optional(),
         zone: z.string().regex(SEGMENT_PATTERN).optional(),
       }),
     )
@@ -170,7 +198,9 @@ export interface ConfigStoreOptions {
 export class ConfigStore {
   readonly #sqlite: Database.Database;
   readonly #db: BetterSQLite3Database;
-  /** Friendly names and zones of entities. */
+  /** Rooms, zones and where devices are. */
+  readonly rooms: RoomStore;
+  /** Friendly names of entities, and their own rooms and zones. */
   readonly labels: EntityLabelStore;
   /** Ticks on checklists. */
   readonly checklistTicks: ChecklistTickStore;
@@ -184,7 +214,8 @@ export class ConfigStore {
     this.#sqlite.pragma('foreign_keys = ON');
     this.#migrate();
     this.#db = drizzle(this.#sqlite);
-    this.labels = new EntityLabelStore(this.#db);
+    this.rooms = new RoomStore(this.#db);
+    this.labels = new EntityLabelStore(this.#db, this.rooms);
     this.checklistTicks = new ChecklistTickStore(this.#db);
     this.variables = new VariableStore(this.#db);
     this.#seedSettings(options.defaultSettings);
@@ -263,6 +294,8 @@ export class ConfigStore {
       config: input.config,
       createdAt: now,
       updatedAt: now,
+      roomId: null,
+      zoneId: null,
     };
     this.#db.transaction((tx) => {
       this.#takeNames(id, [slugify(input.label)]);
@@ -336,13 +369,17 @@ export class ConfigStore {
           enabled: device.enabled,
           config: device.config,
           ...(options.includeSecrets ? { secrets } : secretsSet.length > 0 ? { secretsSet } : {}),
+          ...(device.roomId ? { room: device.roomId } : {}),
+          ...(device.zoneId ? { zone: device.zoneId } : {}),
         };
       }),
-      zones: this.labels.listZones(),
+      rooms: this.rooms.list(),
+      zones: this.rooms.listZones(),
       entities: this.labels.list().map((label) => ({
         device: label.deviceId,
         key: label.key,
         ...(label.name ? { name: label.name } : {}),
+        ...(label.room ? { room: label.room } : {}),
         ...(label.zone ? { zone: label.zone } : {}),
       })),
       variables: this.variables.list().map((v): VariableExport => ({
@@ -360,14 +397,20 @@ export class ConfigStore {
    * to them keep working. The room settings are kept unless `restoreSettings` is set, so a
    * room's setup can be cloned into another room's instance. A device the export gives no
    * secrets for keeps the ones stored here, if it is the same device with the same driver.
-   * Zones and friendly names are replaced by the file's; a file from before they existed keeps
-   * those of the devices it still has. Variables are replaced by the file's, keeping their
+   * Rooms, zones and friendly names are replaced by the file's; a file from before rooms existed
+   * gets one room, named as in its settings, holding its zones and devices (as the database
+   * migration does), and a file from before friendly names keeps those of the devices it still
+   * has. Panels' home rooms are kept where the room still exists. Variables are replaced by the file's, keeping their
    * values where they still fit; a file from before variables existed keeps those stored here.
    */
   importConfig(data: ConfigExport, options: { restoreSettings: boolean }): void {
     const now = Date.now();
     // Removing the devices removes their labels; a file without labels keeps those stored here.
     const labelsBefore = this.labels.list();
+    const panelRooms = this.#sqlite
+      .prepare('SELECT id, room_id AS room FROM panels WHERE room_id IS NOT NULL')
+      .all() as { id: string; room: string }[];
+    const { rooms: fileRooms, zones: fileZones, oldFile } = importedRooms(data);
     this.#db.transaction((tx) => {
       const stored = new Map(
         this.listDevices().map((d) => [
@@ -376,6 +419,9 @@ export class ConfigStore {
         ]),
       );
       tx.delete(devices).run();
+      this.rooms.replaceAll(tx, { rooms: fileRooms, zones: fileZones });
+      const roomIds = new Set(fileRooms.map((r) => r.id));
+      const zoneRooms = new Map(fileZones.map((z) => [z.id, z.room]));
       for (const device of data.devices) {
         const before = stored.get(device.id);
         const kept = before?.driverId === device.driverId ? before.secrets : {};
@@ -389,6 +435,7 @@ export class ConfigStore {
             config: device.config,
             createdAt: now,
             updatedAt: now,
+            ...placeOf(device, roomIds, zoneRooms, oldFile ? fileRooms[0]?.id : undefined),
           })
           .run();
         tx.insert(deviceSecrets)
@@ -396,22 +443,23 @@ export class ConfigStore {
           .run();
       }
       const deviceIds = new Set(data.devices.map((d) => d.id));
-      if (data.entities || data.zones) {
-        this.labels.replaceAll(
+      if (data.entities || data.zones || data.rooms) {
+        this.labels.restore(
           tx,
-          {
-            zones: data.zones ?? [],
-            labels: (data.entities ?? []).map(({ device, key, name, zone }) => ({
-              deviceId: device,
-              key,
-              ...(name ? { name } : {}),
-              ...(zone ? { zone } : {}),
-            })),
-          },
+          (data.entities ?? []).map(({ device, key, name, room, zone }) => ({
+            deviceId: device,
+            key,
+            ...(name ? { name } : {}),
+            ...(room ? { room } : {}),
+            ...(zone ? { zone } : {}),
+          })),
           deviceIds,
         );
       } else {
         this.labels.restore(tx, labelsBefore, deviceIds);
+      }
+      for (const { id, room } of panelRooms) {
+        if (roomIds.has(room)) this.rooms.placePanel(id, room);
       }
       if (data.variables) {
         this.variables.replaceAll(
@@ -466,4 +514,51 @@ export class ConfigStore {
       .onConflictDoUpdate({ target: settings.key, set: { value } })
       .run();
   }
+}
+
+/**
+ * The rooms and zones an import brings. A file from before rooms existed (`oldFile`) gets one
+ * room, from its settings, if it has any zones or devices: its zones go in it.
+ */
+function importedRooms(data: ConfigExport): {
+  rooms: RoomRecord[];
+  zones: Zone[];
+  oldFile: boolean;
+} {
+  if (data.rooms) {
+    const ids = new Set(data.rooms.map((r) => r.id));
+    return {
+      rooms: data.rooms.map((r) => ({
+        id: r.id,
+        name: r.name,
+        quickActions: r.quickActions ?? [],
+      })),
+      zones: (data.zones ?? []).flatMap((z) =>
+        z.room && ids.has(z.room) ? [{ id: z.id, name: z.name, room: z.room }] : [],
+      ),
+      oldFile: false,
+    };
+  }
+  if ((data.zones ?? []).length === 0 && data.devices.length === 0) {
+    return { rooms: [], zones: [], oldFile: true };
+  }
+  const room = { id: data.settings.room.id, name: data.settings.room.name, quickActions: [] };
+  return {
+    rooms: [room],
+    zones: (data.zones ?? []).map((z) => ({ id: z.id, name: z.name, room: room.id })),
+    oldFile: true,
+  };
+}
+
+/** A device's stored room and zone, if they are in the import. */
+function placeOf(
+  device: { room?: string | undefined; zone?: string | undefined },
+  roomIds: ReadonlySet<string>,
+  zoneRooms: ReadonlyMap<string, string>,
+  everyDeviceIn: string | undefined,
+): { roomId: string | null; zoneId: string | null } {
+  if (everyDeviceIn) return { roomId: everyDeviceIn, zoneId: null };
+  const zoneRoom = device.zone ? zoneRooms.get(device.zone) : undefined;
+  if (zoneRoom) return { roomId: zoneRoom, zoneId: device.zone! };
+  return { roomId: device.room && roomIds.has(device.room) ? device.room : null, zoneId: null };
 }

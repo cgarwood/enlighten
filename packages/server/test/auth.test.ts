@@ -250,6 +250,17 @@ describe('accounts and panels', () => {
     expect(
       (await admin.put(`/api/panels/${panel.id}`, { name: 'Booth right' })).body,
     ).toMatchObject({ name: 'Booth right' });
+    // A home room, which the panel's start page and the service lock go by.
+    expect((await admin.put(`/api/panels/${panel.id}`, { room: 'nope' })).status).toBe(404);
+    await admin.post('/api/rooms', { name: 'Kids room' });
+    expect((await admin.put(`/api/panels/${panel.id}`, { room: 'kids-room' })).body).toMatchObject({
+      name: 'Booth right',
+      room: 'kids-room',
+    });
+    expect((await tablet.get('/api/auth/status')).body).toMatchObject({
+      principal: { kind: 'panel', panel: { room: 'kids-room' } },
+    });
+    expect((await tablet.get('/api/overview')).status).toBe(200);
     expect((await admin.delete(`/api/panels/${panel.id}`)).status).toBe(204);
     expect((await socket.closed).code).toBe(CLOSE_UNAUTHORIZED);
     expect(((await tablet.get('/api/auth/status')).body as AuthStatus).principal).toBeNull();

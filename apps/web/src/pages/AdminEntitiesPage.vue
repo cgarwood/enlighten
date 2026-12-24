@@ -1,19 +1,22 @@
 <script setup lang="ts">
 /**
- * Friendly names and rooms or zones of entities: panels show "Pastor mic" instead of "Input 3",
- * and pickers group entities by zone. Names are kept while a device is offline.
+ * Friendly names of entities, and rooms or zones that differ from their device's: panels show
+ * "Pastor mic" instead of "Input 3", and pickers group entities by room. Names are kept while a
+ * device is offline. Rooms and zones themselves are made under Admin › Rooms.
  */
-import type { EntityListing, Zone } from '@enlighten/core';
+import type { EntityListing } from '@enlighten/core';
 import { slugify } from '@enlighten/core';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import RoomZoneSelect from '../components/admin/RoomZoneSelect.vue';
 import { api } from '../lib/api.ts';
 import { live } from '../lib/live.ts';
+import { roomName, useRooms, zoneName as zoneNameIn } from '../lib/rooms.ts';
 
 const route = useRoute();
 const router = useRouter();
+const rooms = useRooms();
 
-const zones = ref<Zone[]>([]);
 const entities = ref<EntityListing[]>([]);
 const loadError = ref<string>();
 const loaded = ref(false);
@@ -21,7 +24,6 @@ const loaded = ref(false);
 async function load() {
   try {
     const result = await api.entities();
-    zones.value = result.zones;
     entities.value = result.entities;
     loadError.value = undefined;
   } catch (error) {
@@ -43,8 +45,8 @@ const deviceFilter = computed({
   set: (device: string) =>
     void router.replace({ query: { ...route.query, device: device || undefined } }),
 });
-/** A zone id, 'none' for entities in no zone, or '' for all. */
-const zoneFilter = ref('');
+/** `room:<id>`, `zone:<id>`, 'none' for entities in no room, or '' for all. */
+const placeFilter = ref('');
 
 const devices = computed(() => {
   const byId = new Map(entities.value.map((e) => [e.deviceId, e.deviceLabel]));
@@ -53,7 +55,18 @@ const devices = computed(() => {
     .sort((a, b) => a.label.localeCompare(b.label));
 });
 
-const zoneName = (id: string | undefined) => zones.value.find((z) => z.id === id)?.name;
+/** Where an entity is: its own room and zone, else its device's. */
+const placeOf = (e: EntityListing) =>
+  e.room ? { room: e.room, zone: e.zone } : { room: e.deviceRoom, zone: e.deviceZone };
+const placeText = (place: { room?: string | undefined; zone?: string | undefined }) =>
+  [roomName(rooms.list, place.room), zoneNameIn(rooms.list, place.zone)]
+    .filter(Boolean)
+    .join(' › ');
+/** What the picker says for an entity that follows its device. */
+const inherited = (e: EntityListing) =>
+  e.deviceRoom
+    ? `As its device (${placeText({ room: e.deviceRoom, zone: e.deviceZone })})`
+    : 'As its device (no room)';
 
 /** `device/key`, as dashboards and automations refer to it. */
 const refOf = (e: EntityListing) => `${slugify(e.deviceLabel)}/${e.key}`;
@@ -62,12 +75,18 @@ const shown = computed(() => {
   const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
   return entities.value
     .filter((e) => !deviceFilter.value || e.deviceId === deviceFilter.value)
-    .filter((e) =>
-      zoneFilter.value === 'none' ? !e.zone : !zoneFilter.value || e.zone === zoneFilter.value,
-    )
+    .filter((e) => {
+      const place = placeOf(e);
+      const filter = placeFilter.value;
+      if (!filter) return true;
+      if (filter === 'none') return !place.room;
+      return filter.startsWith('zone:')
+        ? place.zone === filter.slice(5)
+        : place.room === filter.slice(5);
+    })
     .filter((e) => {
       if (words.length === 0) return true;
-      const text = [e.name, e.driverName, e.deviceLabel, refOf(e), e.id, zoneName(e.zone)]
+      const text = [e.name, e.driverName, e.deviceLabel, refOf(e), e.id, placeText(placeOf(e))]
         .join(' ')
         .toLowerCase();
       return words.every((w) => text.includes(w));
@@ -87,24 +106,31 @@ const named = computed(() => entities.value.filter((e) => e.name).length);
 const rowErrors = ref<Record<string, string>>({});
 const saving = ref<Record<string, boolean>>({});
 
-async function setLabel(entity: EntityListing, patch: { name?: string; zone?: string }) {
+async function setLabel(
+  entity: EntityListing,
+  patch: { name?: string; room?: string | null; zone?: string | null },
+) {
   const name = patch.name?.trim();
   if (name !== undefined && name === (entity.name ?? '')) return;
-  if (patch.zone !== undefined && patch.zone === (entity.zone ?? '')) return;
   saving.value = { ...saving.value, [entity.id]: true };
   const { [entity.id]: _cleared, ...others } = rowErrors.value;
   rowErrors.value = others;
   try {
     await api.setEntityLabel(entity.id, {
       ...(name !== undefined ? { name: name || null } : {}),
-      ...(patch.zone !== undefined ? { zone: patch.zone || null } : {}),
+      ...(patch.room !== undefined ? { room: patch.room } : {}),
+      ...(patch.zone !== undefined ? { zone: patch.zone } : {}),
     });
     if (name) entity.name = name;
     else if (name !== undefined) delete entity.name;
-    if (patch.zone) entity.zone = patch.zone;
-    else if (patch.zone !== undefined) delete entity.zone;
-    // A cleared name and zone on an entity no device reports leaves nothing to show.
-    if (!entity.reported && !entity.name && !entity.zone) await load();
+    if (patch.room !== undefined) {
+      if (patch.room) entity.room = patch.room;
+      else delete entity.room;
+      if (patch.zone) entity.zone = patch.zone;
+      else delete entity.zone;
+    }
+    // A cleared name and room on an entity no device reports leaves nothing to show.
+    if (!entity.reported && !entity.name && !entity.room) await load();
   } catch (error) {
     rowErrors.value = {
       ...rowErrors.value,
@@ -128,60 +154,6 @@ function onNameKey(event: KeyboardEvent, entity: EntityListing) {
   }
 }
 
-// --- zones ------------------------------------------------------------------------------------
-
-const newZone = ref('');
-const zoneError = ref<string>();
-
-async function zoneCall(work: () => Promise<unknown>) {
-  zoneError.value = undefined;
-  try {
-    await work();
-    await load();
-    return true;
-  } catch (error) {
-    zoneError.value = error instanceof Error ? error.message : String(error);
-    return false;
-  }
-}
-
-async function addZone() {
-  const name = newZone.value.trim();
-  if (!name) return;
-  if (await zoneCall(() => api.createZone(name))) newZone.value = '';
-}
-
-function renameZone(zone: Zone, event: Event) {
-  const input = event.target as HTMLInputElement;
-  const name = input.value.trim();
-  if (name === zone.name) return;
-  if (!name) {
-    input.value = zone.name;
-    return;
-  }
-  void zoneCall(() => api.renameZone(zone.id, name)).then((ok) => {
-    if (!ok) input.value = zone.name;
-  });
-}
-
-function moveZone(index: number, by: -1 | 1) {
-  const ids = zones.value.map((z) => z.id);
-  const [moved] = ids.splice(index, 1);
-  ids.splice(index + by, 0, moved!);
-  void zoneCall(() => api.orderZones(ids));
-}
-
-const countIn = (zone: Zone) => entities.value.filter((e) => e.zone === zone.id).length;
-
-async function removeZone(zone: Zone) {
-  const count = countIn(zone);
-  const what = count === 1 ? '1 entity is' : `${count} entities are`;
-  if (count > 0 && !window.confirm(`Remove “${zone.name}”? ${what} then in no zone.`)) return;
-  if (zoneFilter.value === zone.id) zoneFilter.value = '';
-  await zoneCall(() => api.removeZone(zone.id));
-}
-
-const buttonClass = 'h-11 rounded-lg px-4 font-semibold';
 const inputClass =
   'h-11 rounded-lg border border-ink-600 bg-ink-900 px-3 outline-none focus:border-accent';
 </script>
@@ -192,13 +164,14 @@ const inputClass =
       <h1 class="text-2xl font-semibold">Entities</h1>
       <p class="text-sm text-ink-400">
         A friendly name replaces the device’s own on every panel, unless a widget has its own label.
-        Rooms and zones group entities in pickers.
+        An entity is in its device’s room unless you put it somewhere else here; make rooms and
+        zones under <RouterLink to="/admin/rooms" class="text-accent">Rooms</RouterLink>.
       </p>
     </header>
 
     <p v-if="loadError" class="text-live">{{ loadError }}</p>
 
-    <div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_17rem]">
+    <div class="grid items-start gap-6">
       <section class="flex min-w-0 flex-col gap-3">
         <div class="flex flex-wrap gap-2">
           <input
@@ -212,10 +185,15 @@ const inputClass =
             <option value="">All devices</option>
             <option v-for="d in devices" :key="d.id" :value="d.id">{{ d.label }}</option>
           </select>
-          <select v-model="zoneFilter" aria-label="Room or zone" :class="inputClass">
-            <option value="">All rooms and zones</option>
-            <option value="none">No room or zone</option>
-            <option v-for="z in zones" :key="z.id" :value="z.id">{{ z.name }}</option>
+          <select v-model="placeFilter" aria-label="Room or zone" :class="inputClass">
+            <option value="">All rooms</option>
+            <option value="none">In no room</option>
+            <optgroup v-for="r in rooms.list" :key="r.id" :label="r.name">
+              <option :value="`room:${r.id}`">{{ r.name }}</option>
+              <option v-for="z in r.zones" :key="z.id" :value="`zone:${z.id}`">
+                {{ r.name }} › {{ z.name }}
+              </option>
+            </optgroup>
           </select>
         </div>
         <p class="text-sm text-ink-400">
@@ -228,7 +206,7 @@ const inputClass =
               <tr>
                 <th class="w-[38%] px-4 py-3 font-medium">Entity</th>
                 <th class="px-4 py-3 font-medium">Friendly name</th>
-                <th class="w-44 px-4 py-3 font-medium">Room or zone</th>
+                <th class="w-60 px-4 py-3 font-medium">Room or zone</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-ink-700">
@@ -269,85 +247,21 @@ const inputClass =
                   </p>
                 </td>
                 <td class="px-4 py-2">
-                  <select
-                    :value="e.zone ?? ''"
-                    :aria-label="`Room or zone for ${refOf(e)}`"
-                    :class="[inputClass, 'w-full']"
-                    @change="setLabel(e, { zone: ($event.target as HTMLSelectElement).value })"
-                  >
-                    <option value="">None</option>
-                    <option v-for="z in zones" :key="z.id" :value="z.id">{{ z.name }}</option>
-                  </select>
+                  <RoomZoneSelect
+                    :rooms="rooms.list"
+                    :room="e.room"
+                    :zone="e.zone"
+                    :none="inherited(e)"
+                    :label="`Room or zone for ${refOf(e)}`"
+                    class="w-full"
+                    @change="setLabel(e, $event)"
+                  />
                 </td>
               </tr>
             </tbody>
           </table>
         </div>
       </section>
-
-      <aside class="flex flex-col gap-3 rounded-xl border border-ink-700 bg-ink-850 p-4">
-        <h2 class="font-semibold">Rooms and zones</h2>
-        <p v-if="zones.length === 0" class="text-sm text-ink-400">
-          None yet: add one, such as Stage, Booth or Lobby.
-        </p>
-        <ul class="flex flex-col gap-2">
-          <li v-for="(zone, index) in zones" :key="zone.id" class="flex items-center gap-1">
-            <input
-              :value="zone.name"
-              type="text"
-              maxlength="200"
-              :aria-label="`Name of ${zone.name}`"
-              :class="[inputClass, 'h-10 min-w-0 flex-1']"
-              @change="renameZone(zone, $event)"
-              @keydown.enter="($event.target as HTMLInputElement).blur()"
-            />
-            <button
-              type="button"
-              class="h-10 w-8 rounded-lg text-ink-300 hover:bg-ink-700 disabled:opacity-30"
-              :disabled="index === 0"
-              :aria-label="`Move ${zone.name} up`"
-              @click="moveZone(index, -1)"
-            >
-              ↑
-            </button>
-            <button
-              type="button"
-              class="h-10 w-8 rounded-lg text-ink-300 hover:bg-ink-700 disabled:opacity-30"
-              :disabled="index === zones.length - 1"
-              :aria-label="`Move ${zone.name} down`"
-              @click="moveZone(index, 1)"
-            >
-              ↓
-            </button>
-            <button
-              type="button"
-              class="h-10 w-8 rounded-lg text-ink-300 hover:bg-ink-700 hover:text-live"
-              :aria-label="`Remove ${zone.name}`"
-              @click="removeZone(zone)"
-            >
-              ✕
-            </button>
-          </li>
-        </ul>
-        <form class="flex gap-2" @submit.prevent="addZone">
-          <input
-            v-model="newZone"
-            type="text"
-            maxlength="200"
-            placeholder="New room or zone"
-            aria-label="New room or zone"
-            :class="[inputClass, 'h-10 min-w-0 flex-1']"
-          />
-          <button
-            type="submit"
-            :class="[buttonClass, 'h-10 bg-accent text-ink-950 disabled:opacity-50']"
-            :disabled="!newZone.trim()"
-          >
-            Add
-          </button>
-        </form>
-        <p v-if="zoneError" class="text-sm text-live" role="alert">{{ zoneError }}</p>
-      </aside>
     </div>
   </main>
 </template>

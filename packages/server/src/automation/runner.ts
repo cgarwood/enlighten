@@ -132,13 +132,29 @@ async function call(env: RunEnv, action: CallAction): Promise<void> {
   const [capability, name] = action.action.split('.') as [string, string];
   const params = renderTemplates(env.ctx, action.data ?? {});
   const failures: string[] = [];
-  await Promise.all(
-    asList(action.target.entity).map(async (ref) => {
-      const entityId = env.ctx.resolve(ref);
-      if (!entityId) {
-        failures.push(`no entity "${ref}"`);
-        return;
+  // Each entity once, by its id, with the reference to name it by in errors.
+  const targets = new Map<string, string>();
+  for (const ref of asList(action.target.entity)) {
+    const entityId = env.ctx.resolve(ref);
+    if (!entityId) failures.push(`no entity "${ref}"`);
+    else if (!targets.has(entityId)) targets.set(entityId, ref);
+  }
+  // A room's entities that have the capability, as Home Assistant's `area_id` targets.
+  for (const room of asList(action.target.room)) {
+    const ids = env.ctx.roomEntities?.(room);
+    if (!ids) {
+      failures.push(`no room "${room}"`);
+      continue;
+    }
+    for (const entityId of ids) {
+      const capabilities = env.ctx.store.get(entityId)?.definition.capabilities ?? {};
+      if (Object.hasOwn(capabilities, capability) && !targets.has(entityId)) {
+        targets.set(entityId, env.ctx.store.get(entityId)?.definition.name ?? entityId);
       }
+    }
+  }
+  await Promise.all(
+    [...targets].map(async ([entityId, ref]) => {
       const result = await env.ctx.execute(
         { entityId, capability, action: name, params },
         env.origin,
@@ -493,8 +509,9 @@ export function describeAction(action: Action): string {
   const a = action as unknown as Record<string, unknown>;
   switch (actionKind(action)) {
     case 'action': {
-      const target = asList((a.target as { entity: string | string[] }).entity).join(', ');
-      return `${String(a.action)} ${target}`;
+      const target = a.target as { entity?: string | string[]; room?: string | string[] };
+      const rooms = asList(target.room).map((room) => `room ${room}`);
+      return `${String(a.action)} ${[...asList(target.entity), ...rooms].join(', ')}`;
     }
     case 'delay':
       return `Wait ${Math.round(durationToMs(a.delay as never) / 100) / 10} s`;

@@ -27,6 +27,8 @@ export const SERVICE_LOCK_KEY = 'service-lock';
 
 export interface ServiceLockRules {
   panels: 'all' | string[];
+  /** Rooms whose panels (by their home room) it holds too. */
+  rooms?: Set<string>;
   /** Entity ids locked panels may still control. */
   allow: Set<string>;
 }
@@ -118,11 +120,28 @@ export class ServiceLock extends EventEmitter<{ changed: [] }> implements System
     return this.#options.panel?.(actor.id) ?? { id: actor.id, name: actor.name };
   }
 
+  /** Whether the rules name this panel, by name, id or home room (whether or not it is on). */
+  holds(panel: PanelIdentity): boolean {
+    return (
+      listsPanel(this.#rules.panels, panel) ||
+      (panel.room !== undefined && (this.#rules.rooms?.has(panel.room) ?? false))
+    );
+  }
+
+  /**
+   * Whether the rules hold any panel in this room: every panel (`all`), the room's own, or a
+   * panel listed by name whose home room it is. For the building overview.
+   */
+  holdsRoom(room: string, panels: readonly PanelIdentity[]): boolean {
+    if (this.#rules.panels === 'all' || this.#rules.rooms?.has(room)) return true;
+    return panels.some((panel) => panel.room === room && this.holds(panel));
+  }
+
   /** Whether the lock holds this connection's person or panel right now. */
   stateFor(actor: Actor | undefined): PanelLockState {
     if (!this.#on || actor?.kind !== 'panel') return { locked: false };
     if (this.#exempt.has(actor.id)) return { locked: false };
-    if (!listsPanel(this.#rules.panels, this.#panel(actor))) return { locked: false };
+    if (!this.holds(this.#panel(actor))) return { locked: false };
     return { locked: true, ...(this.#since === null ? {} : { since: this.#since }) };
   }
 

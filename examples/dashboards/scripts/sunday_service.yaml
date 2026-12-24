@@ -9,6 +9,7 @@
 # Written like a Home Assistant script: `action` is capability.action, `target.entity` an
 # alias from entities.yaml (or `device/key`), `data` the action's parameters.
 alias: Sunday service
+room: main-room
 description: Full audio, stage lights, projector and ProPresenter, then walk-in.
 sequence:
   - id: video-rack

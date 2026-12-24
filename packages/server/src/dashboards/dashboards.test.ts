@@ -330,6 +330,12 @@ describe('example dashboards', () => {
       'Music (sim)',
       'Power (sim)',
       'Test Pattern (sim)',
+      'Kids power (sim)',
+    ];
+    // The rooms demo mode makes.
+    const rooms = () => [
+      { id: 'main-room', name: 'Main room' },
+      { id: 'kids-room', name: 'Kids room' },
     ];
     const root = path.join(import.meta.dirname, '../../../../examples/dashboards');
     const room = () => ({ site: { id: 'demo' }, room: { id: 'main' } });
@@ -351,6 +357,7 @@ describe('example dashboards', () => {
       execute: async () => ({ ok: true }),
       room,
       devices,
+      rooms,
       loadEnabled: () => undefined,
       saveEnabled: () => {},
       // The variables demo mode adds.
@@ -366,6 +373,7 @@ describe('example dashboards', () => {
       room,
       devices: () => [...devices(), { id: 'enlighten', label: 'Enlighten' }],
       aliases: () => automations.aliases(),
+      rooms,
       log: silentLogger,
     });
     dashboards.reload();

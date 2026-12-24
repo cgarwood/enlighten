@@ -119,6 +119,8 @@ export interface DashboardServiceOptions {
   devices: () => NamedDevice[];
   /** Built-in aliases (`service-lock`, `script.room_on`…), which `entities.yaml` overrides. */
   aliases?: () => Record<string, string>;
+  /** The rooms a dashboard's `room:` may name. */
+  rooms?: () => { id: string; name: string }[];
   log: Logger;
   /** Wait this long after a file changes before reloading, to catch a burst of saves. */
   debounceMs?: number;
@@ -128,6 +130,8 @@ export interface DashboardSummary {
   id: string;
   title: string;
   icon?: string | undefined;
+  /** The room it is for, if its file says. */
+  room?: { id: string; name: string } | undefined;
 }
 
 /** Files panels may load from the dashboards folder (theme CSS, images, fonts). Never YAML. */
@@ -302,6 +306,7 @@ export class DashboardService extends EventEmitter<{ changed: [] }> {
   check(files: Record<string, string | null>): { issues: Issue[]; dashboards: string[] } {
     const { sources, registry, issues } = this.#collect(overlayFs(this.fs, files));
     const { site, room, devices, aliases } = this.context();
+    const rooms = this.#options.rooms?.();
     const result = resolveDashboards(
       {
         ...sources,
@@ -310,7 +315,7 @@ export class DashboardService extends EventEmitter<{ changed: [] }> {
           Object.entries(sources.dashboards).filter(([, d]) => d.value !== undefined),
         ),
       },
-      { site, room, devices, aliases, sources: registry },
+      { site, room, devices, aliases, sources: registry, ...(rooms ? { rooms } : {}) },
     );
     return {
       issues: [...issues, ...result.issues],
@@ -323,7 +328,8 @@ export class DashboardService extends EventEmitter<{ changed: [] }> {
     const { site, room } = this.#options.room();
     const devices = deviceTable(this.#options.devices());
     const aliases = this.#options.aliases?.() ?? {};
-    const key = JSON.stringify([this.#filesVersion, site.id, room.id, devices, aliases]);
+    const rooms = this.#options.rooms?.();
+    const key = JSON.stringify([this.#filesVersion, site.id, room.id, devices, aliases, rooms]);
     if (key === this.#resolvedFor) return;
     this.#resolvedFor = key;
 
@@ -334,7 +340,14 @@ export class DashboardService extends EventEmitter<{ changed: [] }> {
           Object.entries(this.#sources.dashboards).filter(([, d]) => d.value !== undefined),
         ),
       },
-      { site: site.id, room: room.id, devices, aliases, sources: this.#registry },
+      {
+        site: site.id,
+        room: room.id,
+        devices,
+        aliases,
+        sources: this.#registry,
+        ...(rooms ? { rooms } : {}),
+      },
     );
     const issues = [...this.#loadIssues, ...result.issues];
     const fresh = new Map(result.dashboards.map((d) => [d.id, d]));
@@ -437,7 +450,7 @@ export class DashboardService extends EventEmitter<{ changed: [] }> {
     this.#resolve();
     return [...this.#dashboards.values()]
       .filter((d) => this.#allowed(d, principal))
-      .map(({ id, title, icon }) => ({ id, title, icon }))
+      .map(({ id, title, icon, room }) => ({ id, title, icon, ...(room ? { room } : {}) }))
       .sort((a, b) => a.title.localeCompare(b.title));
   }
 

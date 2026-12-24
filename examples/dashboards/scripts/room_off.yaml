@@ -1,6 +1,7 @@
 # Room off: the "All off" button on the standby screen. The amplifiers go off first, while
 # what feeds them is still on, so nothing thumps through the speakers as it loses power.
 alias: Room off
+room: main-room
 # Pressing All off again while it runs starts it over.
 mode: restart
 sequence:

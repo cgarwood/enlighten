@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
- * A command step: the entity, one of its capabilities' actions (`mute.set`), and that action's
- * parameters as a form, as on a dashboard button. A Companion module's `module.run` asks the
+ * A command step: the entities and rooms it goes to, one of the capabilities' actions
+ * (`mute.set`), and that action's parameters as a form, as on a dashboard button. A room sends
+ * it to every entity of the room with that capability (Home Assistant's `area_id`). A Companion module's `module.run` asks the
  * running module for its actions and their options. Parameters with templates, or that the
  * form can't show, are edited as YAML.
  */
@@ -11,6 +12,7 @@ import { shapeOf } from '../../editor/fields.ts';
 import ModuleActionField from '../../editor/fields/ModuleActionField.vue';
 import SchemaForm from '../../editor/fields/SchemaForm.vue';
 import YamlField from '../../editor/fields/YamlField.vue';
+import { useRooms } from '../../lib/rooms.ts';
 import { useForm } from './context.ts';
 import EntitiesField from './fields/EntitiesField.vue';
 import FormField from './FormField.vue';
@@ -19,9 +21,32 @@ import { asList, isObj, type Obj, type Path, type Problem } from './model.ts';
 const props = defineProps<{ step: Obj; path: Path; problems: Problem[] }>();
 const emit = defineEmits<{ update: [value: Obj] }>();
 const form = useForm();
+const rooms = useRooms();
 
 const target = computed<Obj>(() => (isObj(props.step.target) ? props.step.target : {}));
 const entities = computed(() => asList(target.value.entity).map(String).filter(Boolean));
+const targetRooms = computed(() => asList(target.value.room).map(String).filter(Boolean));
+
+/** Change the target, leaving out what is empty (one of entity and room is enough). */
+function setTarget(changes: Obj) {
+  const next: Obj = { ...target.value, ...changes };
+  for (const key of ['entity', 'room']) {
+    const value = next[key];
+    if (value === undefined || value === '' || (Array.isArray(value) && value.length === 0)) {
+      delete next[key];
+    }
+  }
+  patch({ target: Object.keys(next).length ? next : { entity: '' } });
+}
+function toggleRoom(id: string, on: boolean) {
+  const list = targetRooms.value.filter((r) => r !== id);
+  if (on) list.push(id);
+  setTarget({ room: list.length === 1 ? list[0] : list });
+}
+/** Rooms the step names that aren't rooms (any more). */
+const unknownRooms = computed(() =>
+  targetRooms.value.filter((id) => !rooms.list.some((r) => r.id === id)),
+);
 const data = computed<Obj>(() => (isObj(props.step.data) ? props.step.data : {}));
 const action = computed(() => (typeof props.step.action === 'string' ? props.step.action : ''));
 
@@ -39,7 +64,8 @@ const capabilities = computed<CapabilityType[] | undefined>(() => {
   const lists = entities.value.map(
     (ref) => form.refs.value.find((r) => r.ref === ref)?.capabilities,
   );
-  if (lists.length === 0 || lists.some((l) => !l)) return undefined;
+  // A room may hold anything, so every command is offered.
+  if (lists.length === 0 || lists.some((l) => !l) || targetRooms.value.length) return undefined;
   return (lists[0] as CapabilityType[]).filter((c) => lists.every((l) => l!.includes(c)));
 });
 const calls = computed(() =>
@@ -75,8 +101,31 @@ const yaml = computed(
     <FormField label="Entity" name="target" :at="path" :problems="problems">
       <EntitiesField
         :model-value="target.entity"
-        @update:model-value="patch({ target: { ...target, entity: $event ?? '' } })"
+        @update:model-value="setTarget({ entity: $event ?? '' })"
       />
+    </FormField>
+    <FormField
+      v-if="rooms.list.length || targetRooms.length"
+      label="Rooms"
+      name="room"
+      :at="path"
+      :problems="problems"
+      hint="Also every entity in these rooms that can take the command."
+    >
+      <div class="af-rooms" role="group" aria-label="Rooms">
+        <label v-for="r in rooms.list" :key="r.id" class="af-room">
+          <input
+            type="checkbox"
+            :checked="targetRooms.includes(r.id)"
+            @change="toggleRoom(r.id, ($event.target as HTMLInputElement).checked)"
+          />
+          {{ r.name }}
+        </label>
+        <label v-for="id in unknownRooms" :key="id" class="af-room bad">
+          <input type="checkbox" checked @change="toggleRoom(id, false)" />
+          {{ id }} (no such room)
+        </label>
+      </div>
     </FormField>
     <FormField label="Command" name="action" :at="path" :problems="problems">
       <select

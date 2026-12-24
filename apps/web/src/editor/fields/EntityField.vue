@@ -21,28 +21,37 @@ const listId = useId();
 
 const refs = computed(() => editor.dashboard.value?.refs);
 
+/** Where an entity is, `Room › Zone`, or empty. */
+const placeOf = (entity: EntityInfo) =>
+  [entity.room?.name, entity.zone?.name].filter(Boolean).join(' › ');
+
 /**
- * How an entity reads in the suggestions: its zone first, so they sort into groups, then the
- * name panels show and where it comes from. Browsers match what is typed against this text too,
- * so friendly names, zones and driver names can all be searched.
+ * How an entity reads in the suggestions: its room and zone first, so they sort into groups,
+ * then the name panels show and where it comes from. Browsers match what is typed against this
+ * text too, so friendly names, rooms, zones and driver names can all be searched.
  */
 function describe(entity: EntityInfo): string {
   const source = [entity.deviceLabel, entity.driverName].filter(Boolean).join(' · ');
-  return `${entity.zone ? `${entity.zone.name} › ` : ''}${entity.name} (${source})`;
+  const place = placeOf(entity);
+  return `${place ? `${place} › ` : ''}${entity.name} (${source})`;
 }
 
-/** By zone in the admin's order (the server lists them so; none last), then by name. */
+/**
+ * Room by room, zone by zone, in the admin's order (the server lists them so; no room last),
+ * then by name.
+ */
 const sorted = computed(() => {
   const order = new Map<string, number>();
   for (const e of editor.entities.value) {
-    if (e.zone && !order.has(e.zone.id)) order.set(e.zone.id, order.size);
+    const place = placeOf(e);
+    if (place && !order.has(place)) order.set(place, order.size);
   }
+  const rank = (e: EntityInfo) => {
+    const place = placeOf(e);
+    return place ? order.get(place)! : order.size;
+  };
   return [...editor.entities.value].sort(
-    (a, b) =>
-      (a.zone ? order.get(a.zone.id)! : order.size) -
-        (b.zone ? order.get(b.zone.id)! : order.size) ||
-      (a.zone?.name ?? '').localeCompare(b.zone?.name ?? '') ||
-      a.name.localeCompare(b.name),
+    (a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name),
   );
 });
 

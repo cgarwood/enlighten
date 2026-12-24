@@ -89,8 +89,16 @@ const userOrigin: CommandOrigin = {
   actor: { kind: 'user', id: 'u1', name: 'tom' },
 };
 
-function setup(options: { emergency?: Set<string> } = {}) {
+function setup(options: { emergency?: Set<string>; rooms?: boolean } = {}) {
   store = new StateStore({ site: 'demo', room: 'main' }, silentLogger);
+  if (options.rooms) {
+    // The amp and house lights are in the kids' room, the rest in the main room.
+    store.setLabels((deviceId, key) =>
+      deviceId !== 'mixer'
+        ? undefined
+        : { room: ['amp', 'house', 'projector'].includes(key) ? KIDS : MAIN },
+    );
+  }
   store.setDeviceEntities('mixer', [
     { key: 'amp', name: 'Amp rack', capabilities: { switch: {} } },
     { key: 'vip1', name: 'VIP 1', capabilities: { mute: {}, level: {} } },
@@ -131,10 +139,14 @@ function setup(options: { emergency?: Set<string> } = {}) {
     devices: () => devices,
     loadEnabled: () => enabled,
     saveEnabled: (value) => (enabled = { ...value }),
+    ...(options.rooms ? { rooms: () => [MAIN, KIDS] } : {}),
     log: silentLogger,
   });
   service.start();
 }
+
+const MAIN = { id: 'main-room', name: 'Main room' };
+const KIDS = { id: 'kids-room', name: 'Kids room' };
 
 const run = (key: string) => store.get(sys(key))?.state.run as RunState | undefined;
 const on = (key: string) => (store.get(id(key))?.state.switch as { on: boolean }).on;
@@ -732,6 +744,108 @@ describe('config problems', () => {
   });
 });
 
+describe('rooms', () => {
+  it('target every entity in a room with the capability', async () => {
+    write(
+      'scripts/kids_on.yaml',
+      lines(
+        'room: kids-room',
+        'sequence:',
+        '  - action: switch.set',
+        '    target: { room: kids-room }',
+        '    data: { on: true }',
+        '  - action: mute.set',
+        '    target: { room: [main-room], entity: vip1 }',
+        '    data: { muted: true }',
+      ),
+    );
+    setup({ rooms: true });
+    expect(service.issues().issues).toEqual([]);
+    await start('script.kids_on');
+    await settle();
+    expect(on('amp')).toBe(true);
+    expect(on('house')).toBe(true);
+    // The projector has no switch; the entity named and the room together reach vip1 once.
+    expect(device.sent.map((c) => `${c.entity} ${c.capability}`)).toEqual([
+      'amp switch',
+      'house switch',
+      'vip1 mute',
+    ]);
+    expect(service.rooms().get('script.kids_on')).toBe('kids-room');
+  });
+
+  it('give templates an entity’s room and a room’s entities', async () => {
+    write(
+      'scripts/a.yaml',
+      lines(
+        'sequence:',
+        "  - wait_template: \"{{ room('amp') == 'kids-room' && room_name('vip1') == 'Main room' }}\"",
+        '    timeout: 1',
+        '  - action: switch.set',
+        '    target: { entity: amp }',
+        '    data: { on: true }',
+        '  - wait_template: "{{ room_entities(\'kids-room\')|length == 3 }}"',
+        '    timeout: 1',
+        '  - action: switch.set',
+        '    target: { entity: house }',
+        '    data: { on: true }',
+      ),
+    );
+    setup({ rooms: true });
+    expect(service.issues().issues).toEqual([]);
+    await start('script.a');
+    await settle();
+    expect(on('amp')).toBe(true);
+    expect(on('house')).toBe(true);
+  });
+
+  it('warn about rooms that don’t exist, with the line', () => {
+    write(
+      'scripts/a.yaml',
+      lines(
+        'room: kids',
+        'sequence:',
+        '  - action: switch.set',
+        '    target: { room: chapel }',
+        '    data: { on: true }',
+        '  - wait_template: "{{ room_entities(\'loft\') }}"',
+      ),
+    );
+    setup({ rooms: true });
+    const issues = service.issues().issues;
+    expect(issues.map((i) => [i.line, i.message])).toEqual([
+      [1, 'No room "kids" (rooms: main-room, kids-room)'],
+      [4, 'No room "chapel" (rooms: main-room, kids-room)'],
+      [6, 'No room "loft" (rooms: main-room, kids-room)'],
+    ]);
+    expect(issues.every((i) => i.severity === 'warning' && i.file === 'scripts/a.yaml')).toBe(true);
+  });
+
+  it('fail a step whose room is unknown when it runs', async () => {
+    write(
+      'scripts/a.yaml',
+      lines(
+        'sequence:',
+        '  - action: switch.set',
+        '    target: { room: chapel }',
+        '    data: { on: true }',
+      ),
+    );
+    setup();
+    expect(service.issues().issues).toEqual([
+      expect.objectContaining({
+        message: 'No room "chapel": this server has no rooms yet (Admin › Rooms)',
+      }),
+    ]);
+    await start('script.a');
+    await settle();
+    expect(run('script.a')).toMatchObject({
+      state: 'failed',
+      message: 'switch.set: no room "chapel"',
+    });
+  });
+});
+
 describe('service lock', () => {
   const mute = (origin: CommandOrigin) =>
     router.execute(
@@ -767,6 +881,24 @@ describe('service lock', () => {
       );
     expect(await set('house')).toEqual({ ok: true });
     expect(await set('amp')).toEqual({ ok: true }); // the emergency button's entity
+  });
+
+  it('holds panels by their home room', async () => {
+    write('service-lock.yaml', 'rooms: [main-room]\n');
+    setup({ rooms: true });
+    expect(service.issues().issues).toEqual([]);
+    panels = [
+      { id: 'p-Stage left', name: 'Stage left', room: 'main-room' },
+      { id: 'p-Kids door', name: 'Kids door', room: 'kids-room' },
+      { id: 'p-Lobby', name: 'Lobby' },
+    ];
+    lock.set(true);
+    expect(await mute(panelOrigin('Stage left'))).toMatchObject({ ok: false });
+    // A room's panels may still work another room's equipment.
+    expect(await mute(panelOrigin('Kids door'))).toEqual({ ok: true });
+    expect(await mute(panelOrigin('Lobby'))).toEqual({ ok: true });
+    expect(lock.holdsRoom('main-room', panels)).toBe(true);
+    expect(lock.holdsRoom('kids-room', panels)).toBe(false);
   });
 
   it('still holds a panel that was renamed, also while it is connected', async () => {

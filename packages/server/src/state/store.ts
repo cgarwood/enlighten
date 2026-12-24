@@ -60,7 +60,7 @@ export type StoreListener = (event: StoreEvent) => void;
 interface EntityRecord {
   /** As the driver gave it. */
   base: EntityDefinition;
-  /** As clients see it: with the admin's friendly name and zone. */
+  /** As clients see it: with the admin's friendly name, room and zone. */
   definition: EntityDefinition;
   state: EntityState;
   /** Set by the driver to take one entity offline while the device is connected. */
@@ -107,8 +107,8 @@ export class StateStore {
   /** Event watches by device, then by a token per `watch` call. */
   readonly #watches = new Map<string, Map<symbol, Watch>>();
   readonly #watchesChanged = new Set<string>();
-  /** Friendly names and zones, by `deviceId/key`. */
-  #labels: ReadonlyMap<string, EntityLabel> = new Map();
+  /** Friendly names, rooms and zones, by device id and entity key. */
+  #labels: (deviceId: string, key: string) => EntityLabel | undefined = () => undefined;
 
   constructor(namespace: Namespace, log: Logger = silentLogger) {
     this.#namespace = namespace;
@@ -135,11 +135,17 @@ export class StateStore {
   }
 
   /**
-   * Replace the friendly names and zones (by `deviceId/key`). Entities whose name or zone
-   * changes are sent again as `entities` upserts.
+   * Replace how entities are labelled: friendly names, rooms and zones, by device id and entity
+   * key (a map by `deviceId/key`, or a function). Entities whose name, room or zone changes are
+   * sent again as `entities` upserts.
    */
-  setLabels(labels: ReadonlyMap<string, EntityLabel>): void {
-    this.#labels = labels;
+  setLabels(
+    labels:
+      | ReadonlyMap<string, EntityLabel>
+      | ((deviceId: string, key: string) => EntityLabel | undefined),
+  ): void {
+    this.#labels =
+      typeof labels === 'function' ? labels : (deviceId, key) => labels.get(`${deviceId}/${key}`);
     const upsert: EntitySnapshot[] = [];
     for (const record of this.#entities.values()) {
       const definition = this.#labelled(record.base);
@@ -151,7 +157,7 @@ export class StateStore {
   }
 
   #labelled(base: EntityDefinition): EntityDefinition {
-    return labelDefinition(base, this.#labels.get(`${base.deviceId}/${base.key}`));
+    return labelDefinition(base, this.#labels(base.deviceId, base.key));
   }
 
   /** Snapshots of the selected entities that exist; unknown ids are skipped. */

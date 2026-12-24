@@ -109,6 +109,14 @@ export const Action = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('lock') }),
   /** Open help, at `topic` or the current page's topic. */
   z.strictObject({ action: z.literal('help'), topic: z.string().min(1).optional() }),
+  /** Open the building overview, or one room's page of it (a room's id). */
+  z.strictObject({
+    action: z.literal('overview'),
+    room: z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9._-]*$/, 'a room id such as kids-room')
+      .optional(),
+  }),
   z.strictObject({ action: z.literal('none') }),
 ]);
 export type Action = z.infer<typeof Action>;
@@ -439,6 +447,11 @@ export const DashboardFile = z.strictObject({
   editor: EditorFlag,
   title: z.string().min(1),
   icon: z.string().optional(),
+  /** The room it is for (a room's id, Admin › Rooms): for lists, not a limit. */
+  room: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9._-]*$/, 'a room id such as kids-room')
+    .optional(),
   theme: Id.optional(),
   tokens: Tokens.optional(),
   /** Widths in CSS px where `phone` ends and `desktop` begins. */

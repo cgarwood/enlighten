@@ -30,6 +30,8 @@ export interface PanelIdentity {
   name: string;
   /** Names it had before, which those lists may still use. */
   formerNames?: string[] | undefined;
+  /** The room it is in (its home room), if an admin set one. Organisation, not a limit. */
+  room?: string | undefined;
 }
 
 /** Whether a list of panels (names or ids, or `all`) includes this one. */
@@ -60,7 +62,9 @@ export interface PendingPairing {
 
 /** Who a request or connection belongs to. */
 export type Principal =
-  { kind: 'user'; user: UserInfo } | { kind: 'panel'; panel: { id: string; name: string } };
+  | { kind: 'user'; user: UserInfo }
+  /** `room`: the panel's home room, if an admin set one. */
+  | { kind: 'panel'; panel: { id: string; name: string; room?: string } };
 
 /** `GET /api/auth/status`. */
 export interface AuthStatus {

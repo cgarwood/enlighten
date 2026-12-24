@@ -32,10 +32,30 @@ export interface LocalEntityDefinition {
   image?: string;
 }
 
-/** A room or zone an admin groups entities into ("Stage", "Booth"), in the order they set. */
+/** A room or zone as entity definitions carry it: its id and the name to show. */
+export interface NamedRef {
+  id: string;
+  name: string;
+}
+
+/**
+ * A room an admin organises equipment into ("Main auditorium", "Kids room"), in their order.
+ * Rooms are for organisation, as Home Assistant's areas are: any panel or automation may still
+ * control any room's equipment. `id` is what config refers to (`target: { room: kids-room }`);
+ * it is set when the room is made and doesn't change when it is renamed. It has nothing to do
+ * with the `room` segment of entity ids, which names the server.
+ */
+export interface Room {
+  id: string;
+  name: string;
+}
+
+/** An area inside a room ("Stage", "Booth"), in its room's order. */
 export interface Zone {
   id: string;
   name: string;
+  /** The room it is in. */
+  room: string;
 }
 
 /**
@@ -47,14 +67,17 @@ export interface EntityDefinition extends LocalEntityDefinition {
   deviceId: string;
   /** The driver's own name for it; present only when a friendly name replaces `name`. */
   driverName?: string;
-  /** The room or zone an admin put it in. */
-  zone?: Zone;
+  /** Its room: its own if an admin set one, else its device's. */
+  room?: NamedRef;
+  /** Its zone within that room, likewise. */
+  zone?: NamedRef;
 }
 
-/** What an admin set for one entity: a friendly name, a zone, or both. */
+/** What an admin set for one entity, with its room and zone worked out. */
 export interface EntityLabel {
   name?: string;
-  zone?: Zone;
+  room?: NamedRef;
+  zone?: NamedRef;
 }
 
 /** One row of Admin › Entities: an entity the server knows now, or one with a stored label. */
@@ -67,8 +90,13 @@ export interface EntityListing {
   driverName?: string;
   /** The friendly name, if one is set. */
   name?: string;
-  /** The zone's id, if it has one. */
+  /** The room set for this entity itself, overriding its device's. */
+  room?: string;
+  /** The zone set for this entity itself (it implies the zone's room). */
   zone?: string;
+  /** Its device's room and zone, which it has unless it sets its own. */
+  deviceRoom?: string;
+  deviceZone?: string;
   capabilities: string[];
   /** Whether its device reports it now. Labels stay while a device is offline. */
   reported: boolean;
@@ -79,10 +107,11 @@ export function labelDefinition(
   definition: EntityDefinition,
   label: EntityLabel | undefined,
 ): EntityDefinition {
-  if (!label?.name && !label?.zone) return definition;
+  if (!label?.name && !label?.room && !label?.zone) return definition;
   return {
     ...definition,
     ...(label.name ? { name: label.name, driverName: definition.name } : {}),
+    ...(label.room ? { room: { id: label.room.id, name: label.room.name } } : {}),
     ...(label.zone ? { zone: { id: label.zone.id, name: label.zone.name } } : {}),
   };
 }

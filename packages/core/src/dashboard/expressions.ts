@@ -16,6 +16,9 @@
  * | `self` | the widget's own entity view |
  * | `slots` | each slot's entity view: `slots.mute.mute.muted` |
  * | `now()` | the time in ms; it does not make the expression re-evaluate as time passes |
+ * | `room(ref)` | the id of the entity's room (Admin › Rooms), or `null` |
+ * | `room_name(ref)` | the name of the entity's room, or `null` |
+ * | `room_entities(room)` | the ids of the entities in a room, by the room's id (`[]` if none) |
  *
  * Transforms: `upper`, `lower`, `round(digits)`, `fixed(digits)`, `percent`, `db`,
  * `default(fallback)`, `clamp(min, max)`, `length`, `join(separator)`.
@@ -42,6 +45,10 @@ export interface ExpressionScope {
   slots?: Record<string, EntityView | null>;
   /** Named values, such as an automation's `trigger`. */
   vars?: Record<string, unknown>;
+  /** The room an entity is in, or null. Without it, `room()` gives null. */
+  room?(ref: string): { id: string; name: string } | null;
+  /** The ids of the entities in a room. Without it, `room_entities()` gives `[]`. */
+  roomEntities?(room: string): string[];
 }
 
 const TEMPLATE = /\{\{([\s\S]*?)\}\}/g;
@@ -64,6 +71,9 @@ const jexl = new Jexl();
 jexl.addFunction('entity', (ref: string) => current?.entity(String(ref)) ?? null);
 jexl.addFunction('state', (ref: string) => current?.entity(String(ref))?.value ?? null);
 jexl.addFunction('now', () => Date.now());
+jexl.addFunction('room', (ref: string) => current?.room?.(String(ref))?.id ?? null);
+jexl.addFunction('room_name', (ref: string) => current?.room?.(String(ref))?.name ?? null);
+jexl.addFunction('room_entities', (room: string) => current?.roomEntities?.(String(room)) ?? []);
 jexl.addFunction('min', (...values: number[]) => Math.min(...values));
 jexl.addFunction('max', (...values: number[]) => Math.max(...values));
 
@@ -124,12 +134,26 @@ export function checkTemplate(template: string): string | undefined {
   return undefined;
 }
 
+/** Functions whose first argument is an entity reference. */
+const REF_FUNCTIONS = new Set(['entity', 'state', 'room', 'room_name']);
+/** Functions whose first argument is a room id. */
+const ROOM_FUNCTIONS = new Set(['room_entities']);
+
 /**
  * The entity references an expression reads with a literal argument, e.g. `vip1` in
  * `entity('vip1')`. The server checks them and subscribes panels to them. References built at
  * run time are not found, but still work.
  */
 export function expressionRefs(template: string): string[] {
+  return literalArguments(template, REF_FUNCTIONS);
+}
+
+/** The room ids an expression names with a literal argument, e.g. `kids-room` in `room_entities('kids-room')`. */
+export function expressionRooms(template: string): string[] {
+  return literalArguments(template, ROOM_FUNCTIONS);
+}
+
+function literalArguments(template: string, functions: ReadonlySet<string>): string[] {
   const refs = new Set<string>();
   const walk = (node: unknown) => {
     if (Array.isArray(node)) {
@@ -138,7 +162,7 @@ export function expressionRefs(template: string): string[] {
     }
     if (typeof node !== 'object' || node === null) return;
     const n = node as { type?: string; name?: string; args?: { type?: string; value?: unknown }[] };
-    if (n.type === 'FunctionCall' && (n.name === 'entity' || n.name === 'state')) {
+    if (n.type === 'FunctionCall' && n.name !== undefined && functions.has(n.name)) {
       const first = n.args?.[0];
       if (first?.type === 'Literal' && typeof first.value === 'string') refs.add(first.value);
     }

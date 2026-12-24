@@ -133,6 +133,19 @@ Turning an automation off (its switch) stops its triggers and any run in progres
 runs its actions straight away and **skips its conditions**, as Home Assistant's "run actions"
 does.
 
+## Rooms
+
+Automations, scripts, scenes and checklists can say which room they belong to with `room:` (a
+room's id), so the building overview shows them on that room's card and the dashboard editor
+lists them under it:
+
+```yaml
+alias: Kids room off
+room: kids-room
+```
+
+It is only for organising: a script in one room may act on any other.
+
 ## Scripts
 
 ```yaml
@@ -256,6 +269,7 @@ nothing reads it, and the [form](#editing-in-the-browser) keeps comments there.
 | Action              | Example                                                                                      |
 | ------------------- | -------------------------------------------------------------------------------------------- |
 | Call an entity      | `action: mute.set`, `target: { entity: [vip1, vip2] }`, `data: { muted: true }`              |
+| Call a whole room   | `action: power.set`, `target: { room: kids-room }`, `data: { state: 'off' }`                 |
 | Wait                | `delay: 5s` (or `90`, `00:01:30`, `{ minutes: 1, seconds: 30 }`)                             |
 | Wait for a template | `wait_template: "{{ state('projector') == 'on' }}"`, `timeout: 90s`, `on_timeout`            |
 | Wait for a trigger  | `wait_for_trigger: { trigger: state, entity: projector, to: 'on' }`, `timeout`, `on_timeout` |
@@ -275,6 +289,14 @@ the [driver interface](driver-interface.md#entities-and-capabilities)). With sev
 the commands go out together. Templates in `data` are filled in when the action runs. The step
 is done when every device has accepted its command; to wait for the device to actually get
 there (a projector warming up), follow it with `wait_template`.
+
+**Calling a room.** `target: { room: kids-room }` sends the command to every entity in that room
+(Admin › Rooms) that has the capability, so `power.set` reaches the projector and TVs but not the
+microphones. `room` takes one id or a list, and can go with `entity`; an entity named twice gets
+the command once. Only devices' entities are reached, not Enlighten's own scripts and switches.
+What is in a room is looked up when the step runs, so moving a device changes what it reaches. A
+room the server doesn't have is a warning when the file loads and fails the step when it runs.
+Rooms can't be split by zone here.
 
 **Sending to generic devices.** The generic drivers have one entity each, named after what it
 sends, and what to send goes in `data`, as with Home Assistant's `rest_command` or MIDI
@@ -658,6 +680,11 @@ allow: [house-lights] # entities locked panels may still control
 
 A renamed panel is still held under its former name, until another panel takes that name.
 
+With several rooms, `rooms: [main-room]` holds every panel whose home room (Admin › Panels) is
+the main room. Panels listed by name are held too; with `rooms` and no `panels`, panels of other
+rooms aren't held. There is one lock for the whole server; the overview shows, per room, whether
+it holds that room's panels.
+
 Turn it on and off with the `service-lock` entity: a toggle on a panel, the Automations page,
 or an automation:
 
@@ -678,6 +705,11 @@ Templates are Enlighten's expression language, as in dashboards, not Jinja:
 `{{ state('rack-temperature') | round(1) }}`, `{{ entity('vip1').mute.muted }}`,
 `{{ state('projector') == 'on' && !state('service-lock') }}`. See
 [dashboards: dynamic values](dashboards.md#dynamic-values).
+
+`room('projector')` is the id of an entity's room (or `null`), `room_name('projector')` its
+name, and `room_entities('kids-room')` the ids of a room's entities, so
+`{{ room_entities('kids-room') | length }}` counts them. A room named in quotes that the server
+doesn't have is a warning, as in a target.
 
 In an automation, the conditions and actions can read what fired it as `trigger`:
 

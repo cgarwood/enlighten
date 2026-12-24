@@ -30,6 +30,7 @@ import {
   type CommandResult,
   type EntityId,
   type LocalEntityDefinition,
+  type Room,
   type RunState,
 } from '@enlighten/core';
 import {
@@ -49,6 +50,7 @@ import {
   deviceTable,
   EntitiesFile,
   expressionRefs,
+  expressionRooms,
   refResolver,
   resolveRef,
   type Issue,
@@ -140,6 +142,8 @@ export interface AutomationSummary {
   description?: string | undefined;
   file: string;
   entityId: string;
+  /** The room its file gives, if any. */
+  room?: string;
 }
 
 interface Live {
@@ -157,6 +161,8 @@ export interface AutomationServiceOptions {
   execute: (command: RawCommand, origin: CommandOrigin) => Promise<CommandResult>;
   room: () => { site: { id: string }; room: { id: string } };
   devices: () => NamedDevice[];
+  /** The rooms (Admin › Rooms) that room targets, templates and `room:` may name. */
+  rooms?: () => Room[];
   /** Which automations are turned on, remembered across restarts. */
   loadEnabled: () => unknown;
   saveEnabled: (enabled: Record<string, boolean>) => void;
@@ -217,6 +223,16 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
       store: options.store,
       resolve: (ref) => this.#resolve(ref),
       resolveDevice: (ref) => this.#table?.devices[ref],
+      roomEntities: (room) => {
+        if (!(options.rooms?.() ?? []).some((r) => r.id === room)) return undefined;
+        return options.store
+          .snapshot('*')
+          .filter(
+            ({ definition }) =>
+              definition.room?.id === room && definition.deviceId !== SYSTEM_DEVICE_ID,
+          )
+          .map(({ definition }) => definition.id);
+      },
       execute: options.execute,
       onStartup: (listener) => {
         this.#startupListeners.add(listener);
@@ -342,20 +358,34 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
 
   list(): AutomationSummary[] {
     return [...this.#live.values()]
-      .map(({ item }) => ({
-        key: item.key,
-        kind: item.parsed.kind,
-        id: item.id,
-        name: item.name,
-        description: item.description,
-        file: item.file,
-        entityId: this.#options.device.entityId(item.key),
-      }))
+      .map(({ item }): AutomationSummary => {
+        const room = roomOf(item);
+        return {
+          key: item.key,
+          kind: item.parsed.kind,
+          id: item.id,
+          name: item.name,
+          description: item.description,
+          file: item.file,
+          entityId: this.#options.device.entityId(item.key),
+          ...(room ? { room } : {}),
+        };
+      })
       .sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
   }
 
   issues(): { issues: Issue[]; loadedAt: number } {
     return { issues: this.#issues, loadedAt: this.#loadedAt };
+  }
+
+  /** The rooms items' files put them in, by entity key (`script.kids_off` → `kids-room`). */
+  rooms(): Map<string, string> {
+    const out = new Map<string, string>();
+    for (const { item } of this.#live.values()) {
+      const room = roomOf(item);
+      if (room) out.set(item.key, room);
+    }
+    return out;
   }
 
   /** The routine behind a script or automation, for tests. */
@@ -813,6 +843,19 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
         });
       }
     };
+    const rooms = new Set((this.#options.rooms?.() ?? []).map((r) => r.id));
+    const checkRoom = (room: string, file: string, node: object, key: string | number) => {
+      if (rooms.has(room)) return;
+      const at = registry.locate(node, key);
+      issues.push({
+        severity: 'warning',
+        message: rooms.size
+          ? `No room "${room}" (rooms: ${[...rooms].join(', ')})`
+          : `No room "${room}": this server has no rooms yet (Admin › Rooms)`,
+        file: at?.file ?? file,
+        line: at?.line,
+      });
+    };
     // Walk what was read from each file: the parsed copies have no line numbers.
     for (const [file, raw] of raws) {
       walk(
@@ -828,7 +871,10 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
               file: at?.file ?? file,
               line: at?.line,
             });
-          } else for (const ref of expressionRefs(text)) check(ref, file, node, key);
+          } else {
+            for (const ref of expressionRefs(text)) check(ref, file, node, key);
+            for (const room of expressionRooms(text)) checkRoom(room, file, node, key);
+          }
         },
         (device, node, key) => {
           if (table.devices[device] === undefined) {
@@ -841,6 +887,7 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
             });
           }
         },
+        (room, node, key) => checkRoom(room, file, node, key),
       );
     }
   }
@@ -866,7 +913,18 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
       const id = this.#resolve(ref);
       if (id) allow.add(id);
     }
-    this.#options.lock.setRules({ panels: this.#lockConfig.panels ?? 'all', allow });
+    const { panels, rooms } = this.#lockConfig;
+    this.#options.lock.setRules({
+      // Rooms alone hold only those rooms' panels.
+      panels: panels ?? (rooms ? [] : 'all'),
+      rooms: new Set(rooms ?? []),
+      allow,
+    });
+  }
+
+  /** Rooms were added or removed: check what names them again. */
+  roomsChanged(): void {
+    this.reload();
   }
 
   /** Devices were added, removed or renamed: references may point elsewhere now. */
@@ -1188,17 +1246,22 @@ function locateNode(
   return found;
 }
 
-/** Visit entity references, templates and device names in config as written. */
+/**
+ * Visit entity references, templates, device names and room ids in config as written. Rooms
+ * are `room` (an item's, a target's) and the service lock's `rooms`, outside actions' `data`.
+ */
 function walk(
   node: unknown,
   onRef: (ref: string, node: object, key: string | number) => void,
   onTemplate: (text: string, node: object, key: string | number) => void,
   onDevice: (device: string, node: object, key: string | number) => void,
+  onRoom: (room: string, node: object, key: string | number) => void = () => {},
+  inData = false,
 ): void {
   if (Array.isArray(node)) {
     node.forEach((item, i) => {
       if (typeof item === 'string' && item.includes('{{')) onTemplate(item, node, i);
-      else walk(item, onRef, onTemplate, onDevice);
+      else walk(item, onRef, onTemplate, onDevice, onRoom, inData);
     });
     return;
   }
@@ -1206,7 +1269,11 @@ function walk(
   for (const [key, value] of Object.entries(node)) {
     // Notes are for people; `{{` in them is no template.
     if (key === 'notes') continue;
-    if (key === 'entity') {
+    if ((key === 'room' || key === 'rooms') && !inData && typeof value !== 'object') {
+      if (typeof value === 'string' && !value.includes('{{')) onRoom(value, node, key);
+    } else if ((key === 'room' || key === 'rooms') && !inData && Array.isArray(value)) {
+      value.forEach((room, i) => typeof room === 'string' && onRoom(room, value, i));
+    } else if (key === 'entity') {
       if (typeof value === 'string') onRef(value, node, key);
       else if (Array.isArray(value)) {
         value.forEach((ref, i) => typeof ref === 'string' && onRef(ref, value, i));
@@ -1223,7 +1290,12 @@ function walk(
     } else if (typeof value === 'string' && value.includes('{{')) {
       onTemplate(value, node, key);
     } else {
-      walk(value, onRef, onTemplate, onDevice);
+      walk(value, onRef, onTemplate, onDevice, onRoom, inData || key === 'data');
     }
   }
+}
+
+/** The room an item's file puts it in. */
+function roomOf(item: Item): string | undefined {
+  return (item.parsed.config as { room?: string }).room;
 }

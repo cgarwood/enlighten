@@ -1,0 +1,19 @@
+# Kids Room on: a quick action on the building overview. The rack first, then the amplifiers,
+# then everything in the room that has power: projectors, screens, the room lights.
+alias: Kids Room on
+room: kids-room
+mode: single
+sequence:
+  - alias: Rack on
+    action: switch.set
+    target: { entity: kids-stage-rack }
+    data: { on: true }
+  - alias: Amplifiers on
+    action: switch.set
+    target: { entity: kids-amp-rack }
+    data: { on: true }
+  - alias: Projectors and lights on
+    action: power.set
+    target: { room: kids-room }
+    data: { state: 'on' }
+    continue_on_error: true

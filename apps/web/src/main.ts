@@ -24,6 +24,11 @@ const router = createRouter({
       meta: { bare: true },
     },
     {
+      path: '/overview/:room?',
+      component: () => import('./pages/OverviewPage.vue'),
+      meta: { bare: true },
+    },
+    {
       path: '/edit/:dashboard',
       component: () => import('./editor/EditorPage.vue'),
       meta: { access: 'admin', bare: true },
@@ -61,6 +66,11 @@ const router = createRouter({
     {
       path: '/admin/devices',
       component: () => import('./pages/AdminDevicesPage.vue'),
+      meta: { access: 'admin' },
+    },
+    {
+      path: '/admin/rooms',
+      component: () => import('./pages/AdminRoomsPage.vue'),
       meta: { access: 'admin' },
     },
     {

@@ -246,3 +246,29 @@
   width: auto;
   color: var(--color-ink-300);
 }
+
+/* A command step's rooms: one box per room, wrapping. */
+.af-rooms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.af-room {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  border: 1px solid var(--color-ink-600);
+  border-radius: 8px;
+  padding: 0 10px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.af-room:has(input:checked) {
+  border-color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+}
+.af-room.bad {
+  border-color: var(--color-live);
+  color: var(--color-live);
+}

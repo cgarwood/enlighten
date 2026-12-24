@@ -2,6 +2,7 @@
 # shows the same list; automations/reset_between_services.yaml clears it on Sunday mornings.
 # Items with `until` tick themselves off when Enlighten sees they are done.
 alias: Between services
+room: main-room
 description: Get the room ready for the next service
 sections:
   - title: Stage

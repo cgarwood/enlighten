@@ -1,6 +1,7 @@
 /**
- * Entity ids are namespaced `site/room/device/entity` so several room instances can later be
- * linked into a building-wide view without renaming anything.
+ * Entity ids are namespaced `site/room/device/entity`. The `room` segment names the server (its
+ * settings' room id), not the room an admin puts the entity in: one server can hold several
+ * rooms (see `Room` in entity.ts), and moving equipment between them never changes an id.
  *
  * Each segment is a lowercase slug. Drivers only ever see the last segment (the entity key);
  * the server adds the site, room and device prefix.

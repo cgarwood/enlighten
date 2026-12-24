@@ -1,13 +1,20 @@
 # Kids Room: the same widgets as the main room with the light glass theme, bigger touch
-# targets, friendlier names and fewer controls. It shares the main room's simulated devices.
+# targets, friendlier names and fewer controls. Its power, lights and projector are its own;
+# sound, ProPresenter and lighting looks are the main room's, which any room may control.
 title: Kids Room
+room: kids-room
 theme: kids
 home: sound
 shell:
   logo: themes/logo.svg
 
-# Kids Room names: these override entities.yaml for this dashboard only.
+# Kids Room names: these override entities.yaml for this dashboard only. The power aliases
+# that shared pieces use point at the Kids room's own equipment here.
 entities:
+  house-lights: kids-lights
+  amp-rack: kids-amp-rack
+  stage-rack: kids-stage-rack
+  projector: kids-projector
   mic1: vip1
   mic2: vip2
   computer: video-audio
@@ -34,6 +41,7 @@ standby:
   links:
     - { title: More controls, icon_end: right, tap: { action: navigate, page: power } }
     - { title: Help, icon: help, tap: { action: help, topic: kids/getting-started } }
+    - { title: Other rooms, icon_end: right, tap: { action: overview } }
   button:
     title: All off
     icon: power

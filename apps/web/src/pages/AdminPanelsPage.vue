@@ -1,11 +1,30 @@
 <script setup lang="ts">
-/** Adopt wall panels by the code they show, and rename or remove them. */
+/**
+ * Adopt wall panels by the code they show, rename or remove them, and give each a home room:
+ * the room it opens a dashboard for, and the one `service-lock.yaml`'s `rooms` counts it in.
+ */
 import type { PanelInfo, PendingPairing } from '@enlighten/core';
 import { onMounted, onUnmounted, ref } from 'vue';
+import RoomZoneSelect from '../components/admin/RoomZoneSelect.vue';
 import AppDialog from '../components/ui/AppDialog.vue';
 import TextField from '../components/ui/TextField.vue';
 import { ApiError, api } from '../lib/api.ts';
 import { describeUserAgent, timeAgo } from '../lib/format.ts';
+import { useRooms } from '../lib/rooms.ts';
+
+const rooms = useRooms();
+const roomError = ref<string>();
+
+async function setRoom(panel: PanelInfo, room: string | null) {
+  roomError.value = undefined;
+  try {
+    const updated = await api.setPanelRoom(panel.id, room);
+    if (updated.room) panel.room = updated.room;
+    else delete panel.room;
+  } catch (error) {
+    roomError.value = error instanceof Error ? error.message : String(error);
+  }
+}
 
 const REFRESH_MS = 5_000;
 
@@ -137,6 +156,7 @@ async function remove() {
       <p class="text-sm text-ink-400">To adopt one, enter the code shown on its screen.</p>
     </section>
 
+    <p v-if="roomError" class="text-live" role="alert">{{ roomError }}</p>
     <ul class="divide-y divide-ink-700 rounded-xl border border-ink-700 bg-ink-850">
       <li v-if="panels.length === 0" class="p-6 text-center text-ink-400">
         No panels yet. Open Enlighten on a tablet and choose “Pair this screen”.
@@ -159,6 +179,16 @@ async function remove() {
         >
           {{ panel.connected ? 'Online' : 'Offline' }}
         </span>
+        <RoomZoneSelect
+          v-if="rooms.list.length"
+          :rooms="rooms.list"
+          :room="panel.room"
+          rooms-only
+          none="No home room"
+          :label="`Home room of ${panel.name}`"
+          class="w-40 shrink-0"
+          @change="setRoom(panel, $event.room)"
+        />
         <button
           type="button"
           class="h-11 rounded-lg px-3 text-sm text-ink-300 hover:bg-ink-700 hover:text-ink-100"

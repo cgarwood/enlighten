@@ -36,7 +36,7 @@ export const hasManualSteps = (run: RunState | undefined): boolean =>
 export function runActions(
   runtime: Pick<
     DashboardRuntime,
-    'resolve' | 'navigate' | 'report' | 'standby' | 'lock' | 'help' | 'followSequence'
+    'resolve' | 'navigate' | 'report' | 'standby' | 'lock' | 'help' | 'followSequence' | 'overview'
   >,
   actions: Action | Action[],
   entity?: string,
@@ -55,6 +55,9 @@ export function runActions(
         break;
       case 'help':
         runtime.help(action.topic);
+        break;
+      case 'overview':
+        runtime.overview(action.room);
         break;
       case 'call': {
         const ref = action.entity ?? entity;
@@ -107,6 +110,8 @@ export interface DashboardRuntime {
   lock(): void;
   /** Open help at `topic`, or at the current page's topic. */
   help(topic?: string): void;
+  /** Open the building overview, or one room's page of it. */
+  overview(room?: string): void;
   /**
    * Show one help topic as a guide, whether or not the dashboard lists it: a manual step's or a
    * checklist item's. With `done`, the guide offers "Mark as done".
@@ -149,6 +154,19 @@ export function viewOf(id: EntityId | undefined): EntityView | null {
   if (id === undefined) return null;
   const snapshot = live.entities.get(id) as EntitySnapshot | undefined;
   return snapshot ? entityView(snapshot) : null;
+}
+
+/** The room an entity is in, as its definition says. */
+export function roomOf(id: EntityId | undefined): { id: string; name: string } | null {
+  if (id === undefined) return null;
+  return (live.entities.get(id) as EntitySnapshot | undefined)?.definition.room ?? null;
+}
+
+/** The entities in a room among those this panel has loaded. */
+export function roomEntities(room: string): string[] {
+  return [...live.entities.values()]
+    .filter((s) => (s as EntitySnapshot).definition.room?.id === room)
+    .map((s) => s.definition.id);
 }
 
 /** Why an entity can't be used right now, in a few words; undefined when it can. */
@@ -242,6 +260,8 @@ export function useWidget(widget: () => WidgetConfig) {
   }
   const scope: WidgetScope = {
     entity: (ref) => viewOf(runtime.resolve(ref)),
+    room: (ref) => roomOf(runtime.resolve(ref)),
+    roomEntities,
     get self() {
       const ref = widget().entity;
       return ref === undefined ? null : viewOf(runtime.resolve(ref));

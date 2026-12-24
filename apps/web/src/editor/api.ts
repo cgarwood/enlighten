@@ -72,7 +72,8 @@ export interface EntityInfo {
   name: string;
   /** The driver's name, when a friendly name replaces it. */
   driverName?: string;
-  /** Its room or zone. */
+  /** Its room (its own, else its device's), and its zone within it. */
+  room?: { id: string; name: string };
   zone?: { id: string; name: string };
   device: string;
   deviceLabel: string;

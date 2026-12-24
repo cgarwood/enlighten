@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** One automation or script: its name and run mode, then its triggers, conditions and steps. */
 import { computed } from 'vue';
+import { useRooms } from '../../lib/rooms.ts';
 import ConditionList from './ConditionList.vue';
 import { useForm } from './context.ts';
 import { MODE_HINT, MODES } from './fieldData.ts';
@@ -15,6 +16,7 @@ import { isInclude, isObj, type Obj, type Path } from './model.ts';
 const props = defineProps<{ value: unknown; path: Path; inList?: boolean }>();
 const emit = defineEmits<{ update: [value: Obj] }>();
 const form = useForm();
+const rooms = useRooms();
 
 const r = computed<Obj>(() => (isObj(props.value) ? props.value : {}));
 const automation = computed(() => form.kind === 'automation');
@@ -28,7 +30,17 @@ const general = computed(() =>
     return typeof key !== 'string' || !SHOWN.includes(key);
   }),
 );
-const SHOWN = ['alias', 'id', 'description', 'mode', 'max', 'initial_state', 'icon', 'notes'];
+const SHOWN = [
+  'alias',
+  'id',
+  'description',
+  'room',
+  'mode',
+  'max',
+  'initial_state',
+  'icon',
+  'notes',
+];
 
 function set(key: string, value: unknown) {
   const next: Obj = { ...r.value, [key]: value };
@@ -68,6 +80,32 @@ function set(key: string, value: unknown) {
           :model-value="r.description"
           @update:model-value="set('description', $event)"
         />
+      </FormField>
+      <FormField
+        v-if="rooms.list.length || r.room !== undefined"
+        label="Room"
+        :at="path"
+        :problems="problems"
+        name="room"
+        hint="Where the building overview shows it. Organisation only: it can control any room."
+      >
+        <select
+          class="ed-input"
+          aria-label="Room"
+          :value="r.room ?? ''"
+          @change="set('room', ($event.target as HTMLSelectElement).value || undefined)"
+        >
+          <option value="">none</option>
+          <option v-for="room in rooms.list" :key="room.id" :value="room.id">
+            {{ room.name }}
+          </option>
+          <option
+            v-if="typeof r.room === 'string' && !rooms.list.some((x) => x.id === r.room)"
+            :value="r.room"
+          >
+            {{ r.room }} (no such room)
+          </option>
+        </select>
       </FormField>
       <div class="af-row">
         <FormField

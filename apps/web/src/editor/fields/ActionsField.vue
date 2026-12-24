@@ -6,6 +6,7 @@
 import { computed } from 'vue';
 import { CAPABILITIES, type CapabilityType } from '@enlighten/core';
 import { refResolver } from '@enlighten/core/dashboard';
+import { useRooms } from '../../lib/rooms.ts';
 import { useEditor } from '../context.ts';
 import { shapeOf } from '../fields.ts';
 import EntityField from './EntityField.vue';
@@ -15,6 +16,7 @@ import SchemaForm from './SchemaForm.vue';
 const props = defineProps<{ modelValue: unknown; defaultEntity?: string | undefined }>();
 const emit = defineEmits<{ 'update:modelValue': [value: unknown] }>();
 const editor = useEditor();
+const rooms = useRooms();
 
 type Action = Record<string, unknown>;
 const list = computed<Action[]>(() =>
@@ -85,6 +87,7 @@ function paramsShape(call: unknown) {
           <option value="standby">Show standby</option>
           <option value="lock">Lock the panel</option>
           <option value="help">Open help</option>
+          <option value="overview">Open the building overview</option>
           <option value="none">Do nothing</option>
         </select>
         <button
@@ -168,6 +171,17 @@ function paramsShape(call: unknown) {
       >
         <option value="">The page's own topic</option>
         <option v-for="t in topics" :key="t.id" :value="t.id">{{ t.title }} ({{ t.id }})</option>
+      </select>
+      <select
+        v-else-if="action.action === 'overview'"
+        class="ed-input"
+        :value="action.room ?? ''"
+        @change="
+          set(i, { ...action, room: ($event.target as HTMLSelectElement).value || undefined })
+        "
+      >
+        <option value="">Every room</option>
+        <option v-for="r in rooms.list" :key="r.id" :value="r.id">{{ r.name }} ({{ r.id }})</option>
       </select>
     </div>
     <button type="button" class="ed-btn small" @click="add">Add action</button>

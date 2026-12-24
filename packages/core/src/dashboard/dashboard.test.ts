@@ -7,6 +7,7 @@ import {
   evaluateTemplate,
   evaluateValue,
   expressionRefs,
+  expressionRooms,
   pickBreakpoint,
   publicDashboard,
   resolveDashboards,
@@ -111,6 +112,32 @@ describe('expressions', () => {
     expect(expressionRefs("{{ entity('vip1').mute.muted && state('dlive-sim/ip-2') }}")).toEqual([
       'vip1',
       'dlive-sim/ip-2',
+    ]);
+  });
+
+  it('knows rooms: an entity’s, its name, and what a room holds', () => {
+    const rooms = {
+      ...scope,
+      room: (ref: string) => (ref === 'vip1' ? { id: 'kids-room', name: 'Kids room' } : null),
+      roomEntities: (room: string) => (room === 'kids-room' ? ['demo/main/k3x9/ip-1'] : []),
+    };
+    expect(evaluateTemplate("{{ room('vip1') }}, {{ room_name('vip1') }}", rooms)).toEqual({
+      ok: true,
+      value: 'kids-room, Kids room',
+    });
+    expect(evaluateTemplate("{{ room('missing') }}", rooms)).toEqual({ ok: true, value: null });
+    expect(evaluateTemplate("{{ room_entities('kids-room') | length }}", rooms)).toEqual({
+      ok: true,
+      value: 1,
+    });
+    // Without rooms in the scope, there are none.
+    expect(evaluateTemplate("{{ room_entities('kids-room') | length }}", scope)).toEqual({
+      ok: true,
+      value: 0,
+    });
+    expect(expressionRefs("{{ room('vip1') == room_name('mic') }}")).toEqual(['vip1', 'mic']);
+    expect(expressionRooms("{{ room_entities('kids-room') && room('vip1') }}")).toEqual([
+      'kids-room',
     ]);
   });
 

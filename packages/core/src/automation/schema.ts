@@ -32,6 +32,25 @@ const Ref = z.string().min(1);
 export const EntityRefs = z.union([Ref, z.array(Ref).min(1)]);
 export type EntityRefs = z.infer<typeof EntityRefs>;
 
+/** A room by its id (Admin › Rooms), e.g. `kids-room`. */
+export const RoomRef = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9._-]*$/, 'a room id such as kids-room (see Admin › Rooms)');
+/** One room or several. */
+export const RoomRefs = z.union([RoomRef, z.array(RoomRef).min(1)]);
+export type RoomRefs = z.infer<typeof RoomRefs>;
+
+/**
+ * What an action is sent to: entities, and every entity in some rooms that has the action's
+ * capability (Home Assistant's `area_id`). At least one of them.
+ */
+export const ActionTarget = z
+  .strictObject({ entity: EntityRefs.optional(), room: RoomRefs.optional() })
+  .refine((t) => t.entity !== undefined || t.room !== undefined, {
+    message: 'give entity, room or both',
+  });
+export type ActionTarget = z.infer<typeof ActionTarget>;
+
 const Scalar = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 const Scalars = z.union([Scalar, z.array(Scalar).min(1)]);
 
@@ -390,7 +409,7 @@ function checkWait(
 
 export interface CallAction {
   action: string;
-  target: { entity: EntityRefs };
+  target: ActionTarget;
   data?: Record<string, unknown> | undefined;
 }
 export interface DelayAction {
@@ -494,7 +513,7 @@ const ACTION_KINDS: [key: string, schema: () => z.ZodType][] = [
         action: z
           .string()
           .regex(/^[a-z-]+\.[a-zA-Z]+$/, 'write it as capability.action, e.g. mute.set'),
-        target: z.strictObject({ entity: EntityRefs }),
+        target: ActionTarget,
         data: z.record(z.string(), z.unknown()).optional(),
       }),
   ],
@@ -635,6 +654,8 @@ const routineBase = {
   mode: RunMode.optional(),
   /** How many runs `queued` or `parallel` allow at once (default 10). */
   max: z.number().int().min(1).max(100).optional(),
+  /** The room it belongs to, for the building overview and lists. Organisation only. */
+  room: RoomRef.optional(),
 };
 
 export const AutomationConfig = z.strictObject({
@@ -663,6 +684,8 @@ export const SceneConfig = z.strictObject({
   id: Id.optional(),
   name: z.string().min(1).max(200).optional(),
   icon: z.string().optional(),
+  /** The room it belongs to, for the building overview and lists. */
+  room: RoomRef.optional(),
   entities: z.record(Ref, z.record(z.string(), z.unknown())),
 });
 export type SceneConfig = z.infer<typeof SceneConfig>;
@@ -692,6 +715,8 @@ export const ChecklistConfig = z.strictObject({
   alias: z.string().min(1).max(200).optional(),
   description: z.string().optional(),
   icon: z.string().optional(),
+  /** The room it belongs to: the building overview shows its progress there. */
+  room: RoomRef.optional(),
   sections: z
     .array(
       z.strictObject({
@@ -708,6 +733,11 @@ export type ChecklistConfig = z.infer<typeof ChecklistConfig>;
 export const ServiceLockFile = z.strictObject({
   /** Adopted panels (by name or id) the service lock applies to, or `all` (the default). */
   panels: z.union([z.literal('all'), z.array(z.string().min(1))]).optional(),
+  /**
+   * Rooms (by id) whose panels it applies to: the panels with that home room (Admin › Panels).
+   * With `panels` too, a panel either names is held; without `panels`, only these rooms'.
+   */
+  rooms: z.array(RoomRef).optional(),
   /**
    * Entities locked panels may still control. Entities a dashboard's emergency button uses
    * are always allowed.

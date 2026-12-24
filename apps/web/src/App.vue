@@ -34,11 +34,13 @@ watch(identity, (now, before) => {
 
 const links = computed(() => [
   { to: '/', label: 'Dashboards' },
+  { to: '/overview', label: 'Overview' },
   ...(isAdmin.value
     ? [
         { to: '/admin/dashboards', label: 'Dashboard config' },
         { to: '/admin/automations', label: 'Automations' },
         { to: '/admin/devices', label: 'Devices' },
+        { to: '/admin/rooms', label: 'Rooms' },
         { to: '/admin/entities', label: 'Entities' },
         { to: '/admin/variables', label: 'Variables' },
         { to: '/admin/panels', label: 'Panels' },
@@ -57,7 +59,7 @@ const offline = computed(() => !bare.value && live.connection === 'disconnected'
       v-if="!bare"
       class="flex h-12 shrink-0 items-center gap-1 border-b border-ink-800 px-4 text-sm"
     >
-      <span class="mr-4 font-semibold tracking-wide">
+      <span class="mr-3 shrink-0 font-semibold tracking-wide whitespace-nowrap">
         Enlighten<span v-if="live.room" class="font-normal text-ink-400">
           · {{ live.room.name }}</span
         >
@@ -67,7 +69,7 @@ const offline = computed(() => !bare.value && live.connection === 'disconnected'
           v-for="link in links"
           :key="link.to"
           :to="link.to"
-          class="rounded-md px-3 py-1.5"
+          class="rounded-md px-2.5 py-1.5 whitespace-nowrap"
           :class="
             route.path === link.to ? 'bg-ink-800 text-ink-100' : 'text-ink-400 hover:text-ink-100'
           "
@@ -76,7 +78,7 @@ const offline = computed(() => !bare.value && live.connection === 'disconnected'
         </RouterLink>
       </template>
       <span
-        class="ml-auto flex items-center gap-2 text-xs"
+        class="ml-auto flex shrink-0 items-center gap-2 pl-2 text-xs"
         :class="live.connection === 'connected' ? 'text-ink-400' : 'text-pending'"
       >
         <span

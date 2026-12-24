@@ -58,14 +58,34 @@ name, the first of these wins:
 
 Friendly names live in the server's database, not in the config folder, so every dashboard,
 automation progress screen and log uses the same one, and renaming a device keeps them. The same
-page puts entities into **rooms or zones** (Stage, Booth, Lobby); the editor's entity pickers list
-entities by zone, and match what is typed against friendly names, driver names and zones. In
-templates, an entity's `name` is the name it shows.
+page can put an entity in a **room** or **zone** of its own; otherwise it is wherever its device
+is (Admin › Devices). Rooms and their zones (Main room › Stage) are set up under **Admin ›
+Rooms**. The editor's entity pickers list entities by room and zone, and match what is typed
+against friendly names, driver names, rooms and zones. In templates, an entity's `name` is the
+name it shows.
+
+## Rooms and the building overview
+
+A server can run several rooms. They organise things, like Home Assistant's areas; they don't
+fence anything off, so a dashboard may show another room's entities and a script may switch
+another room's equipment. A server with no rooms works as before.
+
+- A dashboard can say which room it is for, with `room: kids-room` (the room's id, as Admin ›
+  Rooms shows it). The dashboard list groups dashboards by room, the title bar shows the room's
+  name, and a panel whose home room is set (Admin › Panels) opens that room's dashboard first.
+- The **building overview** (`/overview`, the Overview link in the menu) has a card per room: its
+  devices' health, what is on, scripts running, checklist progress, whether the service lock
+  holds its panels, and the room's quick actions (chosen under Admin › Rooms). Tapping a card opens
+  the room: its entities by zone and device, with power and switch toggles. Things that are in no
+  room have a card of their own.
+- A button reaches it with `tap: { action: overview }`, or `{ action: overview, room: kids-room }`
+  for one room; the overview then has a Back button to the dashboard.
 
 ## Dashboard file
 
 ```yaml
 title: Main Room # required
+room: main-room # the room it is for (Admin › Rooms); optional
 theme: main # themes/main.yaml; `default` if there is one
 home: audio # first page to open; defaults to the first page
 tokens: { accent: '#38bdf8' } # override theme tokens for this dashboard
@@ -317,6 +337,8 @@ Enlighten carries a small fix in `patches/jexl@2.3.0.patch`.)
 | `entity(ref)`                                                                                                    | the entity: `{ name, online, reason, value, <capability>: state }` |
 | `state(ref)`                                                                                                     | `entity(ref).value`                                                |
 | `self`, `slots.<name>`                                                                                           | the widget's entity, each slot's entity                            |
+| `room(ref)`, `room_name(ref)`                                                                                    | the id and name of the entity's room, or `null`                    |
+| `room_entities(room)`                                                                                            | the ids of the entities in a room, by its id (`[]` if none)        |
 | `now()`                                                                                                          | ms since 1970 (doesn't re-evaluate on its own)                     |
 | `min(…)`, `max(…)`                                                                                               |                                                                    |
 | `\| upper`, `lower`, `round(n)`, `fixed(n)`, `percent`, `db`, `default(x)`, `clamp(a, b)`, `length`, `join(sep)` | transforms                                                         |
@@ -349,6 +371,7 @@ tap: { action: navigate, page: music }
 tap: { action: standby } # show the standby screen
 tap: { action: lock } # lock the panel (needs a lock PIN)
 tap: { action: help, topic: main/power } # open help; without `topic`, at the page's topic
+tap: { action: overview, room: kids-room } # the building overview; `room` opens one room
 tap: { action: none }
 tap: [...several, run in order]
 ```

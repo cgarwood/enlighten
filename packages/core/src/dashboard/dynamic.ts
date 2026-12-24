@@ -16,6 +16,10 @@ export interface WidgetScope {
   slots: Record<string, EntityView | null>;
   /** Called with the message when a template fails; the value falls back to undefined. */
   onError?: (message: string) => void;
+  /** The room an entity is in, for `room()` and `room_name()`. */
+  room?(ref: string): { id: string; name: string } | null;
+  /** The entities in a room that this panel knows of, for `room_entities()`. */
+  roomEntities?(room: string): string[];
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -38,6 +42,8 @@ export function evaluateValue(value: unknown, scope: WidgetScope): unknown {
       entity: (ref) => scope.entity(ref),
       self: scope.self,
       slots: scope.slots,
+      ...(scope.room ? { room: (ref: string) => scope.room!(ref) } : {}),
+      ...(scope.roomEntities ? { roomEntities: (room: string) => scope.roomEntities!(room) } : {}),
     });
     if (result.ok) return result.value;
     scope.onError?.(`${result.error} (${value})`);

@@ -44,6 +44,9 @@ export interface DeviceInfo {
   status: DeviceStatus;
   statusMessage?: string;
   entityCount: number;
+  /** Its room and zone (ids), if it is in one. */
+  room?: string;
+  zone?: string;
 }
 
 /** A device that lacks passwords after an import, and which (by field id). */
@@ -336,23 +339,45 @@ export class DeviceManager implements SignInTarget {
         problems.push(`${device.label || device.id}: "${field}" ${error}`);
       }
     }
+    const roomIds = new Set<string>();
+    const roomNames = new Set<string>();
+    for (const room of data.rooms ?? []) {
+      if (roomIds.has(room.id)) problems.push(`two rooms have the id "${room.id}"`);
+      if (roomNames.has(room.name.toLowerCase())) problems.push(`two rooms are "${room.name}"`);
+      roomIds.add(room.id);
+      roomNames.add(room.name.toLowerCase());
+    }
     const zoneIds = new Set<string>();
     const zoneNames = new Set<string>();
     for (const zone of data.zones ?? []) {
+      const name = `${zone.room ?? ''}/${zone.name.toLowerCase()}`;
       if (zoneIds.has(zone.id)) problems.push(`two zones have the id "${zone.id}"`);
-      if (zoneNames.has(zone.name.toLowerCase())) problems.push(`two zones are "${zone.name}"`);
+      if (zoneNames.has(name)) problems.push(`two zones of one room are "${zone.name}"`);
+      if (data.rooms && (!zone.room || !roomIds.has(zone.room))) {
+        problems.push(`zone "${zone.name}" is in no room in the file`);
+      }
       zoneIds.add(zone.id);
-      zoneNames.add(zone.name.toLowerCase());
+      zoneNames.add(name);
     }
+    const placed = (
+      what: string,
+      place: { room?: string | undefined; zone?: string | undefined },
+    ) => {
+      if (place.room && data.rooms && !roomIds.has(place.room)) {
+        problems.push(`${what} is in room "${place.room}", which isn't in the file`);
+      }
+      if (place.zone && !zoneIds.has(place.zone)) {
+        problems.push(`${what} is in zone "${place.zone}", which isn't in the file`);
+      }
+    };
+    for (const device of data.devices) placed(`device "${device.label || device.id}"`, device);
     const labelled = new Set<string>();
     for (const entity of data.entities ?? []) {
       const id = `${entity.device}/${entity.key}`;
       if (labelled.has(id)) problems.push(`entity "${id}" is named twice`);
       labelled.add(id);
       if (!seen.has(entity.device)) problems.push(`entity "${id}" is on no device in the file`);
-      if (entity.zone && !zoneIds.has(entity.zone)) {
-        problems.push(`entity "${id}" is in zone "${entity.zone}", which isn't in the file`);
-      }
+      placed(`entity "${id}"`, entity);
     }
     if (problems.length > 0) {
       throw new DeviceError(400, `The export can't be used: ${problems.join('; ')}`);
@@ -464,6 +489,8 @@ export class DeviceManager implements SignInTarget {
       ...(status?.message === undefined ? {} : { statusMessage: status.message }),
       entityCount: this.#state.snapshot('*').filter((s) => s.definition.deviceId === device.id)
         .length,
+      ...(device.roomId ? { room: device.roomId } : {}),
+      ...(device.zoneId ? { zone: device.zoneId } : {}),
     };
   }
 }

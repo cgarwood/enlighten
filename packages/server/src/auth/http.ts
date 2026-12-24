@@ -62,7 +62,11 @@ const PasswordBody = z.strictObject({
   newPassword: z.string(),
 });
 const AdoptBody = z.strictObject({ code: z.string().max(32), name: z.string() });
-const PanelPatchBody = z.strictObject({ name: z.string() });
+const PanelPatchBody = z.strictObject({
+  name: z.string().optional(),
+  /** Its home room's id, or null for none. */
+  room: z.string().nullable().optional(),
+});
 const UserCreateBody = z.strictObject({
   username: z.string(),
   displayName: z.string().optional(),
@@ -84,6 +88,11 @@ export interface AuthRoutesOptions {
   setupCode: string | undefined;
   /** Other origins allowed to make state-changing requests (e.g. a reverse proxy's). */
   trustedOrigins?: string[];
+  /**
+   * Set or clear a panel's home room; throws an error with a `statusCode` when the room or
+   * panel isn't there.
+   */
+  placePanel?: (id: string, room: string | null) => void;
   log: Logger;
 }
 
@@ -366,9 +375,17 @@ export async function registerAuth(app: FastifyInstance, options: AuthRoutesOpti
     const body = PanelPatchBody.safeParse(request.body);
     if (!body.success) return badRequest(reply, body.error);
     try {
-      auth.renamePanel(request.params.id, body.data.name);
+      if (body.data.name !== undefined) auth.renamePanel(request.params.id, body.data.name);
+      if (body.data.room !== undefined) {
+        if (!auth.getPanel(request.params.id)) throw new AuthError(404, 'No such panel');
+        options.placePanel?.(request.params.id, body.data.room);
+      }
       return panelInfo().find((p) => p.id === request.params.id);
     } catch (error) {
+      const status = (error as { statusCode?: unknown }).statusCode;
+      if (!(error instanceof AuthError) && typeof status === 'number' && error instanceof Error) {
+        return reply.code(status).send({ error: error.message });
+      }
       return authError(reply, error);
     }
   });

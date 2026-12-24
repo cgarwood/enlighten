@@ -4,6 +4,7 @@ import { computed, onMounted, ref } from 'vue';
 import { DashboardFile, Shell, HelpConfig } from '@enlighten/core/dashboard';
 import { listsPanel, type PanelIdentity, type UserInfo } from '@enlighten/core';
 import { api } from '../lib/api.ts';
+import { useRooms } from '../lib/rooms.ts';
 import { useEditor } from './context.ts';
 import { shapeOf } from './fields.ts';
 import SchemaForm from './fields/SchemaForm.vue';
@@ -11,6 +12,7 @@ import TextInput from './fields/TextInput.vue';
 import ValueField from './fields/ValueField.vue';
 
 const editor = useEditor();
+const rooms = useRooms();
 type RawMap = Record<string, unknown>;
 const isMap = (v: unknown): v is RawMap => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -105,6 +107,23 @@ const fileShape = DashboardFile.shape;
       />
     </div>
     <SchemaForm :shape="fileShape" :value="root" :only="['title', 'icon']" @set="set" />
+    <label class="block">
+      <span class="ed-label">Room</span>
+      <select
+        class="ed-input"
+        :value="root.room ?? ''"
+        @change="set('room', ($event.target as HTMLSelectElement).value || undefined)"
+      >
+        <option value="">none</option>
+        <option v-for="r in rooms.list" :key="r.id" :value="r.id">{{ r.name }}</option>
+        <option
+          v-if="typeof root.room === 'string' && !rooms.list.some((r) => r.id === root.room)"
+          :value="root.room"
+        >
+          {{ root.room }} (no such room)
+        </option>
+      </select>
+    </label>
     <label class="block">
       <span class="ed-label">Theme</span>
       <select

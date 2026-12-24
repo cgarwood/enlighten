@@ -92,6 +92,7 @@ function toPanelRecord(row: PanelRow): PanelRecord {
     createdAt: row.createdAt,
     ...(row.adoptedBy ? { adoptedBy: row.adoptedBy } : {}),
     ...(row.lastSeenAt ? { lastSeenAt: row.lastSeenAt } : {}),
+    ...(row.roomId ? { room: row.roomId } : {}),
   };
 }
 
@@ -331,6 +332,7 @@ export class AuthStore {
       createdAt: this.#now(),
       adoptedBy: adoptedBy ?? null,
       lastSeenAt: null,
+      roomId: null,
     };
     this.#db.transaction((tx) => {
       this.#takePanelNames(row.id, [row.name]);

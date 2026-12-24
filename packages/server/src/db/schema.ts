@@ -11,6 +11,10 @@ export const devices = sqliteTable('devices', {
   config: text('config', { mode: 'json' }).$type<DeviceConfig>().notNull(),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
+  /** The room it is in; its entities are there too unless they say otherwise. */
+  roomId: text('room_id').references(() => rooms.id, { onDelete: 'set null' }),
+  /** Its zone within that room. */
+  zoneId: text('zone_id').references(() => zones.id, { onDelete: 'set null' }),
 });
 
 /** Kept apart from `devices` so exports and logs never include them by accident. */
@@ -62,19 +66,35 @@ export const panels = sqliteTable('panels', {
   /** User id of the adopting admin; not a foreign key, so removing the user keeps the panel. */
   adoptedBy: text('adopted_by'),
   lastSeenAt: integer('last_seen_at'),
+  /** Its home room, for organisation (lists, the service lock's `rooms`); not a limit. */
+  roomId: text('room_id').references(() => rooms.id, { onDelete: 'set null' }),
 });
 
-/** Rooms and zones an admin groups entities into, in their order. */
+/**
+ * Rooms an admin organises devices, entities, panels and dashboards into, in their order, with
+ * the quick actions the building overview offers for each (entity ids, usually scripts).
+ */
+export const rooms = sqliteTable('rooms', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  position: integer('position').notNull(),
+  quickActions: text('quick_actions', { mode: 'json' }).$type<string[]>().notNull(),
+});
+
+/** Areas inside a room ("Stage", "Booth"), in their order within it. */
 export const zones = sqliteTable('zones', {
   id: text('id').primaryKey(),
+  roomId: text('room_id')
+    .notNull()
+    .references(() => rooms.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
   position: integer('position').notNull(),
 });
 
 /**
- * Friendly names and zones of entities, by device id and entity key: entity ids contain the
- * device's id, not its label, so a renamed device keeps them. Kept while the device is offline;
- * removed with the device.
+ * Friendly names of entities, and rooms or zones that override their device's, by device id
+ * and entity key: entity ids contain the device's id, not its label, so a renamed device keeps
+ * them. Kept while the device is offline; removed with the device.
  */
 export const entityLabels = sqliteTable(
   'entity_labels',
@@ -84,6 +104,7 @@ export const entityLabels = sqliteTable(
       .references(() => devices.id, { onDelete: 'cascade' }),
     entityKey: text('entity_key').notNull(),
     name: text('name'),
+    roomId: text('room_id').references(() => rooms.id, { onDelete: 'set null' }),
     zoneId: text('zone_id').references(() => zones.id, { onDelete: 'set null' }),
   },
   (table) => [primaryKey({ columns: [table.deviceId, table.entityKey] })],
@@ -217,4 +238,50 @@ export const MIGRATIONS: string[] = [
      created_at INTEGER NOT NULL,
      updated_at INTEGER NOT NULL
    );`,
+  // Several rooms in one server. Zones move into rooms (a zone's name is unique within its room
+  // only), so the zone and label tables are rebuilt; dropping a table runs its foreign keys'
+  // ON DELETE actions, hence the new tables are filled before the old ones go. A database in
+  // use gets one room, named and identified as in its settings, holding its zones and devices.
+  `CREATE TABLE rooms (
+     id TEXT PRIMARY KEY,
+     name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+     position INTEGER NOT NULL,
+     quick_actions TEXT NOT NULL DEFAULT '[]'
+   );
+   INSERT INTO rooms (id, name, position, quick_actions)
+     SELECT json_extract(value, '$.room.id'), json_extract(value, '$.room.name'), 0, '[]'
+     FROM settings
+     WHERE key = 'room' AND (EXISTS (SELECT 1 FROM zones) OR EXISTS (SELECT 1 FROM devices));
+   CREATE TABLE zones_new (
+     id TEXT PRIMARY KEY,
+     room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+     name TEXT NOT NULL COLLATE NOCASE,
+     position INTEGER NOT NULL,
+     UNIQUE (room_id, name)
+   );
+   INSERT INTO zones_new (id, room_id, name, position)
+     SELECT id, (SELECT id FROM rooms LIMIT 1), name, position FROM zones;
+   CREATE TABLE entity_labels_new (
+     device_id TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+     entity_key TEXT NOT NULL,
+     name TEXT,
+     room_id TEXT REFERENCES rooms(id) ON DELETE SET NULL,
+     zone_id TEXT REFERENCES zones_new(id) ON DELETE SET NULL,
+     PRIMARY KEY (device_id, entity_key)
+   );
+   INSERT INTO entity_labels_new (device_id, entity_key, name, room_id, zone_id)
+     SELECT device_id, entity_key, name,
+       CASE WHEN zone_id IS NULL THEN NULL ELSE (SELECT id FROM rooms LIMIT 1) END, zone_id
+     FROM entity_labels;
+   DROP TABLE entity_labels;
+   DROP TABLE zones;
+   ALTER TABLE zones_new RENAME TO zones;
+   ALTER TABLE entity_labels_new RENAME TO entity_labels;
+   CREATE INDEX zones_room_id ON zones(room_id);
+   CREATE INDEX entity_labels_zone_id ON entity_labels(zone_id);
+   CREATE INDEX entity_labels_room_id ON entity_labels(room_id);
+   ALTER TABLE devices ADD COLUMN room_id TEXT REFERENCES rooms(id) ON DELETE SET NULL;
+   ALTER TABLE devices ADD COLUMN zone_id TEXT REFERENCES zones(id) ON DELETE SET NULL;
+   UPDATE devices SET room_id = (SELECT id FROM rooms LIMIT 1);
+   ALTER TABLE panels ADD COLUMN room_id TEXT REFERENCES rooms(id) ON DELETE SET NULL;`,
 ];

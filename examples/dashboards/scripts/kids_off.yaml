@@ -1,21 +1,24 @@
-# Kids Room off: the "All off" button on its standby screen. A script rather than a list of
-# actions on the button, because the rack has to wait until the amplifiers are off.
+# Kids Room off: the "All off" button on its standby screen, and a quick action on the building
+# overview. A script rather than a list of actions on the button, because the rack has to wait
+# until the amplifiers are off.
 alias: Kids Room off
+room: kids-room
 mode: restart
 sequence:
   # No `continue_on_error`: if the amplifiers may still be on, leave the rack alone.
   - alias: Amplifiers off
     action: switch.set
-    target: { entity: amp-rack }
+    target: { entity: kids-amp-rack }
     data: { on: false }
-  - alias: Projector off
+  # Every projector and screen in the room, whatever it is called (Admin › Rooms).
+  - alias: Projectors off
     action: power.set
-    target: { entity: projector }
+    target: { room: kids-room }
     data: { state: 'off' }
     continue_on_error: true
   - alias: Letting the amplifiers drain
     delay: 10s
   - alias: Rack off
     action: switch.set
-    target: { entity: stage-rack }
+    target: { entity: kids-stage-rack }
     data: { on: false }

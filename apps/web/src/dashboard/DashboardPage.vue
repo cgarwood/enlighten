@@ -31,7 +31,14 @@ import GridLayout from './GridLayout.vue';
 import GuideOverlay from './GuideOverlay.vue';
 import HelpOverlay from './HelpOverlay.vue';
 import LockScreen from './LockScreen.vue';
-import { RUNTIME, runActions, viewOf, type DashboardRuntime } from './runtime.ts';
+import {
+  RUNTIME,
+  roomEntities,
+  roomOf,
+  runActions,
+  viewOf,
+  type DashboardRuntime,
+} from './runtime.ts';
 import { useScreens } from './screens.ts';
 import { useSequencer } from './sequence.ts';
 import SequenceOverlay from './SequenceOverlay.vue';
@@ -140,6 +147,8 @@ const confirmRequest = ref<{ message: string; done: (ok: boolean) => void }>();
 
 const pageScope = {
   entity: (ref: string) => viewOf(resolve.value(ref)),
+  room: (ref: string) => roomOf(resolve.value(ref)),
+  roomEntities,
   self: null,
   slots: {},
   onError: (message: string) => runtime.report(message),
@@ -159,6 +168,13 @@ const runtime: DashboardRuntime = {
   standby: () => screens.openStandby(),
   lock: () => screens.lock(),
   help: (topic) => openHelp(topic),
+  overview: (room) => {
+    if (props.preview) return;
+    void router.push({
+      path: room ? `/overview/${room}` : '/overview',
+      query: { back: route.fullPath },
+    });
+  },
   guide: (topic, done) => (guideShown.value = { topic, done }),
   startSequence: (request) => void sequencer.start(request),
   followSequence: (request) => sequencer.follow(request),
@@ -282,7 +298,10 @@ const text = (value: unknown, fallback = '') => {
 /** Site and room for the standby and lock screens: standby's `name`/`room`, else the server's. */
 const brandName = computed(() => text(dashboard.value?.standby?.name, live.site?.name ?? ''));
 const brandRoom = computed(() =>
-  text(dashboard.value?.standby?.room, live.room?.name ?? dashboard.value?.title ?? ''),
+  text(
+    dashboard.value?.standby?.room,
+    dashboard.value?.room?.name ?? live.room?.name ?? dashboard.value?.title ?? '',
+  ),
 );
 const logoUrl = computed(() => {
   const logo = dashboard.value?.standby?.logo ?? dashboard.value?.shell.logo;
@@ -479,7 +498,7 @@ watch(
     <div class="main" :inert="covered">
       <header v-if="dashboard.shell.title_bar" class="topbar">
         <h1>{{ page.title }}</h1>
-        <span class="where">{{ live.room?.name ?? dashboard.title }}</span>
+        <span class="where">{{ dashboard.room?.name ?? live.room?.name ?? dashboard.title }}</span>
         <div class="grow" />
         <span v-if="connectionText" class="conn"
           ><span class="dot warn" />{{ connectionText }}</span

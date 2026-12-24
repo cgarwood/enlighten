@@ -218,6 +218,7 @@ const ORDER: Record<string, { first: string[]; last: string[] }> = {
       'editor',
       'title',
       'icon',
+      'room',
       'theme',
       'home',
       'tokens',

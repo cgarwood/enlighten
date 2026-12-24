@@ -20,6 +20,11 @@ export interface EngineContext {
   resolve(ref: string): EntityId | undefined;
   /** A device id or label slug to the device's id. */
   resolveDevice(ref: string): string | undefined;
+  /**
+   * The equipment in a room (Admin › Rooms), by the room's id: its devices' entities and those
+   * placed there themselves, not the server's own. Undefined when there is no such room.
+   */
+  roomEntities?(room: string): EntityId[] | undefined;
   execute(command: RawCommand, origin: CommandOrigin): Promise<CommandResult>;
   /** Called once, when the server has started. */
   onStartup(listener: () => void): () => void;
@@ -80,6 +85,11 @@ export function matchesAny(value: unknown, expected: unknown): boolean {
 export function template(ctx: EngineContext, text: string): unknown {
   const result = evaluateTemplate(text, {
     entity: (ref) => viewOf(ctx, ref),
+    room: (ref) => {
+      const id = ctx.resolve(ref);
+      return (id && ctx.store.get(id)?.definition.room) || null;
+    },
+    roomEntities: (room) => ctx.roomEntities?.(room) ?? [],
     ...(ctx.vars ? { vars: ctx.vars } : {}),
   });
   if (result.ok) return result.value;

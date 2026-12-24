@@ -152,7 +152,12 @@ const quote = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v));
 export function stepSummary(step: unknown): string {
   if (isInclude(step)) return `included from ${step.$include}`;
   if (!isObj(step)) return '';
-  const entity = isObj(step.target) ? asList(step.target.entity).join(', ') : '';
+  const entity = isObj(step.target)
+    ? [
+        ...asList(step.target.entity),
+        ...asList(step.target.room).map((room) => `room ${String(room)}`),
+      ].join(', ')
+    : '';
   switch (stepKind(step)) {
     case 'action':
       return [step.action, entity && `→ ${entity}`].filter(Boolean).join(' ');

@@ -51,7 +51,7 @@ function isCard(path: Path): boolean {
 
 const ORDER: YamlStyle['order'] = {
   routine: {
-    first: ['notes', 'editor', 'id', 'alias', 'description', 'icon', 'mode', 'max'],
+    first: ['notes', 'editor', 'id', 'alias', 'description', 'room', 'icon', 'mode', 'max'],
     last: ['initial_state', 'triggers', 'conditions', 'actions', 'sequence'],
   },
   trigger: {

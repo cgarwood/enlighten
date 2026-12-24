@@ -1,5 +1,8 @@
 <script setup lang="ts">
-/** A bare admin page: list, add, edit, enable/disable and remove devices. */
+/**
+ * A bare admin page: list, add, edit, enable/disable and remove devices, and put each in a room
+ * (and zone). The list is grouped by room when there are rooms.
+ */
 import {
   defaultConfig,
   slugify,
@@ -22,10 +25,13 @@ import {
 } from 'reka-ui';
 import { computed, onMounted, ref, watch } from 'vue';
 import ConfigForm from '../components/admin/ConfigForm.vue';
+import RoomZoneSelect from '../components/admin/RoomZoneSelect.vue';
 import SignInPanel from '../components/admin/SignInPanel.vue';
 import { ApiError, api, type DeviceInfo } from '../lib/api.ts';
 import { live } from '../lib/live.ts';
+import { useRooms, zoneName } from '../lib/rooms.ts';
 
+const rooms = useRooms();
 const drivers = ref<DriverManifest[]>([]);
 const devices = ref<DeviceInfo[]>([]);
 const loadError = ref<string>();
@@ -79,6 +85,8 @@ const driverId = ref('');
 const label = ref('');
 const config = ref<DeviceConfig>({});
 const secrets = ref<Record<string, string>>({});
+/** The room and zone picked in the form. */
+const place = ref<{ room: string | null; zone: string | null }>({ room: null, zone: null });
 const errors = ref<Record<string, string>>({});
 const formError = ref<string>();
 const saving = ref(false);
@@ -124,6 +132,8 @@ function startAdd() {
   editing.value = undefined;
   driverId.value = drivers.value[0]?.id ?? '';
   label.value = '';
+  // With one room, a new device is surely in it.
+  place.value = { room: rooms.list.length === 1 ? rooms.list[0]!.id : null, zone: null };
   resetForm();
   open.value = true;
 }
@@ -135,6 +145,7 @@ async function startEdit(listed: DeviceInfo) {
   editing.value = device;
   driverId.value = device.driverId;
   label.value = device.label;
+  place.value = { room: device.room ?? null, zone: device.zone ?? null };
   config.value = { ...device.config };
   secrets.value = {};
   errors.value = {};
@@ -166,8 +177,12 @@ async function save() {
       const changed = Object.fromEntries(
         Object.entries(config.value).filter(([id, value]) => value !== before[id]),
       );
+      const moved =
+        (editing.value.room ?? null) !== place.value.room ||
+        (editing.value.zone ?? null) !== place.value.zone;
       await api.updateDevice(editing.value.id, {
         label: label.value,
+        ...(moved ? place.value : {}),
         // Without its form, only the name can have changed.
         ...(fields.value ? { config: changed, secrets: typedSecrets } : {}),
       });
@@ -178,6 +193,7 @@ async function save() {
         enabled: true,
         config: config.value,
         secrets: typedSecrets,
+        ...place.value,
       });
     }
     open.value = false;
@@ -227,6 +243,22 @@ async function confirmRemove() {
   await load();
 }
 
+/** Devices room by room, in the rooms' order, then those in no room. */
+const groups = computed(() => {
+  const list = rooms.list.map((r) => ({
+    id: r.id as string | null,
+    title: r.name,
+    devices: devices.value.filter((d) => d.room === r.id),
+  }));
+  const known = new Set(rooms.list.map((r) => r.id));
+  list.push({
+    id: null,
+    title: rooms.list.length ? 'Not in a room' : '',
+    devices: devices.value.filter((d) => !d.room || !known.has(d.room)),
+  });
+  return list.filter((g) => g.devices.length > 0 || (g.id === null && devices.value.length === 0));
+});
+
 const buttonClass = 'h-11 rounded-lg px-4 font-semibold';
 </script>
 
@@ -252,49 +284,56 @@ const buttonClass = 'h-11 rounded-lg px-4 font-semibold';
 
     <p v-if="loadError" class="text-live">{{ loadError }}</p>
 
-    <ul class="divide-y divide-ink-700 rounded-xl border border-ink-700 bg-ink-850">
-      <li v-if="devices.length === 0" class="p-6 text-center text-ink-400">No devices yet.</li>
-      <li v-for="device in devices" :key="device.id" class="flex items-center gap-4 p-4">
-        <div class="min-w-0 flex-1">
-          <button type="button" class="block w-full text-left" @click="startEdit(device)">
-            <span class="block truncate font-semibold">{{ device.label }}</span>
-          </button>
-          <span class="block truncate text-sm text-ink-400">
-            {{ device.driverName }} ·
-            <RouterLink
-              :to="{ path: '/admin/entities', query: { device: device.id } }"
-              class="underline decoration-ink-600 underline-offset-2 hover:text-ink-100"
-            >
-              {{ device.entityCount }} entities
-            </RouterLink>
-            <template v-if="statusOf(device).message"> · {{ statusOf(device).message }}</template>
+    <section v-for="group in groups" :key="group.id ?? ''" class="flex flex-col gap-2">
+      <h2 v-if="group.title" class="text-sm font-medium text-ink-300">
+        {{ group.title }}
+        <span class="text-ink-500">· {{ group.devices.length }}</span>
+      </h2>
+      <ul class="divide-y divide-ink-700 rounded-xl border border-ink-700 bg-ink-850">
+        <li v-if="devices.length === 0" class="p-6 text-center text-ink-400">No devices yet.</li>
+        <li v-for="device in group.devices" :key="device.id" class="flex items-center gap-4 p-4">
+          <div class="min-w-0 flex-1">
+            <button type="button" class="block w-full text-left" @click="startEdit(device)">
+              <span class="block truncate font-semibold">{{ device.label }}</span>
+            </button>
+            <span class="block truncate text-sm text-ink-400">
+              <template v-if="device.zone">{{ zoneName(rooms.list, device.zone) }} · </template>
+              {{ device.driverName }} ·
+              <RouterLink
+                :to="{ path: '/admin/entities', query: { device: device.id } }"
+                class="underline decoration-ink-600 underline-offset-2 hover:text-ink-100"
+              >
+                {{ device.entityCount }} entities
+              </RouterLink>
+              <template v-if="statusOf(device).message"> · {{ statusOf(device).message }}</template>
+            </span>
+          </div>
+          <span
+            class="rounded-full px-2.5 py-1 text-xs font-semibold"
+            :class="STATUS[statusOf(device).status].tone"
+          >
+            {{ STATUS[statusOf(device).status].label }}
           </span>
-        </div>
-        <span
-          class="rounded-full px-2.5 py-1 text-xs font-semibold"
-          :class="STATUS[statusOf(device).status].tone"
-        >
-          {{ STATUS[statusOf(device).status].label }}
-        </span>
-        <SwitchRoot
-          :model-value="device.enabled"
-          class="relative h-7 w-12 rounded-full bg-ink-600 transition-colors data-[state=checked]:bg-cue"
-          :aria-label="`Enable ${device.label}`"
-          @update:model-value="(value: boolean) => setEnabled(device, value)"
-        >
-          <SwitchThumb
-            class="block h-6 w-6 translate-x-0.5 rounded-full bg-white transition-transform data-[state=checked]:translate-x-[22px]"
-          />
-        </SwitchRoot>
-        <button
-          type="button"
-          class="h-11 rounded-lg px-3 text-sm text-ink-300 hover:bg-ink-700 hover:text-live"
-          @click="startRemove(device)"
-        >
-          Remove
-        </button>
-      </li>
-    </ul>
+          <SwitchRoot
+            :model-value="device.enabled"
+            class="relative h-7 w-12 rounded-full bg-ink-600 transition-colors data-[state=checked]:bg-cue"
+            :aria-label="`Enable ${device.label}`"
+            @update:model-value="(value: boolean) => setEnabled(device, value)"
+          >
+            <SwitchThumb
+              class="block h-6 w-6 translate-x-0.5 rounded-full bg-white transition-transform data-[state=checked]:translate-x-[22px]"
+            />
+          </SwitchRoot>
+          <button
+            type="button"
+            class="h-11 rounded-lg px-3 text-sm text-ink-300 hover:bg-ink-700 hover:text-live"
+            @click="startRemove(device)"
+          >
+            Remove
+          </button>
+        </li>
+      </ul>
+    </section>
 
     <!-- Add / edit -->
     <DialogRoot v-model:open="open">
@@ -332,6 +371,19 @@ const buttonClass = 'h-11 rounded-lg px-4 font-semibold';
               <span v-if="errors.label" class="text-sm text-live">{{ errors.label }}</span>
               <span v-else-if="renaming" class="text-sm text-ink-400">
                 Dashboards and automations that use the old name keep working.
+              </span>
+            </label>
+            <label v-if="rooms.list.length" class="flex flex-col gap-1.5">
+              <span class="text-sm text-ink-300">Room</span>
+              <RoomZoneSelect
+                :rooms="rooms.list"
+                :room="place.room ?? undefined"
+                :zone="place.zone ?? undefined"
+                @change="place = $event"
+              />
+              <span class="text-sm text-ink-400">
+                Its entities are in this room too, unless Entities puts one elsewhere. Any room’s
+                panels can still control it.
               </span>
             </label>
             <ConfigForm

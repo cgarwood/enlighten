@@ -1,5 +1,6 @@
 # Main Room: an example for a made-up room, driving the simulated devices.
 title: Main Room
+room: main-room
 theme: main
 home: audio
 shell:
@@ -32,6 +33,7 @@ standby:
   links:
     - { title: Advanced controls, icon_end: right, tap: { action: navigate, page: power } }
     - { title: Help, icon: help, tap: { action: help, topic: main/getting-started } }
+    - { title: Other rooms, icon_end: right, tap: { action: overview } }
   # The rail button: start the Room off script (scripts/room_off.yaml), then show standby.
   button:
     title: All off

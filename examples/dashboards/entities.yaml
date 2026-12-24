@@ -87,5 +87,12 @@ lobby-tv: power-sim/switch.lobby_tv
 projector: power-sim/media_player.side_projector
 rack-temperature: power-sim/sensor.rack_temperature
 
+# Kids Room power: its own plugs and projector, a second simulated Home Assistant device that
+# demo mode puts in the Kids room (Admin � Rooms).
+kids-lights: kids-power-sim/light.house
+kids-amp-rack: kids-power-sim/switch.amp_rack
+kids-stage-rack: kids-power-sim/switch.stage_rack
+kids-projector: kids-power-sim/media_player.side_projector
+
 # Built in, no alias needed: `service-lock` (the room's service lock), and every automation,
 # script and scene by its key, e.g. `script.sunday_service`, `scene.service_defaults`.

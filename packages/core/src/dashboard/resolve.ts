@@ -94,6 +94,8 @@ export interface ResolveContext {
   /** Built-in aliases (`service-lock`, `script.room_on`…); `entities.yaml` overrides them. */
   aliases?: Record<string, string>;
   sources?: SourceMap;
+  /** The rooms a dashboard's `room:` may name (Admin › Rooms). Unchecked without it. */
+  rooms?: { id: string; name: string }[];
 }
 
 // ---------- Outputs ----------
@@ -144,6 +146,8 @@ export interface ResolvedDashboard {
   id: string;
   title: string;
   icon?: string | undefined;
+  /** The room it is for, with its name, when `room:` names one. Organisation only. */
+  room?: { id: string; name: string } | undefined;
   theme: ResolvedTheme;
   tokens: Tokens;
   breakpoints: { phone: number; desktop: number };
@@ -440,11 +444,25 @@ class Resolver {
       lock = { ...own, pin: digits, pin_length: digits?.length ?? null };
     }
 
+    let room: { id: string; name: string } | undefined;
+    if (config.room !== undefined) {
+      const found = this.context.rooms?.find((r) => r.id === config.room);
+      if (found) room = { id: found.id, name: found.name };
+      else if (this.context.rooms) {
+        this.issue('warning', `room: no room "${config.room}" (see Admin › Rooms)`, {
+          node: loaded.value as object,
+          key: 'room',
+          path: ['room'],
+        });
+      }
+    }
+
     const { defaults: _defaults, ...themeOut } = theme;
     return {
       id,
       title: config.title,
       icon: config.icon,
+      ...(room ? { room } : {}),
       theme: themeOut,
       tokens: config.tokens ?? {},
       breakpoints: config.breakpoints ?? DEFAULT_BREAKPOINTS,

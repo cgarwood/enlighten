@@ -247,36 +247,43 @@ describe('server with the simulator driver', () => {
     for (const { id } of [first, second]) await api(`/api/devices/${id}`, { method: 'DELETE' });
   });
 
-  it('gives entities friendly names and zones that panels see at once', async () => {
+  it('gives entities friendly names, rooms and zones that panels see at once', async () => {
     const path = `/api/entities/${encodeURIComponent(entity('ch1'))}`;
-    const zone = await api('/api/zones', {
+    const made = await api('/api/rooms', { method: 'POST', body: '{"name":"Main room"}' });
+    expect(made).toMatchObject({ status: 201, body: { id: 'main-room', name: 'Main room' } });
+    const zone = await api('/api/rooms/main-room/zones', {
       method: 'POST',
       body: JSON.stringify({ name: 'Stage' }),
     });
-    expect(zone).toMatchObject({ status: 201, body: { name: 'Stage' } });
-    const stage = zone.body as { id: string; name: string };
+    expect(zone).toMatchObject({ status: 201, body: { name: 'Stage', room: 'main-room' } });
+    const stage = { id: (zone.body as { id: string }).id, name: 'Stage' };
 
     client.clear();
     const set = await api(path, {
       method: 'PUT',
       body: JSON.stringify({ name: 'Pastor mic', zone: stage.id }),
     });
-    expect(set).toMatchObject({ status: 200, body: { name: 'Pastor mic', zone: stage.id } });
+    expect(set).toMatchObject({
+      status: 200,
+      body: { name: 'Pastor mic', room: 'main-room', zone: stage.id },
+    });
     const upsert = await client.waitFor(
       is('entities', (m) => m.upsert.some((s) => s.definition.id === entity('ch1'))),
     );
     expect(upsert.upsert[0]!.definition).toMatchObject({
       name: 'Pastor mic',
       driverName: 'Channel 1',
+      room: { id: 'main-room', name: 'Main room' },
       zone: stage,
     });
     await client.waitFor(is('entity-labels-changed'));
 
     const listed = (await api('/api/entities')).body as {
+      rooms: unknown[];
       zones: unknown[];
       entities: { id: string }[];
     };
-    expect(listed.zones).toEqual([stage]);
+    expect(listed.zones).toEqual([{ ...stage, room: 'main-room' }]);
     expect(listed.entities.find((e) => e.id === entity('ch1'))).toMatchObject({
       driverName: 'Channel 1',
       name: 'Pastor mic',
@@ -297,13 +304,14 @@ describe('server with the simulator driver', () => {
     expect(
       (await api('/api/entities/not-an-id', { method: 'PUT', body: JSON.stringify({}) })).status,
     ).toBe(404);
-    expect((await api('/api/zones', { method: 'POST', body: '{"name":"stage"}' })).status).toBe(
-      409,
-    );
-    const booth = (await api('/api/zones', { method: 'POST', body: '{"name":"Booth"}' })).body as {
-      id: string;
-    };
-    const order = await api('/api/zones/order', {
+    expect(
+      (await api('/api/rooms/main-room/zones', { method: 'POST', body: '{"name":"stage"}' }))
+        .status,
+    ).toBe(409);
+    const booth = (
+      await api('/api/rooms/main-room/zones', { method: 'POST', body: '{"name":"Booth"}' })
+    ).body as { id: string };
+    const order = await api('/api/rooms/main-room/zones/order', {
       method: 'POST',
       body: JSON.stringify({ ids: [booth.id, stage.id] }),
     });
@@ -311,11 +319,53 @@ describe('server with the simulator driver', () => {
     expect((await api(`/api/zones/${booth.id}`, { method: 'DELETE' })).status).toBe(204);
   });
 
-  it('carries friendly names through an export and import', async () => {
+  it('puts devices in rooms, their entities follow, and the overview shows them', async () => {
+    const kids = (await api('/api/rooms', { method: 'POST', body: '{"name":"Kids room"}' }))
+      .body as { id: string };
+    const place = (body: object) =>
+      api(`/api/devices/${deviceId}`, { method: 'PUT', body: JSON.stringify(body) });
+    expect((await place({ room: kids.id })).status).toBe(200);
+    await expect
+      .poll(() => server.state.get(entity('ch2'))?.definition.room)
+      .toEqual({ id: kids.id, name: 'Kids room' });
+    // ch1 has its own room.
+    expect(server.state.get(entity('ch1'))?.definition.room?.id).toBe('main-room');
+    const zones = (await api('/api/zones')).body as { id: string }[];
+    const wrong = await place({ room: kids.id, zone: zones[0]!.id });
+    expect(wrong.status).toBe(400);
+
+    const overview = (await api('/api/overview')).body as {
+      rooms: { id: string | null; devices: { id: string }[]; entities: string[] }[];
+    };
+    expect(overview.rooms.map((r) => r.id)).toEqual(['main-room', kids.id]);
+    const kidsCard = overview.rooms.find((r) => r.id === kids.id)!;
+    expect(kidsCard.devices.map((d) => d.id)).toEqual([deviceId]);
+    expect(kidsCard.entities).toContain(entity('ch2'));
+    expect(kidsCard.entities).not.toContain(entity('ch1'));
+    expect(overview.rooms[0]!.entities).toContain(entity('ch1'));
+
+    expect(
+      (await api(`/api/rooms/${kids.id}`, { method: 'PUT', body: '{"quickActions":["x"]}' }))
+        .status,
+    ).toBe(400);
+    expect(
+      await api('/api/rooms/order', {
+        method: 'POST',
+        body: JSON.stringify({ ids: [kids.id] }),
+      }),
+    ).toMatchObject({ status: 200, body: [{ id: kids.id }, { id: 'main-room' }] });
+    expect((await place({ room: null })).status).toBe(200);
+    expect((await api(`/api/rooms/${kids.id}`, { method: 'DELETE' })).status).toBe(204);
+  });
+
+  it('carries friendly names and rooms through an export and import', async () => {
     const file = (await api('/api/config/export')).body as ConfigExport;
-    expect(file.entities).toMatchObject([{ device: deviceId, key: 'ch1', name: 'Pastor mic' }]);
+    expect(file.entities).toMatchObject([
+      { device: deviceId, key: 'ch1', name: 'Pastor mic', room: 'main-room' },
+    ]);
+    expect(file.rooms).toMatchObject([{ id: 'main-room', name: 'Main room' }]);
     const path = `/api/entities/${encodeURIComponent(entity('ch1'))}`;
-    await api(path, { method: 'PUT', body: JSON.stringify({ name: null, zone: null }) });
+    await api(path, { method: 'PUT', body: JSON.stringify({ name: null, room: null }) });
     expect(server.state.get(entity('ch1'))?.definition.name).toBe('Channel 1');
 
     expect(
@@ -334,7 +384,8 @@ describe('server with the simulator driver', () => {
       status: 400,
       body: { error: expect.stringContaining('no device') },
     });
-    await api(path, { method: 'PUT', body: JSON.stringify({ name: null, zone: null }) });
+    await api(path, { method: 'PUT', body: JSON.stringify({ name: null, room: null }) });
+    expect((await api('/api/rooms/main-room', { method: 'DELETE' })).status).toBe(204);
   });
 
   it('exports and re-imports the configuration', async () => {

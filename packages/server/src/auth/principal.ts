@@ -14,7 +14,14 @@ export type AuthPrincipal =
 export function publicPrincipal(principal: AuthPrincipal): Principal {
   return principal.kind === 'user'
     ? { kind: 'user', user: principal.user }
-    : { kind: 'panel', panel: { id: principal.panel.id, name: principal.panel.name } };
+    : {
+        kind: 'panel',
+        panel: {
+          id: principal.panel.id,
+          name: principal.panel.name,
+          ...(principal.panel.room ? { room: principal.panel.room } : {}),
+        },
+      };
 }
 
 export function actorOf(principal: AuthPrincipal): Actor {

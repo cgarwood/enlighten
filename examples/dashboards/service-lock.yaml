@@ -6,5 +6,9 @@
 panels: all
 # panels: [Stage left, Stage right, Kids door]
 
+# Or by room: the panels whose home room (Admin � Panels) is one of these. Without `panels`,
+# only these rooms' panels are locked, so the Kids room stays free during the main service.
+# rooms: [main-room]
+
 # Entities locked panels may still control, besides the emergency buttons'.
 allow: []
