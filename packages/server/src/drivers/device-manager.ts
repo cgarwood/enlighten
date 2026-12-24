@@ -16,7 +16,12 @@ import {
 } from '@enlighten/core';
 import { SYSTEM_DEVICE_ID } from '../automation/system-device.ts';
 import type { CommandTarget } from '../commands/router.ts';
-import type { ConfigExport, ConfigStore, DeviceRecord } from '../db/config-store.ts';
+import {
+  secretsWithValue,
+  type ConfigExport,
+  type ConfigStore,
+  type DeviceRecord,
+} from '../db/config-store.ts';
 import type { Logger } from '../logger.ts';
 import type { StateStore } from '../state/store.ts';
 import { askConfigFields } from './config-fields.ts';
@@ -36,6 +41,13 @@ export interface DeviceInfo {
   status: DeviceStatus;
   statusMessage?: string;
   entityCount: number;
+}
+
+/** A device that lacks passwords after an import, and which (by field id). */
+export interface MissingSecrets {
+  id: string;
+  label: string;
+  secrets: string[];
 }
 
 export interface DeviceInput {
@@ -93,9 +105,10 @@ export class DeviceManager {
     this.#processOptions = options.processOptions ?? {};
   }
 
-  /** Start every enabled device. */
+  /** Start every enabled device that isn't running. */
   startAll(): void {
     for (const device of this.#config.listDevices()) {
+      if (this.#running.has(device.id)) continue;
       if (device.enabled) this.#start(device);
       else this.#state.setDeviceStatus(device.id, 'disabled');
     }
@@ -234,8 +247,14 @@ export class DeviceManager {
     this.#log.info(`Removed device ${id}`);
   }
 
-  /** Replace all devices with those in an export, then start them. */
-  async importConfig(data: ConfigExport, options: { restoreSettings: boolean }): Promise<void> {
+  /**
+   * Replace all devices with those in an export, then start them. Everything that can be checked
+   * is checked before any device is stopped. Returns the devices that still need a password.
+   */
+  async importConfig(
+    data: ConfigExport,
+    options: { restoreSettings: boolean },
+  ): Promise<MissingSecrets[]> {
     const unknown = data.devices
       .filter((d) => !this.#drivers.get(d.driverId))
       .map((d) => d.driverId);
@@ -245,6 +264,7 @@ export class DeviceManager {
         `The export uses drivers this server lacks: ${[...new Set(unknown)].join(', ')}`,
       );
     }
+    this.#checkImportedDevices(data);
     if (options.restoreSettings) {
       const current = this.#config.getSettings();
       if (current.site.id !== data.settings.site.id || current.room.id !== data.settings.room.id) {
@@ -254,9 +274,51 @@ export class DeviceManager {
         );
       }
     }
-    for (const device of this.#config.listDevices()) await this.#stop(device.id);
-    this.#config.importConfig(data, options);
-    this.startAll();
+    try {
+      for (const device of this.#config.listDevices()) await this.#stop(device.id);
+      this.#config.importConfig(data, options);
+    } finally {
+      // After a failure too: the devices from before are still stored then.
+      this.startAll();
+    }
+    return this.#missingSecrets(data);
+  }
+
+  /** Refuse an export with devices that couldn't be stored or have settings that can't work. */
+  #checkImportedDevices(data: ConfigExport): void {
+    const problems: string[] = [];
+    const seen = new Set<string>();
+    for (const device of data.devices) {
+      if (seen.has(device.id)) problems.push(`two devices have the id "${device.id}"`);
+      seen.add(device.id);
+
+      // A dynamic form comes from the driver, which has to run for it; it checks its own settings.
+      const manifest = this.#drivers.get(device.driverId)!.manifest;
+      if (manifest.dynamicConfig) continue;
+      // A missing password is no reason to refuse: the admin can enter it afterwards.
+      const fields = manifest.configFields.filter((f) => f.type !== 'secret-text');
+      const checked = validateConfig(fields, device.config);
+      if (checked.ok) continue;
+      for (const [field, error] of Object.entries(checked.errors)) {
+        problems.push(`${device.label || device.id}: "${field}" ${error}`);
+      }
+    }
+    if (problems.length > 0) {
+      throw new DeviceError(400, `The export can't be used: ${problems.join('; ')}`);
+    }
+  }
+
+  /** Secrets that had a value where the export was made, or that the driver requires. */
+  #missingSecrets(data: ConfigExport): MissingSecrets[] {
+    return data.devices.flatMap(({ id, driverId, label, secretsSet = [] }) => {
+      const required = this.#drivers
+        .get(driverId)!
+        .manifest.configFields.filter((f) => f.type === 'secret-text' && (f.minLength ?? 0) > 0)
+        .map((f) => f.id);
+      const stored = secretsWithValue(this.#config.getSecrets(id));
+      const secrets = [...new Set([...secretsSet, ...required])].filter((s) => !stored.includes(s));
+      return secrets.length > 0 ? [{ id, label, secrets }] : [];
+    });
   }
 
   /**
@@ -339,7 +401,6 @@ export class DeviceManager {
   #info(device: DeviceRecord): DeviceInfo {
     const driver = this.#drivers.get(device.driverId);
     const status = this.#state.deviceStatus(device.id);
-    const secrets = this.#config.getSecrets(device.id);
     return {
       id: device.id,
       driverId: device.driverId,
@@ -347,7 +408,7 @@ export class DeviceManager {
       label: device.label,
       enabled: device.enabled,
       config: device.config,
-      secretsSet: Object.keys(secrets).filter((k) => secrets[k] !== ''),
+      secretsSet: secretsWithValue(this.#config.getSecrets(device.id)),
       status: status?.status ?? (device.enabled ? 'connecting' : 'disabled'),
       ...(status?.message === undefined ? {} : { statusMessage: status.message }),
       entityCount: this.#state.snapshot('*').filter((s) => s.definition.deviceId === device.id)

@@ -2,9 +2,10 @@
  * End-to-end: the real server with the simulator driver in its own process, driven through
  * the WebSocket API and the REST API exactly as the web app uses them.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { EntityId, EntitySnapshot } from '@enlighten/core';
 import type { EnlightenServer } from '../src/app.ts';
+import type { ConfigExport } from '../src/db/config-store.ts';
 import { Http, is, setUpAdmin, startServer, TestClient } from './helpers.ts';
 
 describe('server with the simulator driver', () => {
@@ -257,8 +258,79 @@ describe('server with the simulator driver', () => {
       method: 'POST',
       body: JSON.stringify(exported.body),
     });
-    expect(imported.body).toEqual({ ok: true, devices: 1 });
+    expect(imported.body).toEqual({ ok: true, devices: 1, missingSecrets: [] });
     await client.waitFor(is('device-status', (m) => m.deviceId === deviceId && m.status === 'ok'));
+  });
+
+  it('keeps passwords over an import, and says which are missing', async () => {
+    const created = await api('/api/devices', {
+      method: 'POST',
+      body: JSON.stringify({
+        driverId: 'generic-http',
+        label: 'Web thing',
+        enabled: false,
+        config: { baseUrl: 'http://127.0.0.1:9' },
+        secrets: { password: 'pw' },
+      }),
+    });
+    expect(created.status).toBe(201);
+    const { id } = created.body as { id: string };
+    const file = (await api('/api/config/export')).body as ConfigExport;
+    const load = (data: ConfigExport) =>
+      api('/api/config/import', { method: 'POST', body: JSON.stringify(data) });
+
+    expect((await load(file)).body).toMatchObject({ missingSecrets: [] });
+    expect(server.config.getSecrets(id)).toMatchObject({ password: 'pw' });
+
+    // As on a new server, which has never had the password.
+    await api(`/api/devices/${id}`, { method: 'DELETE' });
+    expect((await load(file)).body).toMatchObject({
+      devices: 2,
+      missingSecrets: [{ id, label: 'Web thing', secrets: ['password'] }],
+    });
+    await api(`/api/devices/${id}`, { method: 'DELETE' });
+  });
+
+  it('refuses an import it cannot use without stopping anything', async () => {
+    const file = (await api('/api/config/export')).body as ConfigExport;
+    const load = (devices: ConfigExport['devices']) =>
+      api('/api/config/import', { method: 'POST', body: JSON.stringify({ ...file, devices }) });
+    const running = server.devices.targetFor(deviceId);
+    expect(running).toBeDefined();
+    const [device] = file.devices;
+
+    expect(await load([device!, device!])).toMatchObject({
+      status: 400,
+      body: { error: expect.stringContaining('two devices have the id') as string },
+    });
+    expect(
+      await load([{ ...device!, config: { ...device!.config, channels: 'many' } }]),
+    ).toMatchObject({
+      status: 400,
+      body: { error: expect.stringContaining('Sim mixer: "channels" must be a number') as string },
+    });
+    expect(server.devices.targetFor(deviceId)).toBe(running);
+  });
+
+  it('starts the devices again when an import fails', async () => {
+    const file = (await api('/api/config/export')).body;
+    const before = server.devices.targetFor(deviceId);
+    const failing = vi.spyOn(server.config, 'importConfig').mockImplementation(() => {
+      throw new Error('disk full');
+    });
+    try {
+      const result = await api('/api/config/import', {
+        method: 'POST',
+        body: JSON.stringify(file),
+      });
+      expect(result.status).toBe(500);
+    } finally {
+      failing.mockRestore();
+    }
+    const after = server.devices.targetFor(deviceId);
+    expect(after).toBeDefined();
+    expect(after).not.toBe(before);
+    await expect.poll(() => server.state.get(entity('ch1'))?.availability.online).toBe(true);
   });
 
   it('removes a device and its entities', async () => {

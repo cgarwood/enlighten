@@ -68,10 +68,17 @@ export const ConfigExportSchema = z.strictObject({
       enabled: z.boolean(),
       config: z.record(z.string(), ConfigValueSchema),
       secrets: z.record(z.string(), z.string()).optional(),
+      /** In an export without secrets: which ones had a value, so an import can ask for them. */
+      secretsSet: z.array(z.string()).optional(),
     }),
   ),
 });
 export type ConfigExport = z.infer<typeof ConfigExportSchema>;
+
+/** The names of the secrets that have a value. */
+export function secretsWithValue(secrets: DeviceSecrets): string[] {
+  return Object.keys(secrets).filter((name) => secrets[name] !== '');
+}
 
 /** A short random id that is also a valid entity-id segment, e.g. "k3x9q2mw". */
 export function newDeviceId(): string {
@@ -235,28 +242,41 @@ export class ConfigStore {
       version: 1,
       exportedAt: new Date().toISOString(),
       settings: this.getSettings(),
-      devices: this.listDevices().map((device) => ({
-        id: device.id,
-        driverId: device.driverId,
-        label: device.label,
-        ...(device.formerNames.length > 0 ? { formerNames: device.formerNames } : {}),
-        enabled: device.enabled,
-        config: device.config,
-        ...(options.includeSecrets ? { secrets: this.getSecrets(device.id) } : {}),
-      })),
+      devices: this.listDevices().map((device) => {
+        const secrets = this.getSecrets(device.id);
+        const secretsSet = secretsWithValue(secrets);
+        return {
+          id: device.id,
+          driverId: device.driverId,
+          label: device.label,
+          ...(device.formerNames.length > 0 ? { formerNames: device.formerNames } : {}),
+          enabled: device.enabled,
+          config: device.config,
+          ...(options.includeSecrets ? { secrets } : secretsSet.length > 0 ? { secretsSet } : {}),
+        };
+      }),
     };
   }
 
   /**
    * Replace every device with those in an export, keeping their ids so dashboards that refer
    * to them keep working. The room settings are kept unless `restoreSettings` is set, so a
-   * room's setup can be cloned into another room's instance.
+   * room's setup can be cloned into another room's instance. A device the export gives no
+   * secrets for keeps the ones stored here, if it is the same device with the same driver.
    */
   importConfig(data: ConfigExport, options: { restoreSettings: boolean }): void {
     const now = Date.now();
     this.#db.transaction((tx) => {
+      const stored = new Map(
+        this.listDevices().map((d) => [
+          d.id,
+          { driverId: d.driverId, secrets: this.getSecrets(d.id) },
+        ]),
+      );
       tx.delete(devices).run();
       for (const device of data.devices) {
+        const before = stored.get(device.id);
+        const kept = before?.driverId === device.driverId ? before.secrets : {};
         tx.insert(devices)
           .values({
             id: device.id,
@@ -270,7 +290,7 @@ export class ConfigStore {
           })
           .run();
         tx.insert(deviceSecrets)
-          .values({ deviceId: device.id, secrets: device.secrets ?? {} })
+          .values({ deviceId: device.id, secrets: device.secrets ?? kept })
           .run();
       }
       if (options.restoreSettings) {

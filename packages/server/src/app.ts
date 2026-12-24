@@ -716,10 +716,10 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     if (!query.success) return badRequest(reply, query.error);
     if (!body.success) return badRequest(reply, body.error);
     try {
-      await devices.importConfig(body.data, {
+      const missingSecrets = await devices.importConfig(body.data, {
         restoreSettings: query.data.restoreSettings === 'true',
       });
-      return { ok: true, devices: devices.list().length };
+      return { ok: true, devices: devices.list().length, missingSecrets };
     } catch (error) {
       return deviceError(reply, error);
     }

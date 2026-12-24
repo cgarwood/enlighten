@@ -113,6 +113,7 @@ describe('ConfigStore', () => {
 
     const plain = store.exportConfig({ includeSecrets: false });
     expect(JSON.stringify(plain)).not.toContain('s3cret');
+    expect(plain.devices[0]).toMatchObject({ secretsSet: ['key'] });
     expect(ConfigExportSchema.safeParse(plain).success).toBe(true);
 
     const full = store.exportConfig({ includeSecrets: true });
@@ -143,6 +144,28 @@ describe('ConfigStore', () => {
 
     target.importConfig(exported, { restoreSettings: true });
     expect(target.getSettings().room.name).toBe('Main Room');
+  });
+
+  it('keeps stored secrets when an import has none for that device', () => {
+    const store = open();
+    const add = (label: string) =>
+      store.createDevice({
+        driverId: 'http',
+        label,
+        enabled: true,
+        config: {},
+        secrets: { password: `${label} pw` },
+      }).id;
+    const [same, given, other] = [add('same'), add('given'), add('other')];
+    const plain = store.exportConfig({ includeSecrets: false });
+    plain.devices[1]!.secrets = { password: 'new' };
+    plain.devices[2]!.driverId = 'atem';
+
+    store.importConfig(plain, { restoreSettings: false });
+    expect(store.getSecrets(same)).toEqual({ password: 'same pw' });
+    expect(store.getSecrets(given)).toEqual({ password: 'new' });
+    // Another driver's password isn't this one's.
+    expect(store.getSecrets(other)).toEqual({});
   });
 
   it('persists to disk and does not re-run migrations on reopen', () => {
