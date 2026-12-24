@@ -28,6 +28,7 @@ headset-pack: wireless-sim/rx-3-pack
 # Music computer
 music: music-sim/music
 spotify: music-sim/spotify
+spotify-output: music-sim/spotify-output
 
 # ATEM
 program: atem-sim/me1-program
@@ -49,6 +50,7 @@ pp-announcement: propresenter-screens-sim/announcement
 pp-library: propresenter-screens-sim/library
 pp-playlists: propresenter-screens-sim/playlists
 pp-media: propresenter-screens-sim/media-library
+pp-audio: propresenter-screens-sim/audio-library
 nursery-message: propresenter-screens-sim/message-3b1f0d6e-5a2c-4d8e-9f10-2a3b4c5d6e71
 stage-message: propresenter-screens-sim/stage-message
 stage-layout: propresenter-screens-sim/stage-screen-2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e91

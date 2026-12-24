@@ -49,13 +49,15 @@ export const ClientMessage = z.discriminatedUnion('type', [
   }),
   /**
    * Read one level of a `browse` entity's tree; `path` null (or absent) for the top level.
-   * Answered with `browse-result` carrying the same `id`.
+   * `query` searches a level that offers `search`. Answered with `browse-result` carrying the
+   * same `id`.
    */
   z.strictObject({
     type: z.literal('browse'),
     id: z.string().min(1).max(64),
     entityId: z.string(),
     path: z.string().max(1_000).nullable().optional(),
+    query: z.string().max(200).optional(),
   }),
   /** Measure round-trip time and the server's clock, for clock display. */
   z.strictObject({ type: z.literal('ping'), id: z.string().min(1).max(64) }),

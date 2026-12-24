@@ -192,17 +192,44 @@ export const WIDGETS = {
   },
   'now-playing': {
     description:
-      'A music player: track and artist, progress, transport buttons and a playlist list.',
+      'A music player: artwork, track and artist, progress, transport buttons and a playlist ' +
+      'list. `layout: bar` lays it out in a row, with seek, shuffle, repeat, volume and where ' +
+      'it plays, to go under a music library.',
     slots: {
       track: slot(['now-playing'], 'Title, artist and artwork'),
-      transport: slot(['transport'], 'Play, pause, next, previous'),
+      transport: slot(['transport'], 'Play, pause, next, previous; seek, shuffle and repeat'),
       clock: slot(['clock'], 'Playhead, for the progress bar'),
       playlist: slot(['source-select'], 'Playlists to pick from'),
+      volume: slot(['level'], 'The player’s volume'),
+      output: slot(['source-select'], 'Where it plays, e.g. a Spotify `spotify-output`', false),
     },
     size: [4, 6],
     props: {
-      /** List the playlists under the controls. */
+      /** `card` (default): stacked, with the playlists. `bar`: one row, for under a library. */
+      layout: z.enum(['card', 'bar']).optional(),
+      /** List the playlists under the controls (card layout). */
       playlists: z.boolean().optional(),
+      /** Show the volume fader (default: in the bar layout, when there is a volume). */
+      volume: z.boolean().optional(),
+      /** A line after where it plays, e.g. "Music channel on the desk". */
+      note: DynamicString.optional(),
+    },
+  },
+  'music-library': {
+    description:
+      'Music to pick from, as on a music app: sources side by side, search, playlists, and the ' +
+      'tracks of the one open, the playing one lit. Tapping a track plays it. Works with any ' +
+      '`browse` entity that lists music: Spotify, a ProPresenter `audio-library`.',
+    slots: { browse: slot(['browse'], 'The music source, e.g. Spotify’s `spotify`') },
+    size: [8, 6],
+    props: {
+      /** Several sources, a tab each, instead of the widget’s `entity`. */
+      sources: z
+        .array(z.strictObject({ entity: z.string(), title: z.string().optional() }))
+        .max(8)
+        .optional(),
+      /** The search box, for sources that can search (default true). */
+      search: z.boolean().optional(),
     },
   },
   light: {

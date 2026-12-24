@@ -15,6 +15,11 @@
  *   `cue:<playlist>:<index>:<item>:<i>`
  * - `media:<playlist>:<item>` (media and audio)
  *
+ * The audio bin follows the shared music shape (see core's browse.ts), so the music library
+ * widget can use it beside Spotify: items carry the artist in `detail` and their `durationMs`,
+ * an audio playlist can be played whole (its first item), and it can be searched by name or
+ * artist across every audio playlist.
+ *
  * A playlist item is named by index and UUID: triggering goes by index, and the UUID lets the
  * driver refuse when the playlist was edited since the panel read it.
  *
@@ -66,6 +71,9 @@ const TREE_LISTS: Record<Tree, { list: string; one: string; title: string }> = {
 const PAGE = 100;
 const MAX_ITEMS = 5_000;
 
+/** Audio playlists read for one search, at most. */
+const MAX_SEARCHED_PLAYLISTS = 50;
+
 /** UUIDs and indexes only: nothing that could change the shape of a URL. */
 const SAFE = /^[A-Za-z0-9_-]{1,100}$/;
 const INDEX = /^\d{1,6}$/;
@@ -85,6 +93,8 @@ export class Library implements Part {
   readonly #ctx: PartContext;
   /** The presentation live on screen, to mark it in lists. */
   liveUuid: () => string | undefined = () => undefined;
+  /** The name of the audio playing, to mark it in the audio bin. */
+  playingAudio: () => string | undefined = () => undefined;
 
   constructor(ctx: PartContext) {
     this.#ctx = ctx;
@@ -125,6 +135,7 @@ export class Library implements Part {
   async browse(request: LocalBrowseRequest): Promise<BrowseResult> {
     const { entity, path } = request;
     if (entity === 'library') return this.#browseLibrary(path);
+    if (entity === 'audio-library' && request.query) return this.#searchAudio(path, request.query);
     if (entity === 'playlists' || entity === 'media-library' || entity === 'audio-library') {
       return this.#browseTree(entity, path);
     }
@@ -202,6 +213,7 @@ export class Library implements Part {
         path: `${node.kind === 'group' ? 'folder' : 'pl'}:${node.id.uuid}`,
         label: node.id.name,
         folder: true,
+        ...(tree === 'audio-library' && node.kind === 'playlist' ? { fire: true } : {}),
       }));
     /** Back from a playlist or folder goes to the folder holding it. */
     const parentOf = (above: PlaylistNode[]) => {
@@ -209,7 +221,9 @@ export class Library implements Part {
       return holder ? `folder:${holder.id.uuid}` : null;
     };
 
-    if (path === null) return { path, title: lists.title, items: nodeItems(root) };
+    const search =
+      tree === 'audio-library' ? { search: { placeholder: 'Search the audio bin' } } : {};
+    if (path === null) return { path, title: lists.title, ...search, items: nodeItems(root) };
     const { kind, parts } = parsePath(path);
 
     if (kind === 'folder' && parts.length === 1) {
@@ -219,6 +233,7 @@ export class Library implements Part {
         path,
         title: found.node.id.name,
         parent: parentOf(found.above),
+        ...search,
         items: nodeItems(found.node.children),
       };
     }
@@ -229,7 +244,17 @@ export class Library implements Part {
       if (!found) throw notFound();
       const base = { path, title: found.node.id.name, parent: parentOf(found.above) };
       if (tree === 'playlists') return { ...base, items: await this.#playlistItems(uuid) };
-      return { ...base, items: await this.#mediaItems(tree, uuid) };
+      const items = await this.#mediaItems(tree, uuid);
+      if (tree === 'media-library') return { ...base, items };
+      const minutes = Math.round(items.reduce((sum, i) => sum + (i.durationMs ?? 0), 0) / 60_000);
+      return {
+        ...base,
+        ...search,
+        kind: 'Audio playlist',
+        detail: `${items.length} ${items.length === 1 ? 'file' : 'files'} · ${minutes} min`,
+        ...(items.length > 0 ? { fire: true } : {}),
+        items,
+      };
     }
 
     if (kind === 'item' && parts.length === 3 && tree === 'playlists') {
@@ -294,7 +319,18 @@ export class Library implements Part {
       items.push(...page);
       if (page.length < PAGE) break;
     }
+    const playing = tree === 'audio-library' ? this.playingAudio() : undefined;
     return items.map((item) => {
+      if (tree === 'audio-library') {
+        return {
+          path: `media:${uuid}:${item.id.uuid}`,
+          label: item.id.name,
+          ...(item.artist ? { detail: item.artist } : {}),
+          ...(item.durationMs ? { durationMs: item.durationMs } : {}),
+          fire: true,
+          ...(playing !== undefined && item.id.name === playing ? { active: true } : {}),
+        };
+      }
       const detail = [item.artist, item.durationMs ? formatDuration(item.durationMs) : undefined]
         .filter(Boolean)
         .join(' · ');
@@ -302,13 +338,42 @@ export class Library implements Part {
         path: `media:${uuid}:${item.id.uuid}`,
         label: item.id.name,
         ...(detail ? { detail } : {}),
-        // Audio has no thumbnails; media items do, by their own UUID.
-        ...(tree === 'media-library' && SAFE.test(item.id.uuid)
-          ? { image: `media/${item.id.uuid}` }
-          : {}),
+        // Media items have thumbnails, by their own UUID.
+        ...(SAFE.test(item.id.uuid) ? { image: `media/${item.id.uuid}` } : {}),
         fire: true,
       };
     });
+  }
+
+  /** Audio items whose name or artist has every word searched for, from every audio playlist. */
+  async #searchAudio(path: string | null, query: string): Promise<BrowseResult> {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+    const playlists: PlaylistNode[] = [];
+    const walk = (nodes: PlaylistNode[]) => {
+      for (const node of nodes) {
+        if (node.kind === 'playlist') playlists.push(node);
+        walk(node.children);
+      }
+    };
+    walk(parsePlaylistTree(await this.#get(TREE_LISTS['audio-library'].list)));
+    const items: BrowseItem[] = [];
+    for (const playlist of playlists.slice(0, MAX_SEARCHED_PLAYLISTS)) {
+      if (!SAFE.test(playlist.id.uuid)) continue;
+      for (const item of await this.#mediaItems('audio-library', playlist.id.uuid)) {
+        const text = `${item.label} ${item.detail ?? ''}`.toLowerCase();
+        if (words.every((w) => text.includes(w))) items.push({ ...item, group: playlist.id.name });
+      }
+    }
+    return {
+      path,
+      parent: path,
+      title: `“${query}”`,
+      kind: 'Search',
+      detail: `${items.length} ${items.length === 1 ? 'file' : 'files'}`,
+      query,
+      search: { placeholder: 'Search the audio bin' },
+      items,
+    };
   }
 
   /** The playlist item at `index`, refusing if it is no longer the one the panel saw. */
@@ -360,6 +425,12 @@ export class Library implements Part {
         await this.#checkItem(parts[0]!, at, parts[2]!);
         return send(`/v1/playlist/${e(parts[0]!)}/${at}/${index(parts[3]!)}/trigger`);
       }
+    }
+    // An audio playlist plays from its first item.
+    if (entity === 'audio-library' && kind === 'pl' && parts.length === 1) {
+      const [first] = await this.#mediaItems('audio-library', parts[0]!);
+      if (!first) throw notFound('That playlist is empty');
+      return this.#fire(entity, first.path);
     }
     if ((entity === 'media-library' || entity === 'audio-library') && kind === 'media') {
       if (parts.length === 2) {

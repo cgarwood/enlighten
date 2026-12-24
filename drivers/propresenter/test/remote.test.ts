@@ -299,9 +299,37 @@ describe('ProPresenter remote control', () => {
         },
       ]);
       const audio = await driver.handleBrowse!({ entity: 'audio-library', path: 'pl:APL-1' });
+      expect(audio).toMatchObject({ kind: 'Audio playlist', detail: '1 file · 3 min', fire: true });
+      // The fake's audio layer is playing "Hymn", so it is marked.
       expect(audio.items).toEqual([
-        { path: 'media:APL-1:SONG-1', label: 'Hymn', detail: 'Choir · 3:20', fire: true },
+        {
+          path: 'media:APL-1:SONG-1',
+          label: 'Hymn',
+          detail: 'Choir',
+          durationMs: 200_000,
+          fire: true,
+          active: true,
+        },
       ]);
+      const found = await driver.handleBrowse!({
+        entity: 'audio-library',
+        path: null,
+        query: 'choir',
+      });
+      expect(found).toMatchObject({ kind: 'Search', query: 'choir' });
+      expect(found.items).toEqual([expect.objectContaining({ label: 'Hymn', group: 'Walk-in' })]);
+      expect(
+        (await driver.handleBrowse!({ entity: 'audio-library', path: null, query: 'nothing' }))
+          .items,
+      ).toEqual([]);
+      // A whole audio playlist plays from its first item.
+      await run({
+        entity: 'audio-library',
+        capability: 'browse',
+        action: 'fire',
+        params: { path: 'pl:APL-1' },
+      });
+      expect(lastRequest()).toMatchObject({ path: '/v1/audio/playlist/APL-1/SONG-1/trigger' });
       await run({
         entity: 'audio-library',
         capability: 'browse',

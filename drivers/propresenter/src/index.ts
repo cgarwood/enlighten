@@ -159,6 +159,7 @@ export function createProPresenterDriver(timings: Partial<ProPresenterTimings> =
       const extras = new Extras(partContext);
       const library = new Library(partContext);
       library.liveUuid = () => decks.slides.presentation?.id.uuid;
+      library.playingAudio = () => transport.get('audio')?.name;
       const parts: Part[] = [decks, extras, library];
       const streams = [...new Set([...STREAMS, ...parts.flatMap((p) => p.streams)])];
 

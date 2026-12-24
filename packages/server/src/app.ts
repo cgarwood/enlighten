@@ -40,6 +40,12 @@ import { DashboardEditor, DraftBody, EditorError } from './dashboards/editor.ts'
 import { readRaw, writeRaw } from './dashboards/raw.ts';
 import { AssetCache } from './drivers/assets.ts';
 import { DeviceError, DeviceManager } from './drivers/device-manager.ts';
+import {
+  SIGN_IN_CALLBACK_PATH,
+  SignInFlows,
+  signInPage,
+  type SignInReply,
+} from './drivers/sign-in.ts';
 import type { DeviceProcessOptions } from './drivers/device-process.ts';
 import { ModuleManager } from './drivers/modules.ts';
 import { builtInDrivers, DriverRegistry, moduleDrivers } from './drivers/registry.ts';
@@ -106,6 +112,8 @@ const DeviceCreateBody = z.strictObject({
   config: z.record(z.string(), z.unknown()).optional(),
   secrets: z.record(z.string(), z.unknown()).optional(),
 });
+
+const SignInFinishBody = z.strictObject({ url: z.string().min(1).max(4_000) });
 
 const UnlockBody = z.strictObject({ pin: z.string().regex(/^\d{1,8}$/) });
 
@@ -211,6 +219,7 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
   });
 
   const assets = new AssetCache({ targetFor: devices.targetFor });
+  const signIns = new SignInFlows(devices);
 
   // References name the Enlighten device like any other, as `enlighten/<key>`.
   const deviceList = () => [
@@ -828,6 +837,57 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     } catch (error) {
       return deviceError(reply, error);
     }
+  });
+
+  // Signing a device in to its online account (Spotify); see drivers/sign-in.ts.
+  const redirectUri = () => {
+    const address = app.server.address();
+    return SignInFlows.redirectUri(
+      typeof address === 'object' && address !== null ? address.port : 3000,
+    );
+  };
+  const signInError = (reply: FastifyReply, result: Extract<SignInReply, { ok: false }>) =>
+    reply
+      .code(
+        result.error.code === 'unknown_entity'
+          ? 404
+          : result.error.code === 'unavailable'
+            ? 503
+            : 400,
+      )
+      .send({ error: result.error.message });
+
+  app.get<{ Params: { id: string } }>('/api/devices/:id/sign-in', async (request, reply) => {
+    if (!devices.get(request.params.id)) return reply.code(404).send({ error: 'No such device' });
+    return { redirectUri: redirectUri() };
+  });
+
+  app.post<{ Params: { id: string } }>('/api/devices/:id/sign-in', async (request, reply) => {
+    const result = await signIns.begin(request.params.id, redirectUri());
+    if (!result.ok) return signInError(reply, result);
+    return { url: result.url, redirectUri: redirectUri() };
+  });
+
+  app.post<{ Params: { id: string } }>(
+    '/api/devices/:id/sign-in/finish',
+    async (request, reply) => {
+      const body = SignInFinishBody.safeParse(request.body);
+      if (!body.success) return badRequest(reply, body.error);
+      const result = await signIns.finish(body.data.url, request.params.id);
+      if (!result.ok) return signInError(reply, result);
+      return reply.code(204).send();
+    },
+  );
+
+  // Where the account's site sends the browser back to. Public: the browser on the server's own
+  // computer is at 127.0.0.1, which has no session cookie. The one-time `state` is the check.
+  app.get(SIGN_IN_CALLBACK_PATH, { config: { access: 'public' } }, async (request, reply) => {
+    const result = await signIns.finish(`http://127.0.0.1${request.url}`);
+    reply.type('text/html').header('cache-control', 'no-store');
+    if (!result.ok) return reply.code(400).send(signInPage(false, result.error.message));
+    return reply.send(
+      signInPage(true, 'The device is signed in. You can close this tab and go back to Enlighten.'),
+    );
   });
 
   app.delete<{ Params: { id: string } }>('/api/devices/:id', async (request, reply) => {

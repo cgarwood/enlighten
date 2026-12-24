@@ -38,6 +38,7 @@ export type AssetReply =
 export interface RawBrowse {
   entityId: string;
   path?: string | null | undefined;
+  query?: string | undefined;
 }
 
 export type BrowseOutcome = { ok: true; result: BrowseResult } | CommandFailure;
@@ -143,7 +144,11 @@ export class CommandRouter {
     this.#log.debug(`browse ${raw.entityId} ${raw.path ?? '(top)'} from ${originLabel(origin)}`);
 
     const reply = await this.#withTimeout(
-      target.browse({ entity: parts.entity, path: raw.path ?? null }),
+      target.browse({
+        entity: parts.entity,
+        path: raw.path ?? null,
+        ...(raw.query?.trim() ? { query: raw.query.trim() } : {}),
+      }),
       Math.max(this.#timeoutMs, MIN_BROWSE_TIMEOUT_MS),
     );
     if (!reply.ok) return reply;

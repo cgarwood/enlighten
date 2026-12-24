@@ -49,8 +49,10 @@ export const BrowseItem = z.strictObject({
   header: z.boolean().optional(),
   /** Neither opened nor fired: an option of the action this level is about. */
   option: BrowseOption.optional(),
-  /** Live on the device right now. */
+  /** Live on the device right now, e.g. the track that is playing. */
   active: z.boolean().optional(),
+  /** How long it plays, e.g. a track's length. */
+  durationMs: z.number().nonnegative().optional(),
 });
 export type BrowseItem = z.infer<typeof BrowseItem>;
 
@@ -60,6 +62,17 @@ export const BrowseResult = z.strictObject({
   title: z.string().max(500),
   /** Where "back" goes: a path, `null` for the top level, or absent at the top level. */
   parent: z.string().max(1_000).nullable().optional(),
+  /** A small heading above the title saying what the level is, e.g. "Playlist". */
+  kind: z.string().max(100).optional(),
+  /** A line under the title, e.g. "14 songs · 52 min". */
+  detail: z.string().max(500).optional(),
+  image: AssetPath.optional(),
+  /** The level itself can be fired with its own `path`, e.g. to play a whole playlist. */
+  fire: z.boolean().optional(),
+  /** The level can be searched: send a browse request with `query`. */
+  search: z.strictObject({ placeholder: z.string().max(200).optional() }).optional(),
+  /** The search this answers, if it was one. */
+  query: z.string().max(200).optional(),
   items: z.array(BrowseItem).max(5_000),
 });
 export type BrowseResult = z.infer<typeof BrowseResult>;
@@ -68,7 +81,12 @@ export type BrowseResult = z.infer<typeof BrowseResult>;
 export interface LocalBrowseRequest {
   entity: string;
   path: string | null;
+  /** Search words, for a level that offers `search`. */
+  query?: string;
 }
+
+/** The longest search a panel may send. */
+export const MAX_BROWSE_QUERY = 200;
 
 /** Check a driver's browse answer before it reaches clients. */
 export function validateBrowseResult(input: unknown): ValidationResult<BrowseResult> {

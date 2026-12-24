@@ -139,6 +139,12 @@ export const api = {
       secrets?: Record<string, string>;
     },
   ) => request<DeviceInfo>('PUT', `/api/devices/${id}`, body),
+  /** Signing a device in to its online account (drivers with `signIn`, e.g. Spotify). */
+  signInInfo: (id: string) => request<{ redirectUri: string }>('GET', `/api/devices/${id}/sign-in`),
+  beginSignIn: (id: string) =>
+    request<{ url: string; redirectUri: string }>('POST', `/api/devices/${id}/sign-in`),
+  finishSignIn: (id: string, url: string) =>
+    request<void>('POST', `/api/devices/${id}/sign-in/finish`, { url }),
   deviceUsage: (id: string) => request<DeviceUse[]>('GET', `/api/devices/${id}/usage`),
   deleteDevice: (id: string) => request<void>('DELETE', `/api/devices/${id}`),
 

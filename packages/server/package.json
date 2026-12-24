@@ -29,6 +29,7 @@
     "@enlighten/driver-roku": "workspace:*",
     "@enlighten/driver-shelly": "workspace:*",
     "@enlighten/driver-simulator": "workspace:*",
+    "@enlighten/driver-spotify": "workspace:*",
     "@enlighten/driver-videohub": "workspace:*",
     "@enlighten/driver-wake-on-lan": "workspace:*",
     "@fastify/cookie": "^11.1.6",

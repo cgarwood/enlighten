@@ -16,13 +16,15 @@ import type {
   LocalBrowseRequest,
   LocalCommand,
   LogLevel,
+  SignInFinish,
+  SignInStart,
 } from '@enlighten/core';
 import type { AssetReply, BrowseReply, CommandTarget } from '../commands/router.ts';
 import type { Logger } from '../logger.ts';
 import type { StateStore } from '../state/store.ts';
 import { Backoff, type BackoffOptions } from './backoff.ts';
 import { forkDriverHost } from './fork.ts';
-import type { ChildMessage, ConfigFieldsOutcome, ParentMessage } from './ipc.ts';
+import type { ChildMessage, ConfigFieldsOutcome, ParentMessage, SignInOutcome } from './ipc.ts';
 
 export interface DeviceProcessOptions {
   deviceId: string;
@@ -148,6 +150,16 @@ export class DeviceProcess implements CommandTarget {
     return this.#request((id) => ({ t: 'asset', id, path }), failed);
   }
 
+  /** Start signing in to the device's online account: the page to open. */
+  beginSignIn(start: SignInStart): Promise<SignInOutcome> {
+    return this.#request((id) => ({ t: 'sign-in', id, step: 'begin', start }), failed);
+  }
+
+  /** Finish signing in from the address the browser was sent back to. */
+  finishSignIn(finish: SignInFinish): Promise<SignInOutcome> {
+    return this.#request((id) => ({ t: 'sign-in', id, step: 'finish', finish }), failed);
+  }
+
   /** Ask a running driver with `dynamicConfig` for its settings form. Not validated yet. */
   configFields(): Promise<ConfigFieldsOutcome> {
     return this.#request((id) => ({ t: 'config-fields', id }), failed);
@@ -238,6 +250,7 @@ export class DeviceProcess implements CommandTarget {
       case 'command-result':
       case 'browse-result':
       case 'config-fields-result':
+      case 'sign-in-result':
         this.#settle(message.id, message.result);
         break;
       case 'asset-result': {

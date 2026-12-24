@@ -159,9 +159,9 @@ the widget's accent and icon unless the dashboard sets its own.
 | `mute`          | `{ muted }`                                                                | `set { muted }`, `toggle`                                         |                                                                                   |
 | `power`         | `{ state }`                                                                | `set { state: on/off/standby }`, `toggle`                         | States: `on`, `off`, `standby`, `turning-on`, `turning-off`, `unknown`.           |
 | `source-select` | `{ selected, options[] }`                                                  | `select { option }`                                               | Options are in state because devices rename them live.                            |
-| `transport`     | `{ state: playing/paused/stopped }`                                        | `play`, `pause`, `stop`, `next`, `previous`                       | List supported actions in metadata.                                               |
+| `transport`     | `{ state: playing/paused/stopped, shuffle?, repeat? }`                     | `play`, `pause`, `stop`, `next`, `previous`, `seek`, …            | List supported actions in metadata; `seek { ms }`, `shuffle { on }`, `repeat`.    |
 | `trigger`       | none                                                                       | `fire`                                                            | Cut, auto, a macro, a cue.                                                        |
-| `now-playing`   | `{ title?, artist?, album?, artworkUrl? }`                                 | none                                                              | Position goes on a `clock`.                                                       |
+| `now-playing`   | `{ title?, artist?, album?, artworkUrl?, image? }`                         | none                                                              | Position goes on a `clock`; `image` is an asset path.                             |
 | `status`        | `{ value, severity }`                                                      | none                                                              | Read-only text.                                                                   |
 | `clock`         | see below                                                                  | `start`, `stop`, `reset`, `setDuration { ms }`                    | Set `controllable: true` in metadata if it takes actions.                         |
 | `meter`         | telemetry                                                                  | none                                                              | See below.                                                                        |
@@ -254,6 +254,42 @@ path into the device: `presentation/<uuid>/3/<version>`. Implement `fetchAsset(p
 it for an hour (64 MB in all) and allows only images, up to 8 MB each. Put a version in the
 path, such as a hash of the content, whenever the picture can change, because panels cache it
 for a day.
+
+#### Music libraries
+
+A music source (Spotify, ProPresenter's audio bin, the simulator's player) browses in a shape the
+`music-library` widget understands, so the widget works with any of them:
+
+- The top level lists playlists (`folder: true`, plus `fire: true` if one can be played whole),
+  optionally under `header` items.
+- A playlist's level sets `kind` ("Playlist"), `detail` ("12 songs · 48 min"), `image`, and
+  `fire: true` when firing the level's own `path` plays it from the start. Its items are tracks:
+  `label` the title, `detail` the artist, `durationMs`, `fire: true`, and `active: true` on the
+  one playing now.
+- `search: { placeholder? }` on the top level says the source can search. The panel then sends
+  `query` with a browse request; return a level with `query` set and the matches grouped under
+  `header` items ("Playlists", "Songs"). Queries are at most 200 characters.
+
+Firing a track plays it in its playlist, so playback carries on with the next track. See the
+[Spotify driver](../drivers/spotify/src/library.ts) and ProPresenter's `audio-library`.
+
+### Signing in to an online account
+
+A driver for an online service (Spotify) can ask the admin to sign in with OAuth instead of
+typing a password. Set `signIn: { label, help? }` in the manifest and implement two methods:
+
+- `beginSignIn({ redirectUri, state })` returns `{ url }`, the service's sign-in page. Build it
+  with the given `redirectUri` and `state`; with PKCE, keep the verifier by `state`.
+- `finishSignIn({ redirectUri, state, url })` gets the address the service sent the browser back
+  to. Check its `state`, exchange the code, and save the token with
+  `ctx.saveConfig({}, { refreshToken })` (a `secret-text` field marked `hidden`).
+
+The server makes the one-time `state` (ten minutes), refuses another device's, and serves the
+redirect at `http://127.0.0.1:<port>/api/sign-in/callback`, a loopback address that services
+accept without HTTPS. When the admin's browser is on another computer that page can't load, so
+Admin › Devices has a box to paste the address into. The device must be running (it may be
+reporting `authentication_failure`). Report "not signed in" with that status rather than
+rejecting `init`, so the host doesn't keep reconnecting.
 
 ### Clocks
 

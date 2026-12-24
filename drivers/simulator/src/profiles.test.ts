@@ -465,18 +465,23 @@ describe('music profile', () => {
   it('declares Music and Spotify players', async () => {
     await start('music');
     expectValidEntities();
-    expect(keys()).toEqual(['music', 'spotify']);
+    // The same keys and capabilities as the Spotify driver: change both together.
+    expect(keys()).toEqual(['music', 'spotify', 'spotify-output']);
     expect(entity('music')).toEqual({
       key: 'music',
       name: 'Music',
       capabilities: {
-        transport: { actions: ['play', 'pause', 'next', 'previous'] },
+        transport: {
+          actions: ['play', 'pause', 'next', 'previous', 'seek', 'shuffle', 'repeat'],
+        },
         'now-playing': {},
         clock: { toleranceMs: 500 },
         'source-select': {},
         level: {},
+        browse: {},
       },
     });
+    expect(entity('spotify-output')?.capabilities).toEqual({ 'source-select': {} });
     expect(fake.availability.get('spotify')).toEqual({ online: true });
   });
 
@@ -484,7 +489,11 @@ describe('music profile', () => {
     await start('music');
     await send({ entity: 'music', capability: 'transport', action: 'play', params: {} });
     await confirm();
-    expect(fake.state.get('music.transport')).toEqual({ state: 'playing' });
+    expect(fake.state.get('music.transport')).toEqual({
+      state: 'playing',
+      shuffle: false,
+      repeat: 'all',
+    });
     expect(fake.state.get('music.now-playing')).toMatchObject({ title: 'Morning Light' });
     const clock = fake.state.get('music.clock') as ClockState;
     expect(clock).toMatchObject({ kind: 'playhead', rate: 1, durationMs: 214_000 });
@@ -503,6 +512,49 @@ describe('music profile', () => {
     await confirm();
     expect(fake.state.get('music.source-select')).toMatchObject({ selected: 'christmas' });
     expect(fake.state.get('music.now-playing')).toMatchObject({ title: 'Winter Hymn' });
+  });
+
+  it('seeks, shuffles and repeats', async () => {
+    await start('music');
+    await send({
+      entity: 'music',
+      capability: 'transport',
+      action: 'seek',
+      params: { ms: 60_000 },
+    });
+    await send({
+      entity: 'music',
+      capability: 'transport',
+      action: 'repeat',
+      params: { mode: 'one' },
+    });
+    await send({ entity: 'music', capability: 'transport', action: 'play', params: {} });
+    await confirm();
+    expect((fake.state.get('music.clock') as ClockState).ms).toBeGreaterThanOrEqual(60_000);
+    await vi.advanceTimersByTimeAsync(154_100);
+    // Repeating the one track: still Morning Light, from the top.
+    expect(fake.state.get('music.now-playing')).toMatchObject({ title: 'Morning Light' });
+    expect(fake.state.get('music.transport')).toMatchObject({ repeat: 'one' });
+  });
+
+  it('browses playlists and search, and plays from them', async () => {
+    await start('music');
+    const top = await driver.handleBrowse!({ entity: 'spotify', path: null });
+    expect(top.items[1]).toMatchObject({ path: 'playlist:top-worship', folder: true, fire: true });
+    const list = await driver.handleBrowse!({ entity: 'spotify', path: 'playlist:instrumental' });
+    expect(list).toMatchObject({ kind: 'Playlist', fire: true });
+    expect(list.items[2]).toMatchObject({ label: 'Ambient Pads', durationMs: 360_000 });
+    const found = await driver.handleBrowse!({ entity: 'spotify', path: null, query: 'maren' });
+    expect(found.items.map((i) => i.label)).toEqual(['Ocean Deep', 'Faithful One']);
+    await send({
+      entity: 'spotify',
+      capability: 'browse',
+      action: 'fire',
+      params: { path: 'track:instrumental:1' },
+    });
+    await confirm();
+    expect(fake.state.get('spotify.now-playing')).toMatchObject({ title: 'Piano Prayers II' });
+    expect(fake.state.get('spotify.transport')).toMatchObject({ state: 'playing' });
   });
 
   it('takes Spotify offline without internet', async () => {

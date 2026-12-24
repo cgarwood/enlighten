@@ -71,9 +71,31 @@ const MEDIA = [
   { name: 'Countdown video', duration: '5:00' },
   { name: 'Announcements loop', duration: '1:30' },
 ];
-const AUDIO = [
-  { name: 'Walk-in Mix', artist: 'Harbor Collective', duration: '3:24' },
-  { name: 'Quiet Strings', artist: 'Low Fields', duration: '3:07' },
+/** The audio bin, in the shared music shape: playlists of files with their length. */
+const AUDIO_BIN = [
+  {
+    name: 'Walk-in',
+    items: [
+      { name: 'Countdown music · 5 min', artist: 'ProPresenter', seconds: 300 },
+      { name: 'Ambient pad in C', artist: 'ProPresenter', seconds: 420 },
+      { name: 'Ambient pad in G', artist: 'ProPresenter', seconds: 420 },
+    ],
+  },
+  {
+    name: 'Transitions',
+    items: [
+      { name: 'Swell', artist: 'ProPresenter', seconds: 8 },
+      { name: 'Riser', artist: 'ProPresenter', seconds: 12 },
+      { name: 'Soft hit', artist: 'ProPresenter', seconds: 4 },
+    ],
+  },
+  {
+    name: 'Christmas',
+    items: [
+      { name: 'Christmas Eve countdown', artist: 'ProPresenter', seconds: 300 },
+      { name: 'Bells pad', artist: 'ProPresenter', seconds: 360 },
+    ],
+  },
 ];
 
 const escapeXml = (text: string) => text.replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -407,26 +429,25 @@ export function createRemote(env: SimEnv, deck: SimDeck) {
       }
       throw notFound();
     }
-    if (entity === 'media-library' || entity === 'audio-library') {
-      const media = entity === 'media-library';
+    if (entity === 'audio-library') return browseAudio(path, request.query);
+    if (entity === 'media-library') {
       if (path === null) {
         return {
           path,
-          title: media ? 'Media' : 'Audio',
-          items: [{ path: 'pl:main', label: media ? 'Backgrounds' : 'Walk-in', folder: true }],
+          title: 'Media',
+          items: [{ path: 'pl:main', label: 'Backgrounds', folder: true }],
         };
       }
       if (path === 'pl:main') {
-        const list = media ? MEDIA : AUDIO;
         return {
           path,
-          title: media ? 'Backgrounds' : 'Walk-in',
+          title: 'Backgrounds',
           parent: null,
-          items: list.map((item, i) => ({
+          items: MEDIA.map((item, i) => ({
             path: `media:${i}`,
             label: item.name,
-            detail: 'artist' in item ? `${item.artist} · ${item.duration}` : item.duration,
-            ...(media ? { image: `media/${i}` } : {}),
+            detail: item.duration,
+            image: `media/${i}`,
             fire: true,
           })),
         };
@@ -436,8 +457,82 @@ export function createRemote(env: SimEnv, deck: SimDeck) {
     throw new DriverError('unsupported', `${entity} can't be browsed`);
   }
 
-  function fire(entity: string, path: string) {
+  const audioItem = (list: number, i: number): BrowseItem => {
+    const item = AUDIO_BIN[list]!.items[i]!;
+    return {
+      path: `audio:${list}:${i}`,
+      label: item.name,
+      detail: item.artist,
+      durationMs: item.seconds * 1000,
+      fire: true,
+    };
+  };
+
+  /** The audio bin, as the driver answers it: playlists, their files, and search. */
+  function browseAudio(path: string | null, query: string | undefined): BrowseResult {
+    const search = { placeholder: 'Search the audio bin' };
+    if (query) {
+      const words = query.toLowerCase();
+      const items = AUDIO_BIN.flatMap((list, l) =>
+        list.items.flatMap((item, i) =>
+          `${item.name} ${item.artist}`.toLowerCase().includes(words)
+            ? [{ ...audioItem(l, i), group: list.name }]
+            : [],
+        ),
+      );
+      return {
+        path,
+        parent: path,
+        title: `“${query}”`,
+        kind: 'Search',
+        detail: `${items.length} ${items.length === 1 ? 'file' : 'files'}`,
+        query,
+        search,
+        items,
+      };
+    }
+    if (path === null) {
+      return {
+        path,
+        title: 'Audio',
+        search,
+        items: [
+          { path: 'header:bin', label: 'Audio bin', header: true },
+          ...AUDIO_BIN.map((list, l) => ({
+            path: `apl:${l}`,
+            label: list.name,
+            detail: `${list.items.length} files`,
+            folder: true,
+            fire: true,
+          })),
+        ],
+      };
+    }
     const [kind, value] = path.split(':');
+    const list = kind === 'apl' ? AUDIO_BIN[Number(value)] : undefined;
+    if (!list) throw new DriverError('not_found', 'That is no longer in ProPresenter');
+    const minutes = Math.round(list.items.reduce((sum, i) => sum + i.seconds, 0) / 60);
+    return {
+      path,
+      title: list.name,
+      parent: null,
+      kind: 'Audio playlist',
+      detail: `${list.items.length} files · ${minutes} min`,
+      fire: true,
+      search,
+      items: list.items.map((_, i) => audioItem(Number(value), i)),
+    };
+  }
+
+  function fire(entity: string, path: string) {
+    const [kind, value, at] = path.split(':');
+    if (entity === 'audio-library' && (kind === 'apl' || kind === 'audio')) {
+      const item = AUDIO_BIN[Number(value)]?.items[kind === 'apl' ? 0 : Number(at)];
+      if (item) {
+        env.later(() => fired(`audio "${item.name}"`));
+        return;
+      }
+    }
     const index = Number(value);
     if ((kind === 'slide' || kind === 'cue') && deck.slides[index]) {
       deck.go(index);
@@ -452,8 +547,8 @@ export function createRemote(env: SimEnv, deck: SimDeck) {
       else env.later(() => fired(`presentation "${value}"`));
       return;
     }
-    if (kind === 'media' && (entity === 'media-library' ? MEDIA : AUDIO)[index]) {
-      env.later(() => fired(`${entity === 'media-library' ? 'media' : 'audio'} item ${index + 1}`));
+    if (kind === 'media' && entity === 'media-library' && MEDIA[index]) {
+      env.later(() => fired(`media item ${index + 1}`));
       return;
     }
     throw new DriverError('invalid_params', 'That can’t be fired');

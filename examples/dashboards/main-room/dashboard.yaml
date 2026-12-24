@@ -195,22 +195,28 @@ pages:
             style: { justify-content: flex-start }
             tap: { action: navigate, page: music }
 
+  # Laid out after the music mockup: the library (sources, search, playlists and tracks) over
+  # a now-playing bar for Spotify.
   - id: music
     title: Music
     icon: music
     color: $c-audio
     nav: false
+    tokens: { c: $c-audio }
     columns: 12
-    rows: 1
+    rows: 6
     widgets:
-      - type: channel-strip
-        entity: music-input
-        title: Music
-        subtitle: Booth computer
-        icon: music
-        at: [1, 1, 2, 1]
-      - { type: now-playing, entity: music, title: Music, at: [3, 1, 5, 1] }
-      - { type: now-playing, entity: spotify, title: Spotify, at: [8, 1, 5, 1] }
+      - type: music-library
+        sources:
+          - { entity: spotify, title: Spotify }
+          - { entity: pp-audio, title: ProPresenter }
+        at: [1, 1, 12, 5]
+      - type: now-playing
+        entity: spotify
+        layout: bar
+        bind: { output: spotify-output }
+        note: Music channel on the desk
+        at: [1, 6, 12, 1]
 
   - id: lighting
     title: Lighting

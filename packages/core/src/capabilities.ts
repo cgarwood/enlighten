@@ -73,33 +73,47 @@ const SourceSelectActions = {
 
 // --- transport --------------------------------------------------------------------------------
 
-export const TransportActionNames = ['play', 'pause', 'stop', 'next', 'previous'] as const;
+export const TransportActionNames = [
+  'play',
+  'pause',
+  'stop',
+  'next',
+  'previous',
+  'seek',
+  'shuffle',
+  'repeat',
+] as const;
+/** `all` repeats the list (Spotify's "context"), `one` the track. */
+export const RepeatModes = ['off', 'all', 'one'] as const;
 const TransportMeta = z.strictObject({
-  /** The actions this device supports; panels hide the rest. Omitted means all. */
+  /**
+   * The actions this device supports; panels hide the rest. Omitted means play, pause, stop,
+   * next and previous; `seek`, `shuffle` and `repeat` are offered only when listed.
+   */
   actions: z.array(z.enum(TransportActionNames)).optional(),
 });
-const TransportState = z.strictObject({ state: z.enum(['playing', 'paused', 'stopped']) });
+const TransportState = z.strictObject({
+  state: z.enum(['playing', 'paused', 'stopped']),
+  /** Reported by players that shuffle. */
+  shuffle: z.boolean().optional(),
+  /** Reported by players that repeat. */
+  repeat: z.enum(RepeatModes).optional(),
+});
 const TransportActions = {
   play: NoParams,
   pause: NoParams,
   stop: NoParams,
   next: NoParams,
   previous: NoParams,
+  /** Jump to a position in the track. The playhead `clock` shows where it is. */
+  seek: z.strictObject({ ms: z.number().int().nonnegative() }),
+  shuffle: z.strictObject({ on: z.boolean() }),
+  repeat: z.strictObject({ mode: z.enum(RepeatModes) }),
 };
 
 // --- trigger: fire-and-forget (cut, auto, macro, cue) -----------------------------------------
 
 const TriggerActions = { fire: NoParams };
-
-// --- now-playing ------------------------------------------------------------------------------
-
-/** Track metadata. Position and duration live on a `clock` of kind `playhead`. */
-const NowPlayingState = z.strictObject({
-  title: z.string().optional(),
-  artist: z.string().optional(),
-  album: z.string().optional(),
-  artworkUrl: z.string().optional(),
-});
 
 // --- status: read-only text with a severity ---------------------------------------------------
 
@@ -298,6 +312,19 @@ export const AssetPath = z
     /^[A-Za-z0-9_~-][A-Za-z0-9._~-]*(\/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*$/,
     'not an asset path',
   );
+
+// --- now-playing ------------------------------------------------------------------------------
+
+/** Track metadata. Position and duration live on a `clock` of kind `playhead`. */
+const NowPlayingState = z.strictObject({
+  title: z.string().optional(),
+  artist: z.string().optional(),
+  album: z.string().optional(),
+  /** A picture on another server; prefer `image`, which panels load through Enlighten. */
+  artworkUrl: z.string().optional(),
+  /** The artwork as an asset path the driver serves (see `AssetPath`). */
+  image: AssetPath.optional(),
+});
 
 // --- sequence: a position in an ordered list ----------------------------------------------------
 
@@ -852,6 +879,9 @@ export type CapabilityActionParams<
 export type PowerStateValue = (typeof PowerStates)[number];
 export type RemoteKey = (typeof RemoteKeys)[number];
 export type ClockKind = (typeof ClockKinds)[number];
+export type RepeatMode = (typeof RepeatModes)[number];
+export type TransportState = CapabilityState<'transport'>;
+export type NowPlayingState = CapabilityState<'now-playing'>;
 export type ClockState = CapabilityState<'clock'>;
 export type SequenceState = CapabilityState<'sequence'>;
 export type SequenceItem = z.infer<typeof SequenceItem>;

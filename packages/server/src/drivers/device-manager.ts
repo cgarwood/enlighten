@@ -12,6 +12,8 @@ import {
   type DeviceConfig,
   type DeviceSecrets,
   type DeviceStatus,
+  type SignInFinish,
+  type SignInStart,
   slugify,
 } from '@enlighten/core';
 import { SYSTEM_DEVICE_ID } from '../automation/system-device.ts';
@@ -27,6 +29,7 @@ import type { StateStore } from '../state/store.ts';
 import { askConfigFields } from './config-fields.ts';
 import { DeviceProcess, type DeviceProcessOptions } from './device-process.ts';
 import type { DriverRegistry, RegisteredDriver } from './registry.ts';
+import type { SignInReply, SignInTarget } from './sign-in.ts';
 
 /** A device as the admin API shows it. Secret values are never included. */
 export interface DeviceInfo {
@@ -89,7 +92,7 @@ export interface DeviceManagerOptions {
   processOptions?: Partial<DeviceProcessOptions>;
 }
 
-export class DeviceManager {
+export class DeviceManager implements SignInTarget {
   readonly #config: ConfigStore;
   readonly #state: StateStore;
   readonly #drivers: DriverRegistry;
@@ -130,6 +133,36 @@ export class DeviceManager {
 
   /** The process that carries commands to a device, if it is running. */
   targetFor = (deviceId: string): CommandTarget | undefined => this.#running.get(deviceId);
+
+  /** Start signing a device in to its online account (see sign-in.ts). */
+  beginSignIn(id: string, start: SignInStart): Promise<SignInReply> {
+    const process = this.#signInProcess(id);
+    return 'error' in process ? Promise.resolve(process) : process.beginSignIn(start);
+  }
+
+  finishSignIn(id: string, finish: SignInFinish): Promise<SignInReply> {
+    const process = this.#signInProcess(id);
+    return 'error' in process ? Promise.resolve(process) : process.finishSignIn(finish);
+  }
+
+  #signInProcess(id: string):
+    | DeviceProcess
+    | {
+        ok: false;
+        error: { code: 'unsupported' | 'unavailable' | 'unknown_entity'; message: string };
+      } {
+    const device = this.#config.getDevice(id);
+    if (!device)
+      return { ok: false, error: { code: 'unknown_entity', message: `No device "${id}"` } };
+    if (!this.#drivers.get(device.driverId)?.manifest.signIn) {
+      return { ok: false, error: { code: 'unsupported', message: 'This device has no sign-in' } };
+    }
+    const process = this.#running.get(id);
+    if (!process) {
+      return { ok: false, error: { code: 'unavailable', message: 'Turn the device on first' } };
+    }
+    return process;
+  }
 
   list(): DeviceInfo[] {
     return this.#config.listDevices().map((d) => this.#info(d));

@@ -455,8 +455,15 @@ function finishBrowse(id: string, outcome: BrowseResult | Error): void {
   else waiting.resolve(outcome);
 }
 
-/** Read one level of a `browse` entity's tree; `path` null for the top level. */
-export function browse(entityId: string, path: string | null): Promise<BrowseResult> {
+/**
+ * Read one level of a `browse` entity's tree; `path` null for the top level. `query` searches a
+ * level that offers `search`.
+ */
+export function browse(
+  entityId: string,
+  path: string | null,
+  query?: string,
+): Promise<BrowseResult> {
   if (socket?.readyState !== WebSocket.OPEN) return Promise.reject(new Error('Not connected'));
   const id = `b${nextId++}`;
   return new Promise((resolve, reject) => {
@@ -465,7 +472,7 @@ export function browse(entityId: string, path: string | null): Promise<BrowseRes
       BROWSE_TIMEOUT_MS,
     );
     browses.set(id, { resolve, reject, timer });
-    send({ type: 'browse', id, entityId, path });
+    send({ type: 'browse', id, entityId, path, ...(query ? { query } : {}) });
   });
 }
 

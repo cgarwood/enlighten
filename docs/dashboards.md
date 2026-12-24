@@ -140,34 +140,35 @@ Keys every widget takes:
 | `confirm`                   | `true` or the question to ask before acting                        |
 | `tap`                       | an action or list of actions, replacing the widget's own           |
 | `lock`                      | `readonly` / `normal`: behaviour under service lock (not used yet) |
+| `at`, `size`                | see Layout                                                         |
 
 ¹ Its friendly name if an admin gave it one, else the driver's (see
 [Names people see](#names-people-see)).
-| `at`, `size` | see Layout |
 
 Widgets whose entity is offline turn grey with the reason; a command the device refuses
 shows its error on the widget for a few seconds.
 
-| Type            | Slots (capabilities)                                                               | Own keys                                                                                       |
-| --------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `group`         | —                                                                                  | `widgets`, `columns` (default 1), `rows`, `gap`, `card`, `tabs`, `defaults`                    |
-| `label`         | `target` (any)                                                                     | `text`, `size` (sm/md/lg/xl), `align`                                                          |
-| `button`        | `target` (trigger, switch, power, mute, source-select)                             | `option`, `active`, `variant` (solid/soft/outline/stripe), `compact`                           |
-| `toggle`        | `target` (mute, power, switch)                                                     | `on_label`, `off_label`, `on_icon`, `off_icon`                                                 |
-| `fader`         | `level`, `meter`                                                                   | `orientation`, `min`, `max`, `touch` (relative/jump), `scale` (dlive/none), `meter`, `readout` |
-| `channel-strip` | `level`, `mute`, `meter`; `battery`, `rf`, `pack` (sensors, only through `bind`)   | as `fader`, plus `low_battery` (default 20)                                                    |
-| `source-picker` | `select` (source-select)                                                           | `options` (ids or `{id, label, icon, visibility}`), `columns`, `tone`, `compact`               |
-| `status`        | `target` (status, sensor, power, switch, transport, run)                           | `text`, `severity` (ok/warning/error)                                                          |
-| `clock`         | `clock`                                                                            | `format` (auto/mm:ss/h:mm:ss), `controls`, `compact`                                           |
-| `light`         | `level`, `power` (power or switch)                                                 | `label`, `levels` (% list, `{value, label}` items, or `false`)                                 |
-| `preset`        | `run` (run)                                                                        | `steps`, `page`, `note`, `open_label`                                                          |
-| `now-playing`   | `track` (now-playing), `transport`, `clock` (playhead), `playlist` (source-select) | `playlists`                                                                                    |
-| `slide-grid`    | `sequence` (sequence)                                                              | `columns`, `show` (image/text/both), `controls`, `sections`, `follow`                          |
-| `cue-list`      | `sequence` (sequence)                                                              | `controls`, `numbers`, `search`, `follow`                                                      |
-| `browser`       | `browse` (browse)                                                                  | `root`, `columns`, `search`                                                                    |
-| `message`       | `message` (message)                                                                | `suggestions` (values by field name)                                                           |
-| `text-entry`    | `text` (text)                                                                      | `placeholder`, `presets`, `clear` (default true)                                               |
-| `live-button`   | `button` (button)                                                                  | `hold`                                                                                         |
+| Type            | Slots (capabilities)                                                                                                                                | Own keys                                                                                       |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `group`         | —                                                                                                                                                   | `widgets`, `columns` (default 1), `rows`, `gap`, `card`, `tabs`, `defaults`                    |
+| `label`         | `target` (any)                                                                                                                                      | `text`, `size` (sm/md/lg/xl), `align`                                                          |
+| `button`        | `target` (trigger, switch, power, mute, source-select)                                                                                              | `option`, `active`, `variant` (solid/soft/outline/stripe), `compact`                           |
+| `toggle`        | `target` (mute, power, switch)                                                                                                                      | `on_label`, `off_label`, `on_icon`, `off_icon`                                                 |
+| `fader`         | `level`, `meter`                                                                                                                                    | `orientation`, `min`, `max`, `touch` (relative/jump), `scale` (dlive/none), `meter`, `readout` |
+| `channel-strip` | `level`, `mute`, `meter`; `battery`, `rf`, `pack` (sensors, only through `bind`)                                                                    | as `fader`, plus `low_battery` (default 20)                                                    |
+| `source-picker` | `select` (source-select)                                                                                                                            | `options` (ids or `{id, label, icon, visibility}`), `columns`, `tone`, `compact`               |
+| `status`        | `target` (status, sensor, power, switch, transport, run)                                                                                            | `text`, `severity` (ok/warning/error)                                                          |
+| `clock`         | `clock`                                                                                                                                             | `format` (auto/mm:ss/h:mm:ss), `controls`, `compact`                                           |
+| `light`         | `level`, `power` (power or switch)                                                                                                                  | `label`, `levels` (% list, `{value, label}` items, or `false`)                                 |
+| `preset`        | `run` (run)                                                                                                                                         | `steps`, `page`, `note`, `open_label`                                                          |
+| `now-playing`   | `track` (now-playing), `transport`, `clock` (playhead), `playlist` (source-select); `volume` (level), `output` (source-select, only through `bind`) | `layout` (card/bar), `playlists`, `volume`, `note`                                             |
+| `slide-grid`    | `sequence` (sequence)                                                                                                                               | `columns`, `show` (image/text/both), `controls`, `sections`, `follow`                          |
+| `cue-list`      | `sequence` (sequence)                                                                                                                               | `controls`, `numbers`, `search`, `follow`                                                      |
+| `browser`       | `browse` (browse)                                                                                                                                   | `root`, `columns`, `search`                                                                    |
+| `music-library` | `browse` (browse)                                                                                                                                   | `sources` (`{entity, title?}` list), `search` (default true)                                   |
+| `message`       | `message` (message)                                                                                                                                 | `suggestions` (values by field name)                                                           |
+| `text-entry`    | `text` (text)                                                                                                                                       | `placeholder`, `presets`, `clear` (default true)                                               |
+| `live-button`   | `button` (button)                                                                                                                                   | `hold`                                                                                         |
 
 `slide-grid`, `cue-list` and `browser` are the presentation remote, styled after the
 ProPresenter mockup. `slide-grid` shows a sequence's items as pictures (ProPresenter `slides`),
@@ -181,6 +182,21 @@ pictures as tiles when the items have them. `root` starts it at a path the devic
 stops "back" there. `search` adds a box that filters either list. `message` fills in an
 audience message's fields and shows or hides it; `text-entry` shows a text such as a stage
 message, and a tap on one of its `presets` puts it in the box to show.
+
+`now-playing` shows the track, artist and artwork with play/pause and next/previous, and a
+progress bar from the playhead clock that seeks when dragged (if the transport lists `seek`).
+`layout: bar` is the music page's wide transport bar: it adds shuffle and repeat (when the
+transport lists them), a volume fader (`volume: true`, or a `volume` slot bound to another
+entity), "Playing on" with the output to choose from (`output`, e.g. Spotify's devices), and a
+`note` such as "Music channel on the desk". On a narrow screen it stacks.
+
+`music-library` is the music browser, styled after the music mockup: a tab for each of its
+`sources` (any `browse` entity in the [music shape](driver-interface.md#music-libraries), such
+as Spotify, ProPresenter's `audio-library` or the simulator's player), the source's playlists
+down the side, and the open playlist's tracks with the playing one lit. A tap on a track plays
+it within its playlist; the playlist's own button plays it from the start. `search` (when the
+source can search) shows playlists and songs that match. On a narrow screen it shows one side
+at a time. Pair it with a `now-playing` bar for the transport.
 
 `live-button` is a [Companion](../drivers/companion/README.md) button drawn as Companion draws it,
 following its text and colours. A tap presses and releases it; with `hold: true` it goes down on

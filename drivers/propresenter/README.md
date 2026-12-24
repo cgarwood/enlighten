@@ -52,6 +52,9 @@ names and colours, and the live one. A panel taps an item to go to it (`go { ind
 driver refuses if the item at that index is no longer the one the panel saw. The `library`,
 `playlists`, `media-library` and `audio-library` entities are read on demand with `browse` and
 fired with `browse.fire`, so a big library is never pushed to every panel.
+`audio-library` follows the [music shape](../../docs/driver-interface.md#music-libraries), so
+the `music-library` widget can show it: each file's artist and length, the one playing lit,
+search across every audio playlist, and firing a playlist plays its first file.
 
 Slide and media thumbnails are served through the server at
 `/api/devices/<device>/assets/<path>`, from `GET /v1/presentation/{uuid}/thumbnail/{i}` and

@@ -15,6 +15,8 @@ import type {
   LocalBrowseRequest,
   LocalCommand,
   LogLevel,
+  SignInFinish,
+  SignInStart,
 } from '@enlighten/core';
 
 /** Server → child. */
@@ -31,6 +33,9 @@ export type ParentMessage =
   | { t: 'command'; id: number; command: LocalCommand }
   | { t: 'browse'; id: number; request: LocalBrowseRequest }
   | { t: 'asset'; id: number; path: string }
+  /** Start or finish signing in to the device's online account (see `signIn` in the manifest). */
+  | { t: 'sign-in'; id: number; step: 'begin'; start: SignInStart }
+  | { t: 'sign-in'; id: number; step: 'finish'; finish: SignInFinish }
   /**
    * Ask for the settings form of a driver with `dynamicConfig`. With `load`, a process that was
    * never started loads the driver just to answer this; the driver is not initialised.
@@ -62,6 +67,7 @@ export type ChildMessage =
   | { t: 'browse-result'; id: number; result: BrowseOutcome }
   | { t: 'asset-result'; id: number; result: AssetOutcome }
   | { t: 'config-fields-result'; id: number; result: ConfigFieldsOutcome }
+  | { t: 'sign-in-result'; id: number; result: SignInOutcome }
   | { t: 'pong' }
   | { t: 'stopped' };
 
@@ -75,3 +81,6 @@ export type ConfigFieldsOutcome =
 /** An asset as it crosses IPC: the bytes as base64, since the channel carries JSON. */
 export type AssetOutcome =
   { ok: true; contentType: string; data: string } | { ok: false; error: CommandError };
+
+/** A sign-in step's answer: the page to open when beginning, nothing when finishing. */
+export type SignInOutcome = { ok: true; url?: string } | { ok: false; error: CommandError };

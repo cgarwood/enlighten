@@ -22,6 +22,7 @@ import {
 } from 'reka-ui';
 import { computed, onMounted, ref, watch } from 'vue';
 import ConfigForm from '../components/admin/ConfigForm.vue';
+import SignInPanel from '../components/admin/SignInPanel.vue';
 import { ApiError, api, type DeviceInfo } from '../lib/api.ts';
 import { live } from '../lib/live.ts';
 
@@ -348,6 +349,14 @@ const buttonClass = 'h-11 rounded-lg px-4 font-semibold';
               </button>
             </div>
             <p v-else class="text-sm text-ink-400">Loading the settings…</p>
+            <SignInPanel
+              v-if="driver?.signIn && fields"
+              :device="editing"
+              :label="driver.signIn.label"
+              :help="driver.signIn.help"
+              :status="editing ? statusOf(editing) : undefined"
+              @signed-in="load"
+            />
             <p v-if="formError" class="text-sm text-live">{{ formError }}</p>
             <div class="mt-2 flex justify-end gap-2">
               <DialogClose :class="[buttonClass, 'bg-ink-700']">Cancel</DialogClose>

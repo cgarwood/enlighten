@@ -30,6 +30,7 @@ import type {
   ChildMessage,
   ConfigFieldsOutcome,
   ParentMessage,
+  SignInOutcome,
   TelemetryItem,
 } from './ipc.ts';
 
@@ -119,6 +120,9 @@ export class DriverHost {
         return;
       case 'asset':
         this.#send({ t: 'asset-result', id: message.id, result: await this.#asset(message.path) });
+        return;
+      case 'sign-in':
+        this.#send({ t: 'sign-in-result', id: message.id, result: await this.#signIn(message) });
         return;
       case 'config-fields':
         this.#send({
@@ -378,6 +382,28 @@ export class DriverHost {
       return { ok: true, result: await instance.handleBrowse(request) };
     } catch (error) {
       return { ok: false, error: this.#failure('Browse', error) };
+    }
+  }
+
+  /** Works whether or not the device is connected: a device may need signing in to connect. */
+  async #signIn(message: Extract<ParentMessage, { t: 'sign-in' }>): Promise<SignInOutcome> {
+    const instance = this.#instance;
+    if (!instance || this.#phase === 'stopping' || this.#phase === 'failed') {
+      return { ok: false, error: { code: 'unavailable', message: 'The driver is not running' } };
+    }
+    try {
+      if (message.step === 'begin') {
+        if (!instance.beginSignIn)
+          throw new DriverError('unsupported', 'This driver has no sign-in');
+        const { url } = await instance.beginSignIn(message.start);
+        return { ok: true, url };
+      }
+      if (!instance.finishSignIn)
+        throw new DriverError('unsupported', 'This driver has no sign-in');
+      await instance.finishSignIn(message.finish);
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: this.#failure('Signing in', error) };
     }
   }
 

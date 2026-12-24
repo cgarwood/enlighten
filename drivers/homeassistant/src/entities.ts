@@ -549,7 +549,10 @@ export function serviceCallFor(hass: HassState, command: LocalCommand): ServiceC
         next: 'media_next_track',
         previous: 'media_previous_track',
       } as const;
-      return call(services[command.action]);
+      if (!Object.hasOwn(services, command.action)) {
+        throw new DriverError('unsupported', `Can't ${command.action} this from Enlighten yet`);
+      }
+      return call(services[command.action as keyof typeof services]);
     }
 
     case 'source-select': {

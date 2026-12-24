@@ -80,6 +80,31 @@ export interface DriverManifest {
    * code that can't work the usual way, such as a Companion module.
    */
   managesConnection?: boolean;
+  /**
+   * The device signs in to an online account in the admin's browser (OAuth), as Spotify does.
+   * Admin › Devices then offers a sign-in button; the driver implements `beginSignIn` and
+   * `finishSignIn`.
+   */
+  signIn?: {
+    /** The button, e.g. "Sign in to Spotify". */
+    label: string;
+    /** What to set up first, shown beside the button. */
+    help?: string;
+  };
+}
+
+/** Starting a sign-in: where the account's site sends the browser back to, and the check. */
+export interface SignInStart {
+  /** A loopback address on the server, e.g. `http://127.0.0.1:3000/api/sign-in/callback`. */
+  redirectUri: string;
+  /** A one-time value to put in the address; it comes back in the redirect. */
+  state: string;
+}
+
+/** Finishing a sign-in, with the address the browser was sent back to. */
+export interface SignInFinish extends SignInStart {
+  /** The whole redirect address, with its `code` (or `error`) and `state`. */
+  url: string;
 }
 
 /** What a driver can tell the server. Every call is cheap and never throws. */
@@ -186,6 +211,19 @@ export interface DriverInstance {
    * a slide thumbnail. Throw `DriverError('not_found', ...)` when there is none.
    */
   fetchAsset?(path: string): Promise<DriverAsset>;
+
+  /**
+   * Start signing in, for a driver whose manifest has `signIn`: return the address of the
+   * account's sign-in page. May be called whether or not the device is connected, and must not
+   * change anything yet.
+   */
+  beginSignIn?(start: SignInStart): Promise<{ url: string }>;
+
+  /**
+   * Finish signing in from the redirect address: exchange the code, keep the token with
+   * `ctx.saveConfig` and start using it. Throw a `DriverError` the admin can read when it fails.
+   */
+  finishSignIn?(finish: SignInFinish): Promise<void>;
 
   /**
    * The events automations are watching for changed. Called after every successful `init`

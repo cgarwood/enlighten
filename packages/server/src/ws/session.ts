@@ -168,7 +168,7 @@ export class ClientSession {
 
       case 'browse': {
         const result = await this.#router.browse(
-          { entityId: message.entityId, path: message.path },
+          { entityId: message.entityId, path: message.path, query: message.query },
           { kind: 'client', connectionId: this.id, ...(this.#actor ? { actor: this.#actor } : {}) },
         );
         this.#send(
