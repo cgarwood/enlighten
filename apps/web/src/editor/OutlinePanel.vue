@@ -4,7 +4,7 @@
  * Clicking selects; widgets that come from a shared file or a template say so.
  */
 import { computed } from 'vue';
-import { includeTarget, isInclude, type WidgetConfig } from '@enlighten/core/dashboard';
+import { includeTarget, isInclude, resolveRef, type WidgetConfig } from '@enlighten/core/dashboard';
 import DashIcon from '../dashboard/DashIcon.vue';
 import { useEditor } from './context.ts';
 import { humanize } from './fields.ts';
@@ -31,6 +31,15 @@ function valueAt(loc: Loc): unknown {
   for (const k of loc.path)
     node = isMap(node) || Array.isArray(node) ? (node as RawMap)[k as string] : undefined;
   return node;
+}
+
+/** The name an entity reference shows on panels (its friendly name, else the driver's). */
+function entityName(ref: unknown): string {
+  const refs = editor.dashboard.value?.refs;
+  if (typeof ref !== 'string' || !refs || ref.includes('{{')) return '';
+  const resolved = resolveRef(ref, refs);
+  if (!resolved.ok) return '';
+  return editor.entities.value.find((e) => e.id === resolved.id)?.name ?? '';
 }
 
 /** The widgets as written (so broken ones are listed too), includes followed. */
@@ -87,7 +96,11 @@ const rows = computed<Row[]>(() => {
       out.push({
         key,
         depth,
-        label: title || name || humanize(typeof value.use === 'string' ? value.use : type),
+        label:
+          title ||
+          name ||
+          entityName(value.entity) ||
+          humanize(typeof value.use === 'string' ? value.use : type),
         type,
         shared: at.file !== editor.dashboardFile.value,
         template: typeof value.use === 'string' ? value.use : undefined,

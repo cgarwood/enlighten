@@ -39,6 +39,7 @@ const links = computed(() => [
         { to: '/admin/dashboards', label: 'Dashboard config' },
         { to: '/admin/automations', label: 'Automations' },
         { to: '/admin/devices', label: 'Devices' },
+        { to: '/admin/entities', label: 'Entities' },
         { to: '/admin/panels', label: 'Panels' },
         { to: '/admin/users', label: 'Users' },
       ]

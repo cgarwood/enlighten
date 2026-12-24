@@ -253,13 +253,21 @@ const buttonClass = 'h-11 rounded-lg px-4 font-semibold';
     <ul class="divide-y divide-ink-700 rounded-xl border border-ink-700 bg-ink-850">
       <li v-if="devices.length === 0" class="p-6 text-center text-ink-400">No devices yet.</li>
       <li v-for="device in devices" :key="device.id" class="flex items-center gap-4 p-4">
-        <button type="button" class="min-w-0 flex-1 text-left" @click="startEdit(device)">
-          <span class="block truncate font-semibold">{{ device.label }}</span>
+        <div class="min-w-0 flex-1">
+          <button type="button" class="block w-full text-left" @click="startEdit(device)">
+            <span class="block truncate font-semibold">{{ device.label }}</span>
+          </button>
           <span class="block truncate text-sm text-ink-400">
-            {{ device.driverName }} · {{ device.entityCount }} entities
+            {{ device.driverName }} ·
+            <RouterLink
+              :to="{ path: '/admin/entities', query: { device: device.id } }"
+              class="underline decoration-ink-600 underline-offset-2 hover:text-ink-100"
+            >
+              {{ device.entityCount }} entities
+            </RouterLink>
             <template v-if="statusOf(device).message"> · {{ statusOf(device).message }}</template>
           </span>
-        </button>
+        </div>
         <span
           class="rounded-full px-2.5 py-1 text-xs font-semibold"
           :class="STATUS[statusOf(device).status].tone"

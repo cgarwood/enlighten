@@ -108,6 +108,11 @@ export type ServerMessage =
   /** Config in the config folder (dashboards, automations) changed: refetch what is shown. */
   | { type: 'dashboards-changed'; configVersion: string }
   /**
+   * An admin changed friendly names or zones. Subscribed entities arrive again as `entities`
+   * upserts; this tells pages that list stored labels (Admin › Entities, editors) to refetch.
+   */
+  | { type: 'entity-labels-changed' }
+  /**
    * Whether the service lock applies to this connection: sent to panels after `welcome` and
    * whenever it changes. A locked panel's commands are refused, except for allowed entities.
    */

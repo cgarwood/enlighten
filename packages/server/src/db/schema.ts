@@ -1,4 +1,4 @@
-import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import type { DeviceConfig, DeviceSecrets, UserRole } from '@enlighten/core';
 
 export const devices = sqliteTable('devices', {
@@ -64,6 +64,31 @@ export const panels = sqliteTable('panels', {
   lastSeenAt: integer('last_seen_at'),
 });
 
+/** Rooms and zones an admin groups entities into, in their order. */
+export const zones = sqliteTable('zones', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  position: integer('position').notNull(),
+});
+
+/**
+ * Friendly names and zones of entities, by device id and entity key: entity ids contain the
+ * device's id, not its label, so a renamed device keeps them. Kept while the device is offline;
+ * removed with the device.
+ */
+export const entityLabels = sqliteTable(
+  'entity_labels',
+  {
+    deviceId: text('device_id')
+      .notNull()
+      .references(() => devices.id, { onDelete: 'cascade' }),
+    entityKey: text('entity_key').notNull(),
+    name: text('name'),
+    zoneId: text('zone_id').references(() => zones.id, { onDelete: 'set null' }),
+  },
+  (table) => [primaryKey({ columns: [table.deviceId, table.entityKey] })],
+);
+
 /** Each entry runs once, in order; `PRAGMA user_version` records how many have run. */
 export const MIGRATIONS: string[] = [
   `CREATE TABLE devices (
@@ -112,4 +137,17 @@ export const MIGRATIONS: string[] = [
    );`,
   `ALTER TABLE devices ADD COLUMN former_names TEXT NOT NULL DEFAULT '[]';`,
   `ALTER TABLE panels ADD COLUMN former_names TEXT NOT NULL DEFAULT '[]';`,
+  `CREATE TABLE zones (
+     id TEXT PRIMARY KEY,
+     name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+     position INTEGER NOT NULL
+   );
+   CREATE TABLE entity_labels (
+     device_id TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+     entity_key TEXT NOT NULL,
+     name TEXT,
+     zone_id TEXT REFERENCES zones(id) ON DELETE SET NULL,
+     PRIMARY KEY (device_id, entity_key)
+   );
+   CREATE INDEX entity_labels_zone_id ON entity_labels(zone_id);`,
 ];

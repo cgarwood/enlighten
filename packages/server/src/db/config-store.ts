@@ -16,6 +16,7 @@ import {
   type DeviceSecrets,
   type NamedId,
 } from '@enlighten/core';
+import { EntityLabelStore, MAX_NAME_LENGTH } from './entity-labels.ts';
 import { MIGRATIONS, deviceSecrets, devices, settings } from './schema.ts';
 
 export interface DeviceRecord {
@@ -72,6 +73,26 @@ export const ConfigExportSchema = z.strictObject({
       secretsSet: z.array(z.string()).optional(),
     }),
   ),
+  /** Rooms and zones, in order. Files from before they existed have none. */
+  zones: z
+    .array(
+      z.strictObject({
+        id: z.string().regex(SEGMENT_PATTERN),
+        name: z.string().trim().min(1).max(MAX_NAME_LENGTH),
+      }),
+    )
+    .optional(),
+  /** Friendly names and zones of entities, by device id and entity key. */
+  entities: z
+    .array(
+      z.strictObject({
+        device: z.string().regex(SEGMENT_PATTERN),
+        key: z.string().regex(SEGMENT_PATTERN),
+        name: z.string().trim().min(1).max(MAX_NAME_LENGTH).optional(),
+        zone: z.string().regex(SEGMENT_PATTERN).optional(),
+      }),
+    )
+    .optional(),
 });
 export type ConfigExport = z.infer<typeof ConfigExportSchema>;
 
@@ -96,6 +117,8 @@ export interface ConfigStoreOptions {
 export class ConfigStore {
   readonly #sqlite: Database.Database;
   readonly #db: BetterSQLite3Database;
+  /** Friendly names and zones of entities. */
+  readonly labels: EntityLabelStore;
 
   constructor(options: ConfigStoreOptions) {
     if (options.path !== ':memory:') mkdirSync(dirname(options.path), { recursive: true });
@@ -104,6 +127,7 @@ export class ConfigStore {
     this.#sqlite.pragma('foreign_keys = ON');
     this.#migrate();
     this.#db = drizzle(this.#sqlite);
+    this.labels = new EntityLabelStore(this.#db);
     this.#seedSettings(options.defaultSettings);
   }
 
@@ -255,6 +279,13 @@ export class ConfigStore {
           ...(options.includeSecrets ? { secrets } : secretsSet.length > 0 ? { secretsSet } : {}),
         };
       }),
+      zones: this.labels.listZones(),
+      entities: this.labels.list().map((label) => ({
+        device: label.deviceId,
+        key: label.key,
+        ...(label.name ? { name: label.name } : {}),
+        ...(label.zone ? { zone: label.zone } : {}),
+      })),
     };
   }
 
@@ -263,9 +294,13 @@ export class ConfigStore {
    * to them keep working. The room settings are kept unless `restoreSettings` is set, so a
    * room's setup can be cloned into another room's instance. A device the export gives no
    * secrets for keeps the ones stored here, if it is the same device with the same driver.
+   * Zones and friendly names are replaced by the file's; a file from before they existed keeps
+   * those of the devices it still has.
    */
   importConfig(data: ConfigExport, options: { restoreSettings: boolean }): void {
     const now = Date.now();
+    // Removing the devices removes their labels; a file without labels keeps those stored here.
+    const labelsBefore = this.labels.list();
     this.#db.transaction((tx) => {
       const stored = new Map(
         this.listDevices().map((d) => [
@@ -292,6 +327,24 @@ export class ConfigStore {
         tx.insert(deviceSecrets)
           .values({ deviceId: device.id, secrets: device.secrets ?? kept })
           .run();
+      }
+      const deviceIds = new Set(data.devices.map((d) => d.id));
+      if (data.entities || data.zones) {
+        this.labels.replaceAll(
+          tx,
+          {
+            zones: data.zones ?? [],
+            labels: (data.entities ?? []).map(({ device, key, name, zone }) => ({
+              deviceId: device,
+              key,
+              ...(name ? { name } : {}),
+              ...(zone ? { zone } : {}),
+            })),
+          },
+          deviceIds,
+        );
+      } else {
+        this.labels.restore(tx, labelsBefore, deviceIds);
       }
       if (options.restoreSettings) {
         tx.insert(settings)

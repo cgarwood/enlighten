@@ -71,6 +71,8 @@ interface LiveState {
   failures: Map<string, CommandFailure>;
   /** Goes up each time the server says dashboard config changed. */
   dashboardsVersion: number;
+  /** Goes up each time an admin changes friendly names or zones. */
+  labelsVersion: number;
   /** Whether the service lock holds this panel (people are never held). */
   serviceLock: { locked: boolean; since: number | undefined };
 }
@@ -84,6 +86,7 @@ const state = reactive<LiveState>({
   pending: new Map(),
   failures: new Map(),
   dashboardsVersion: 0,
+  labelsVersion: 0,
   serviceLock: { locked: false, since: undefined },
 });
 
@@ -361,6 +364,9 @@ function receive(message: ServerMessage): void {
     case 'dashboards-changed':
       configVersion = message.configVersion;
       state.dashboardsVersion++;
+      return;
+    case 'entity-labels-changed':
+      state.labelsVersion++;
       return;
     case 'lock':
       state.serviceLock = { locked: message.locked, since: message.since };

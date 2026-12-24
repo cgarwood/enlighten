@@ -303,6 +303,24 @@ export class DeviceManager {
         problems.push(`${device.label || device.id}: "${field}" ${error}`);
       }
     }
+    const zoneIds = new Set<string>();
+    const zoneNames = new Set<string>();
+    for (const zone of data.zones ?? []) {
+      if (zoneIds.has(zone.id)) problems.push(`two zones have the id "${zone.id}"`);
+      if (zoneNames.has(zone.name.toLowerCase())) problems.push(`two zones are "${zone.name}"`);
+      zoneIds.add(zone.id);
+      zoneNames.add(zone.name.toLowerCase());
+    }
+    const labelled = new Set<string>();
+    for (const entity of data.entities ?? []) {
+      const id = `${entity.device}/${entity.key}`;
+      if (labelled.has(id)) problems.push(`entity "${id}" is named twice`);
+      labelled.add(id);
+      if (!seen.has(entity.device)) problems.push(`entity "${id}" is on no device in the file`);
+      if (entity.zone && !zoneIds.has(entity.zone)) {
+        problems.push(`entity "${id}" is in zone "${entity.zone}", which isn't in the file`);
+      }
+    }
     if (problems.length > 0) {
       throw new DeviceError(400, `The export can't be used: ${problems.join('; ')}`);
     }

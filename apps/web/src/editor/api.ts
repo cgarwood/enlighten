@@ -68,7 +68,12 @@ export interface HistoryEntry {
 export interface EntityInfo {
   id: string;
   key: string;
+  /** The friendly name an admin gave it, else the driver's. */
   name: string;
+  /** The driver's name, when a friendly name replaces it. */
+  driverName?: string;
+  /** Its room or zone. */
+  zone?: { id: string; name: string };
   device: string;
   deviceLabel: string;
   capabilities: string[];

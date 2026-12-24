@@ -14,6 +14,7 @@ import {
   validateCapabilityEvent,
   isStatefulCapability,
   isTelemetryCapability,
+  labelDefinition,
   makeEntityId,
   validateCapabilityState,
   validateLocalEntityDefinition,
@@ -23,6 +24,7 @@ import {
   type DeviceStatus,
   type EntityDefinition,
   type EntityId,
+  type EntityLabel,
   type EntitySnapshot,
   type EntityState,
   type EventCapabilityType,
@@ -56,6 +58,9 @@ export type StoreEvent =
 export type StoreListener = (event: StoreEvent) => void;
 
 interface EntityRecord {
+  /** As the driver gave it. */
+  base: EntityDefinition;
+  /** As clients see it: with the admin's friendly name and zone. */
   definition: EntityDefinition;
   state: EntityState;
   /** Set by the driver to take one entity offline while the device is connected. */
@@ -102,6 +107,8 @@ export class StateStore {
   /** Event watches by device, then by a token per `watch` call. */
   readonly #watches = new Map<string, Map<symbol, Watch>>();
   readonly #watchesChanged = new Set<string>();
+  /** Friendly names and zones, by `deviceId/key`. */
+  #labels: ReadonlyMap<string, EntityLabel> = new Map();
 
   constructor(namespace: Namespace, log: Logger = silentLogger) {
     this.#namespace = namespace;
@@ -125,6 +132,26 @@ export class StateStore {
   get(entityId: string): EntitySnapshot | undefined {
     const record = this.#entities.get(entityId as EntityId);
     return record && snapshotOf(record);
+  }
+
+  /**
+   * Replace the friendly names and zones (by `deviceId/key`). Entities whose name or zone
+   * changes are sent again as `entities` upserts.
+   */
+  setLabels(labels: ReadonlyMap<string, EntityLabel>): void {
+    this.#labels = labels;
+    const upsert: EntitySnapshot[] = [];
+    for (const record of this.#entities.values()) {
+      const definition = this.#labelled(record.base);
+      if (isDeepStrictEqual(definition, record.definition)) continue;
+      record.definition = definition;
+      upsert.push(snapshotOf(record));
+    }
+    if (upsert.length > 0) this.#emit({ type: 'entities', upsert, remove: [] });
+  }
+
+  #labelled(base: EntityDefinition): EntityDefinition {
+    return labelDefinition(base, this.#labels.get(`${base.deviceId}/${base.key}`));
   }
 
   /** Snapshots of the selected entities that exist; unknown ids are skipped. */
@@ -189,8 +216,9 @@ export class StateStore {
         remove.push(id);
       }
     }
-    for (const [id, definition] of next) {
+    for (const [id, base] of next) {
       const existing = this.#entities.get(id);
+      const definition = this.#labelled(base);
       if (existing && isDeepStrictEqual(existing.definition, definition)) continue;
 
       const state: EntityState = {};
@@ -203,6 +231,7 @@ export class StateStore {
       }
       const override = existing?.override;
       const record: EntityRecord = {
+        base,
         definition,
         state,
         override,

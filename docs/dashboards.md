@@ -47,6 +47,21 @@ takes them. Two devices can't have the same name. A widget whose reference names
 Point aliases at devices once in `entities.yaml` and use only aliases on dashboards: moving a
 room from the simulator to real gear, or swapping a device, then means editing one file.
 
+### Names people see
+
+Aliases are short names for config; panels never show them. Where a widget shows an entity's
+name, the first of these wins:
+
+1. the widget's own `title` (or label);
+2. the entity's **friendly name**, set under **Admin › Entities** ("Pastor mic");
+3. the name the driver gives it ("Input 3").
+
+Friendly names live in the server's database, not in the config folder, so every dashboard,
+automation progress screen and log uses the same one, and renaming a device keeps them. The same
+page puts entities into **rooms or zones** (Stage, Booth, Lobby); the editor's entity pickers list
+entities by zone, and match what is typed against friendly names, driver names and zones. In
+templates, an entity's `name` is the name it shows.
+
 ## Dashboard file
 
 ```yaml
@@ -115,7 +130,7 @@ Keys every widget takes:
 | `id`                        | optional, stable; generated from the position if absent            |
 | `entity`                    | the entity its slots use (see each type)                           |
 | `bind`                      | `{ slot: entity }` for slots that use another entity               |
-| `title`, `subtitle`, `icon` | dynamic; title defaults to the entity's name where it makes sense  |
+| `title`, `subtitle`, `icon` | dynamic; title defaults to the entity's name where it makes sense¹ |
 | `color`                     | dynamic; the widget's accent (`--c`), e.g. `$c-audio`              |
 | `background`, `class`       | dynamic; on the widget's card                                      |
 | `style`                     | `{ css-property: dynamic value }` on the widget's card             |
@@ -125,7 +140,10 @@ Keys every widget takes:
 | `confirm`                   | `true` or the question to ask before acting                        |
 | `tap`                       | an action or list of actions, replacing the widget's own           |
 | `lock`                      | `readonly` / `normal`: behaviour under service lock (not used yet) |
-| `at`, `size`                | see Layout                                                         |
+
+¹ Its friendly name if an admin gave it one, else the driver's (see
+[Names people see](#names-people-see)).
+| `at`, `size` | see Layout |
 
 Widgets whose entity is offline turn grey with the reason; a command the device refuses
 shows its error on the widget for a few seconds.

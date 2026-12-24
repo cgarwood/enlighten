@@ -8,7 +8,8 @@ Licensed under the [Apache License 2.0](LICENSE).
 
 > Status: early development. There is a server, six drivers (simulator, Blackmagic Videohub,
 > Blackmagic ATEM, ProPresenter, Allen & Heath dLive, Home Assistant), one fixed operator panel, sign-in with admin and technician roles, wall-panel
-> adoption, and admin pages for devices, panels and users. Dashboards come next.
+> adoption, and admin pages for devices, entities (friendly names and zones), panels and users.
+> Dashboards come next.
 
 ## Requirements
 

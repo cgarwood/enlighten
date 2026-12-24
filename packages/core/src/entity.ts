@@ -32,10 +32,59 @@ export interface LocalEntityDefinition {
   image?: string;
 }
 
-/** An entity as the server and clients see it. */
+/** A room or zone an admin groups entities into ("Stage", "Booth"), in the order they set. */
+export interface Zone {
+  id: string;
+  name: string;
+}
+
+/**
+ * An entity as the server and clients see it. `name` is the name to show: the friendly name an
+ * admin gave it (Admin › Entities), else the driver's.
+ */
 export interface EntityDefinition extends LocalEntityDefinition {
   id: EntityId;
   deviceId: string;
+  /** The driver's own name for it; present only when a friendly name replaces `name`. */
+  driverName?: string;
+  /** The room or zone an admin put it in. */
+  zone?: Zone;
+}
+
+/** What an admin set for one entity: a friendly name, a zone, or both. */
+export interface EntityLabel {
+  name?: string;
+  zone?: Zone;
+}
+
+/** One row of Admin › Entities: an entity the server knows now, or one with a stored label. */
+export interface EntityListing {
+  id: EntityId;
+  deviceId: string;
+  deviceLabel: string;
+  key: string;
+  /** The driver's name; absent if the device hasn't reported the entity since the server started. */
+  driverName?: string;
+  /** The friendly name, if one is set. */
+  name?: string;
+  /** The zone's id, if it has one. */
+  zone?: string;
+  capabilities: string[];
+  /** Whether its device reports it now. Labels stay while a device is offline. */
+  reported: boolean;
+}
+
+/** Apply an admin's label to a definition as the driver gave it. */
+export function labelDefinition(
+  definition: EntityDefinition,
+  label: EntityLabel | undefined,
+): EntityDefinition {
+  if (!label?.name && !label?.zone) return definition;
+  return {
+    ...definition,
+    ...(label.name ? { name: label.name, driverName: definition.name } : {}),
+    ...(label.zone ? { zone: { id: label.zone.id, name: label.zone.name } } : {}),
+  };
 }
 
 /** The live state of each stateful capability. A capability is absent until first reported. */

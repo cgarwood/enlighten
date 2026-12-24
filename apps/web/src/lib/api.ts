@@ -6,12 +6,14 @@ import type {
   DeviceStatus,
   DeviceUse,
   DriverManifest,
+  EntityListing,
   InstalledModule,
   PairingStatus,
   PanelInfo,
   PendingPairing,
   UserInfo,
   UserRole,
+  Zone,
 } from '@enlighten/core';
 import type { HelpGuide, Issue, ResolvedDashboard } from '@enlighten/core/dashboard';
 
@@ -139,6 +141,16 @@ export const api = {
   ) => request<DeviceInfo>('PUT', `/api/devices/${id}`, body),
   deviceUsage: (id: string) => request<DeviceUse[]>('GET', `/api/devices/${id}/usage`),
   deleteDevice: (id: string) => request<void>('DELETE', `/api/devices/${id}`),
+
+  /** Every entity with its friendly name and zone, and the zones in order. */
+  entities: () => request<{ zones: Zone[]; entities: EntityListing[] }>('GET', '/api/entities'),
+  /** `null` or `""` clears the name or zone; a part left out stays as it is. */
+  setEntityLabel: (id: string, body: { name?: string | null; zone?: string | null }) =>
+    request<unknown>('PUT', `/api/entities/${encodeURIComponent(id)}`, body),
+  createZone: (name: string) => request<Zone>('POST', '/api/zones', { name }),
+  renameZone: (id: string, name: string) => request<Zone>('PUT', `/api/zones/${id}`, { name }),
+  removeZone: (id: string) => request<void>('DELETE', `/api/zones/${id}`),
+  orderZones: (ids: string[]) => request<Zone[]>('POST', '/api/zones/order', { ids }),
 
   /** One help topic, as the guide of a step someone does by hand. */
   helpGuide: (topic: string) =>

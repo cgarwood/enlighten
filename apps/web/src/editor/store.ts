@@ -34,6 +34,7 @@ import {
 } from '@enlighten/core/dashboard';
 import type { Spot } from '../dashboard/editing.ts';
 import { editorApi, type DraftFile, type EntityInfo, type Workspace } from './api.ts';
+import { live } from '../lib/live.ts';
 
 export type Loc = FileLocation;
 type Path = (string | number)[];
@@ -120,6 +121,14 @@ export function createEditor(dashboardId: Ref<string>) {
       loadError.value = error instanceof Error ? error.message : String(error);
     }
   }
+
+  // Friendly names and zones are shown in the entity pickers; refetch when an admin changes them.
+  watch(
+    () => live.labelsVersion,
+    async () => {
+      entities.value = await editorApi.entities().catch(() => entities.value);
+    },
+  );
 
   /** The dashboard's own file. */
   const dashboardFile = computed(

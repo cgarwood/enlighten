@@ -11,6 +11,9 @@
  *   node packages/server/scripts/command.ts send lobby-tv/tv power.set state=on
  *   node packages/server/scripts/command.ts send midi-1/midi midi.noteOn channel=1 note=60
  *
+ * `list` shows each entity's friendly name (with the driver's name after it) and its zone after
+ * `@`, and [text] matches those too.
+ *
  * <entity> is `device/key` (the device's label as a slug, or its id), `script.<id>` and the
  * like, or a full id. Values are read as JSON where they parse (`fade=2`, `values=[255,0]`)
  * and as text otherwise. `browse` reads one level of an entity that can be browsed (a media
@@ -88,8 +91,14 @@ await new Promise<void>((resolve) => socket.addEventListener('open', () => resol
 socket.send(JSON.stringify({ type: 'subscribe', entities: '*' }));
 const entities = await snapshot;
 
+/** Its name as panels show it (an admin's friendly name, else the driver's), and its zone. */
+const nameOf = ({ definition }: EntitySnapshot) =>
+  definition.name +
+  (definition.driverName ? ` (${definition.driverName})` : '') +
+  (definition.zone ? ` @${definition.zone.name}` : '');
+
 const describe = (e: EntitySnapshot) =>
-  `${shortName(e)}  ${e.definition.name}  [${Object.keys(e.definition.capabilities).join(', ')}]` +
+  `${shortName(e)}  ${nameOf(e)}  [${Object.keys(e.definition.capabilities).join(', ')}]` +
   (e.availability.online ? '' : `  OFFLINE: ${e.availability.reason ?? ''}`);
 
 if (mode === 'list') {

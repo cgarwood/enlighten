@@ -247,6 +247,96 @@ describe('server with the simulator driver', () => {
     for (const { id } of [first, second]) await api(`/api/devices/${id}`, { method: 'DELETE' });
   });
 
+  it('gives entities friendly names and zones that panels see at once', async () => {
+    const path = `/api/entities/${encodeURIComponent(entity('ch1'))}`;
+    const zone = await api('/api/zones', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'Stage' }),
+    });
+    expect(zone).toMatchObject({ status: 201, body: { name: 'Stage' } });
+    const stage = zone.body as { id: string; name: string };
+
+    client.clear();
+    const set = await api(path, {
+      method: 'PUT',
+      body: JSON.stringify({ name: 'Pastor mic', zone: stage.id }),
+    });
+    expect(set).toMatchObject({ status: 200, body: { name: 'Pastor mic', zone: stage.id } });
+    const upsert = await client.waitFor(
+      is('entities', (m) => m.upsert.some((s) => s.definition.id === entity('ch1'))),
+    );
+    expect(upsert.upsert[0]!.definition).toMatchObject({
+      name: 'Pastor mic',
+      driverName: 'Channel 1',
+      zone: stage,
+    });
+    await client.waitFor(is('entity-labels-changed'));
+
+    const listed = (await api('/api/entities')).body as {
+      zones: unknown[];
+      entities: { id: string }[];
+    };
+    expect(listed.zones).toEqual([stage]);
+    expect(listed.entities.find((e) => e.id === entity('ch1'))).toMatchObject({
+      driverName: 'Channel 1',
+      name: 'Pastor mic',
+      zone: stage.id,
+      reported: true,
+    });
+
+    // A renamed device keeps them.
+    const rename = (label: string) =>
+      api(`/api/devices/${deviceId}`, { method: 'PUT', body: JSON.stringify({ label }) });
+    await rename('Main mixer');
+    expect(server.state.get(entity('ch1'))?.definition.name).toBe('Pastor mic');
+    await rename('Sim mixer');
+
+    expect(
+      (await api(path, { method: 'PUT', body: JSON.stringify({ zone: 'nope' }) })).status,
+    ).toBe(404);
+    expect(
+      (await api('/api/entities/not-an-id', { method: 'PUT', body: JSON.stringify({}) })).status,
+    ).toBe(404);
+    expect((await api('/api/zones', { method: 'POST', body: '{"name":"stage"}' })).status).toBe(
+      409,
+    );
+    const booth = (await api('/api/zones', { method: 'POST', body: '{"name":"Booth"}' })).body as {
+      id: string;
+    };
+    const order = await api('/api/zones/order', {
+      method: 'POST',
+      body: JSON.stringify({ ids: [booth.id, stage.id] }),
+    });
+    expect((order.body as { name: string }[]).map((z) => z.name)).toEqual(['Booth', 'Stage']);
+    expect((await api(`/api/zones/${booth.id}`, { method: 'DELETE' })).status).toBe(204);
+  });
+
+  it('carries friendly names through an export and import', async () => {
+    const file = (await api('/api/config/export')).body as ConfigExport;
+    expect(file.entities).toMatchObject([{ device: deviceId, key: 'ch1', name: 'Pastor mic' }]);
+    const path = `/api/entities/${encodeURIComponent(entity('ch1'))}`;
+    await api(path, { method: 'PUT', body: JSON.stringify({ name: null, zone: null }) });
+    expect(server.state.get(entity('ch1'))?.definition.name).toBe('Channel 1');
+
+    expect(
+      (await api('/api/config/import', { method: 'POST', body: JSON.stringify(file) })).status,
+    ).toBe(200);
+    await client.waitFor(is('device-status', (m) => m.deviceId === deviceId && m.status === 'ok'));
+    await expect
+      .poll(() => server.state.get(entity('ch1'))?.definition)
+      .toMatchObject({ name: 'Pastor mic', zone: { name: 'Stage' } });
+    // An entity on a device that isn't in the file can't be imported.
+    const bad = await api('/api/config/import', {
+      method: 'POST',
+      body: JSON.stringify({ ...file, entities: [{ device: 'nope', key: 'ch1', name: 'x' }] }),
+    });
+    expect(bad).toMatchObject({
+      status: 400,
+      body: { error: expect.stringContaining('no device') },
+    });
+    await api(path, { method: 'PUT', body: JSON.stringify({ name: null, zone: null }) });
+  });
+
   it('exports and re-imports the configuration', async () => {
     const exported = await api('/api/config/export');
     expect(exported.body).toMatchObject({
