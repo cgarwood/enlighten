@@ -21,6 +21,9 @@
  *                         send changes, e.g. https://enlighten.example.org behind a proxy
  *   ENLIGHTEN_TRUST_PROXY "true", or the reverse proxy's address(es), to trust its
  *                         X-Forwarded-* headers (needed behind an HTTPS proxy)
+ *   ENLIGHTEN_FFMPEG      ffmpeg for live video (default: ffmpeg on the PATH)
+ *   ENLIGHTEN_VIDEO_MAX_STREAMS  Video sources encoding at once, server-wide (default 4)
+ *   ENLIGHTEN_VIDEO_MAX_VIEWERS  Panels watching video at once, server-wide (default 24)
  *   TZ                    Time zone automations run in, e.g. America/New_York (default: the
  *                         system's, which in a container is UTC)
  *   LOG_LEVEL             pino log level (default info)
@@ -47,6 +50,14 @@ function demoDashboards(): string {
   return dir;
 }
 
+/** A positive whole number from the environment, or undefined. */
+function count(name: string): number | undefined {
+  const value = Number(env[name]);
+  return Number.isInteger(value) && value > 0 ? value : undefined;
+}
+const maxStreams = count('ENLIGHTEN_VIDEO_MAX_STREAMS');
+const maxViewers = count('ENLIGHTEN_VIDEO_MAX_VIEWERS');
+
 const server = await createServer({
   dbPath: env.ENLIGHTEN_DB ?? path.join(dataDir, 'enlighten.db'),
   siteName: env.ENLIGHTEN_SITE_NAME ?? 'My Site',
@@ -58,6 +69,12 @@ const server = await createServer({
     env.ENLIGHTEN_DASHBOARDS ?? (demo ? demoDashboards() : path.join(dataDir, 'dashboards')),
   modulesDir: env.ENLIGHTEN_MODULES ?? path.join(dataDir, 'companion-modules'),
   seedSimulator: demo,
+  video: {
+    limits: {
+      ...(maxStreams ? { maxStreams } : {}),
+      ...(maxViewers ? { maxViewers } : {}),
+    },
+  },
   ...(env.ENLIGHTEN_TRUST_PROXY
     ? { trustProxy: env.ENLIGHTEN_TRUST_PROXY === 'true' ? true : env.ENLIGHTEN_TRUST_PROXY }
     : {}),

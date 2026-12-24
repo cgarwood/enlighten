@@ -277,6 +277,15 @@ importers:
         specifier: workspace:*
         version: link:../../packages/driver-kit
 
+  drivers/video-capture:
+    dependencies:
+      '@enlighten/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@enlighten/driver-kit':
+        specifier: workspace:*
+        version: link:../../packages/driver-kit
+
   drivers/videohub:
     dependencies:
       '@enlighten/core':
@@ -342,6 +351,9 @@ importers:
       '@enlighten/driver-http':
         specifier: workspace:*
         version: link:../../drivers/http
+      '@enlighten/driver-kit':
+        specifier: workspace:*
+        version: link:../driver-kit
       '@enlighten/driver-midi':
         specifier: workspace:*
         version: link:../../drivers/midi
@@ -366,6 +378,9 @@ importers:
       '@enlighten/driver-spotify':
         specifier: workspace:*
         version: link:../../drivers/spotify
+      '@enlighten/driver-video-capture':
+        specifier: workspace:*
+        version: link:../../drivers/video-capture
       '@enlighten/driver-videohub':
         specifier: workspace:*
         version: link:../../drivers/videohub
@@ -403,9 +418,6 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
-      '@enlighten/driver-kit':
-        specifier: workspace:*
-        version: link:../driver-kit
       '@types/better-sqlite3':
         specifier: ^9.6.0
         version: 9.6.0

@@ -263,6 +263,49 @@ waking), so old values never look live for more than about 18 s.
 A message that isn't valid JSON or doesn't match the protocol gets
 `{ "type": "error", "code": "bad_message", "message": "…" }`; the connection stays open.
 
+## Live video
+
+A `video` entity's pictures never go over the state WebSocket. Each picture a panel shows has
+a WebSocket of its own, with the same cookies and `Origin` rule as the state one:
+
+```
+GET /api/video/<entity id, URL-encoded>/stream?format=h264   (or format=jpeg)
+```
+
+Any signed-in person or panel may watch. The server sends text messages (JSON) and binary ones:
+
+```json
+← { "type": "status", "state": "starting" }
+← { "type": "start", "format": "h264", "mode": "h264", "mime": "video/mp4; codecs=\"avc1.4d401e\"", "width": 640, "height": 360, "fps": 15 }
+← (binary) init segment: ftyp + moov
+← { "type": "status", "state": "live" }
+← (binary) a media fragment (moof + mdat), from a keyframe on, about five a second
+```
+
+- **`h264`**: fragmented MP4 for the browser's Media Source (`ManagedMediaSource` on iPad and
+  iPhone, `MediaSource` elsewhere). After each `start`, reset the player, create a SourceBuffer
+  for `mime` and append the binary messages in order. A new `start` means a new encode (ffmpeg
+  restarted, or the settings changed). Keyframes come every second, so a panel starts within
+  about a second, and plays about a second behind the room.
+- **`jpeg`**: each binary message is one whole JPEG; draw the latest. A source whose `mode` is
+  `jpeg` sends these whatever was asked for: `start.format` says which arrived.
+- **`status`**: the source's state: `starting`, `live`, `stale` (pictures stopped a few seconds
+  ago), `error` with a `reason` (the server retries with backoff while anyone watches), `idle`.
+  The same values are the entity's `video` state, with `viewers`.
+
+A panel that can't keep up is skipped ahead to the next keyframe rather than sent a growing
+backlog. Instead of streaming, the server may send
+`{ "type": "refused", "reason", "message" }` and close the socket: `not-found` (4404), the
+source is offline (`unavailable`, 4503), or a limit is reached (`viewer-limit`, `stream-limit`,
+4429). The limits are each source's own viewer cap (its settings) and two server-wide ones:
+`ENLIGHTEN_VIDEO_MAX_STREAMS` sources encoding at once (default 4) and
+`ENLIGHTEN_VIDEO_MAX_VIEWERS` panels watching at once (default 24). The encode stops 10 s after
+the last panel leaves; the web app lets go of its streams while the page is hidden.
+
+`GET /api/video/<entity id>/snapshot` (any signed-in person or panel) answers the latest still
+as `image/jpeg`, starting the source for a moment if nobody is watching; `504` if no picture
+arrives within 8 s.
+
 ## REST API
 
 All bodies are JSON. Validation failures return `400` with `{ error, details? }` or, where a

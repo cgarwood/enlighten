@@ -383,6 +383,30 @@ pages:
         controls: true
         at: { tablet: [1, 5, 8, 2] }
 
+  # The program output from a capture card, a second or so behind the room.
+  - id: cameras
+    title: Cameras
+    icon: camera
+    color: $c-video
+    columns: { tablet: 12, phone: 1 }
+    rows: { tablet: 6, phone: auto }
+    widgets:
+      - type: video
+        entity: program-feed
+        title: Program
+        at: { tablet: [1, 1, 8, 6] }
+      # The same picture as stills, as an old panel without H.264 would get it.
+      - type: video
+        entity: program-feed
+        title: Program (stills)
+        format: jpeg
+        fit: cover
+        at: { tablet: [9, 1, 4, 3] }
+      - type: label
+        size: sm
+        text: Pictures are a second or more behind the room. Tap a picture to fill the screen.
+        at: { tablet: [9, 4, 4, 1] }
+
   # Laid out after the ProPresenter remote mockup: playlist and library, slides, then timers
   # and the rest in tabs. 24 columns give the mockup's widths (about 220 / 550 / 310 px on a
   # 1280 px tablet).

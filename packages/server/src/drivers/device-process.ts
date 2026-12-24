@@ -24,7 +24,13 @@ import type { Logger } from '../logger.ts';
 import type { StateStore } from '../state/store.ts';
 import { Backoff, type BackoffOptions } from './backoff.ts';
 import { forkDriverHost } from './fork.ts';
-import type { ChildMessage, ConfigFieldsOutcome, ParentMessage, SignInOutcome } from './ipc.ts';
+import type {
+  ChildMessage,
+  ConfigFieldsOutcome,
+  ParentMessage,
+  SignInOutcome,
+  VideoSourceOutcome,
+} from './ipc.ts';
 
 export interface DeviceProcessOptions {
   deviceId: string;
@@ -150,6 +156,11 @@ export class DeviceProcess implements CommandTarget {
     return this.#request((id) => ({ t: 'asset', id, path }), failed);
   }
 
+  /** Ask the driver how to open and encode a `video` entity's source. Not validated yet. */
+  videoSource(key: string): Promise<VideoSourceOutcome> {
+    return this.#request((id) => ({ t: 'video-source', id, key }), failed);
+  }
+
   /** Start signing in to the device's online account: the page to open. */
   beginSignIn(start: SignInStart): Promise<SignInOutcome> {
     return this.#request((id) => ({ t: 'sign-in', id, step: 'begin', start }), failed);
@@ -251,6 +262,7 @@ export class DeviceProcess implements CommandTarget {
       case 'browse-result':
       case 'config-fields-result':
       case 'sign-in-result':
+      case 'video-source-result':
         this.#settle(message.id, message.result);
         break;
       case 'asset-result': {

@@ -532,6 +532,39 @@ const ChecklistActions = {
   reset: NoParams,
 };
 
+// --- video: a live picture from a camera or capture card ----------------------------------------
+
+/** `h264`: fragmented MP4 for the browser's Media Source, with JPEG stills too; `jpeg`: stills only. */
+export const VideoModes = ['h264', 'jpeg'] as const;
+/**
+ * `idle`: nobody is watching, so nothing is encoded. `starting`: ffmpeg is starting. `live`:
+ * pictures are arriving. `stale`: they stopped arriving a few seconds ago. `error`: ffmpeg failed;
+ * `reason` says why and the server tries again while someone watches.
+ */
+export const VideoStates = ['idle', 'starting', 'live', 'stale', 'error'] as const;
+const VideoMeta = z.strictObject({
+  mode: z.enum(VideoModes),
+  /** The picture panels receive. */
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  fps: z.number().positive(),
+  /** Panels that may watch at once; more are told the limit is reached. */
+  maxViewers: z.number().int().min(1).optional(),
+  /** What it shows, e.g. the capture card's name. */
+  source: z.string().max(200).optional(),
+});
+/**
+ * Written by the server's stream relay, not the driver: only the server knows who is watching.
+ * Panels receive the pictures from the stream endpoint (see docs/protocol.md), never through state.
+ */
+const VideoState = z.strictObject({
+  state: z.enum(VideoStates),
+  viewers: z.number().int().nonnegative(),
+  reason: z.string().max(1_000).optional(),
+  /** When `state` last changed. */
+  since: z.number().optional(),
+});
+
 // --- protocol capabilities: send and receive raw protocol messages -----------------------------
 //
 // Generic drivers (MIDI, Art-Net, RossTalk, HTTP) have no fixed entities to offer: what they
@@ -896,6 +929,7 @@ export const CAPABILITIES = {
   module: { kind: 'momentary', meta: NoMeta, state: null, actions: ModuleActions },
   button: { kind: 'state', meta: NoMeta, state: ButtonState, actions: ButtonActions },
   remote: { kind: 'momentary', meta: RemoteMeta, state: null, actions: RemoteActions },
+  video: { kind: 'state', meta: VideoMeta, state: VideoState, actions: {} },
 } as const satisfies Record<string, CapabilityDefinition>;
 
 /** The trigger filter shape of each event capability, for the automation schema. */
@@ -959,6 +993,10 @@ export type RunStateValue = (typeof RunStates)[number];
 export type RunStepStatus = (typeof RunStepStatuses)[number];
 export type ChecklistMeta = CapabilityMeta<'checklist'>;
 export type ChecklistState = CapabilityState<'checklist'>;
+export type VideoMeta = CapabilityMeta<'video'>;
+export type VideoState = CapabilityState<'video'>;
+export type VideoMode = (typeof VideoModes)[number];
+export type VideoStateValue = (typeof VideoStates)[number];
 
 export function isCapabilityType(value: string): value is CapabilityType {
   return Object.hasOwn(CAPABILITIES, value);

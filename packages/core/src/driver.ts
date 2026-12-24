@@ -21,6 +21,7 @@ import type {
 import type { EventSubscription } from './events.ts';
 import type { CommandErrorCode, LocalCommand } from './commands.ts';
 import type { ConfigField, DeviceConfig, DeviceSecrets } from './config.ts';
+import type { VideoSource } from './video.ts';
 
 /** Companion's `InstanceStatus` values, plus `disabled`, which only the server sets. */
 export const DeviceStatuses = [
@@ -211,6 +212,15 @@ export interface DriverInstance {
    * a slide thumbnail. Throw `DriverError('not_found', ...)` when there is none.
    */
   fetchAsset?(path: string): Promise<DriverAsset>;
+
+  /**
+   * Describe the source of a `video` entity: how ffmpeg opens it and how to encode it. The server
+   * asks each time it starts the source's encode, which it runs itself, once however many panels
+   * watch; the driver never handles the pictures. Throw a `DriverError` when the source can't be
+   * used now (`unavailable`, e.g. the capture card is unplugged). Required if any entity has
+   * `video`.
+   */
+  videoSource?(entityKey: string): Promise<VideoSource>;
 
   /**
    * Start signing in, for a driver whose manifest has `signIn`: return the address of the

@@ -185,6 +185,7 @@ the widget's accent and icon unless the dashboard sets its own.
 | `companion`     | none                                                                       | `press`, `down`, `up`, `rotate { direction }`, `setStep { step }` | Companion's buttons; each action takes `page`, `row` and `column`.                                   |
 | `module`        | none                                                                       | `run { action, options? }`                                        | Anything a hosted Companion module can do, by the module's own names.                                |
 | `button`        | `{ text, color, background, pressed, image? }`                             | `press`, `hold`, `release`, `rotate { direction }`                | A button on another system, as drawn there. Repeat `hold` each second while held.                    |
+| `video`         | `{ state, viewers, reason?, since? }`, written by the server               | none                                                              | A live picture; implement `videoSource`. See [Live video](#live-video).                              |
 
 The catalog, with full schemas, is in
 [`packages/core/src/capabilities.ts`](../packages/core/src/capabilities.ts).
@@ -331,6 +332,37 @@ A driver that would do real work to produce events nobody wants can implement
 `subscriptionsChanged(subscriptions)`, which receives the current filters after every `init`
 and whenever they change. The Art-Net driver uses it to compare only the DMX channels some
 trigger watches, and only reports a channel when its value changes.
+
+### Live video
+
+A camera or capture card is an entity with `video`. Its metadata says what panels receive:
+`mode` (`h264` or `jpeg`), `width`, `height`, `fps`, and optionally `maxViewers` and `source`
+(what it shows). The driver never handles the pictures. The server runs ffmpeg itself, once per
+source however many panels watch, and asks the driver how to open the source each time it starts
+one: implement `videoSource(entityKey)` and return a `VideoSource`
+([`packages/core/src/video.ts`](../packages/core/src/video.ts)):
+
+```ts
+async videoSource(key) {
+  return {
+    input: ['-f', 'dshow', '-rtbufsize', '64M', '-i', 'video=Cam Link 4K'], // ends with -i
+    label: 'Cam Link 4K',
+    mode: 'h264',
+    width: 640, height: 360, fps: 15,
+    bitrateKbps: 600,
+    encoder: 'libx264', // or h264_qsv, h264_nvenc, h264_videotoolbox, h264_vaapi
+    maxViewers: 6,
+  };
+}
+```
+
+`input` is only ffmpeg's input side; scaling, encoding and fragmenting are the server's. Throw a
+`DriverError('unavailable', …)` when the source can't be opened now. Only the server knows who is
+watching, so it writes the entity's `video` state (`idle`, `starting`, `live`, `stale`, `error`
+with a `reason`, and `viewers`); drivers don't report it. Treat a device that is unplugged as a
+lost connection (`connectionLost`), so the device shows why and the host retries; the server stops
+the encode meanwhile and tells the panels. A new kind of source (NDI, DeckLink) is a driver that
+returns different input options: see [drivers/video-capture](../drivers/video-capture/README.md).
 
 ### Telemetry
 

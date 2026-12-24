@@ -57,6 +57,8 @@ import { ModuleManager } from './drivers/modules.ts';
 import { builtInDrivers, DriverRegistry, moduleDrivers } from './drivers/registry.ts';
 import type { Logger } from './logger.ts';
 import { StateStore } from './state/store.ts';
+import { VideoRelay, type VideoRelayOptions } from './video/relay.ts';
+import { registerVideoRoutes } from './video/routes.ts';
 import { ClientSession } from './ws/session.ts';
 
 export interface ServerOptions {
@@ -95,6 +97,8 @@ export interface ServerOptions {
   trustProxy?: boolean | string;
   /** Password hashing cost; tests lower it. */
   scryptCost?: ScryptCost;
+  /** Live video: server-wide limits (`limits`), and timings and a fake ffmpeg for tests. */
+  video?: Partial<Omit<VideoRelayOptions, 'store' | 'sourceFor' | 'log'>>;
 }
 
 export interface EnlightenServer {
@@ -108,6 +112,7 @@ export interface EnlightenServer {
   automations: AutomationService | undefined;
   lock: ServiceLock;
   variables: VariableService;
+  video: VideoRelay;
   /** Stops drivers, closes connections and the database. */
   close(): Promise<void>;
 }
@@ -243,6 +248,18 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
   });
 
   const assets = new AssetCache({ targetFor: devices.targetFor });
+  // Live video: ffmpeg runs here, one per watched source; the drivers only describe sources.
+  const video = new VideoRelay({
+    ...options.video,
+    store: state,
+    sourceFor: async (deviceId, key) => {
+      const target = devices.targetFor(deviceId);
+      return target?.videoSource
+        ? target.videoSource(key)
+        : { ok: false, error: { code: 'unavailable', message: 'The device is not running' } };
+    },
+    log: log.child({ component: 'video' }),
+  });
   const signIns = new SignInFlows(devices);
 
   // References name the Enlighten device like any other, as `enlighten/<key>`.
@@ -1122,6 +1139,12 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     });
   });
 
+  await registerVideoRoutes(app, {
+    relay: video,
+    connections,
+    log: log.child({ component: 'video' }),
+  });
+
   // --- web app --------------------------------------------------------------------------------
 
   if (options.webDir && existsSync(options.webDir)) {
@@ -1161,6 +1184,14 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
       if (names.has(slugify(label))) continue;
       await devices.create({ driverId: 'simulator', label, config: { profile } });
     }
+    // ffmpeg's test pattern, for the video widget. Without ffmpeg it says how to install it.
+    if (!names.has(slugify('Test Pattern (sim)'))) {
+      await devices.create({
+        driverId: 'video-capture',
+        label: 'Test Pattern (sim)',
+        config: { source: 'test-pattern', resolution: '640x360', fps: 15, bitrate: 500 },
+      });
+    }
     // The example dashboards and automations use these; add them once, by id.
     for (const example of EXAMPLE_VARIABLES) {
       if (!variables.get(example.id)) variables.create(example);
@@ -1182,9 +1213,11 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     automations,
     lock,
     variables,
+    video,
     async close() {
       clearInterval(revalidateTimer);
       clearInterval(pingTimer);
+      video.close();
       automations?.stop();
       dashboards?.stop();
       await app.close();

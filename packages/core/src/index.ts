@@ -11,3 +11,4 @@ export * from './module-feedbacks.ts';
 export * from './events.ts';
 export * from './tv.ts';
 export * from './variables.ts';
+export * from './video.ts';

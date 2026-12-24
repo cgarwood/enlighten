@@ -3494,3 +3494,105 @@ button.cl-mark {
   font-size: 18px;
   font-weight: 700;
 }
+
+/* ---------- Live video ---------- */
+
+.video-w {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+}
+.video-frame {
+  position: relative;
+  flex: 1;
+  /* In a row sized by content (a phone), the picture keeps its shape. */
+  min-height: 0;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-sm);
+  background: #000;
+  overflow: hidden;
+  cursor: pointer;
+}
+.video-frame video,
+.video-frame img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.video-frame.fit-cover video,
+.video-frame.fit-cover img {
+  object-fit: cover;
+}
+/* The picture stopped: keep the last one, faded, so nobody takes it for live. */
+.video-frame.is-stale video,
+.video-frame.is-stale img {
+  filter: grayscale(0.8) brightness(0.55);
+}
+.video-tag {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.video-title {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  text-shadow: 0 1px 3px #000;
+}
+.video-notice {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: max-content;
+  max-width: calc(100% - 24px);
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.75);
+  color: #fff;
+  font-size: 14px;
+  line-height: 1.35;
+  text-align: center;
+}
+.video-notice.tone-warn {
+  border: 1px solid var(--warn);
+}
+.video-notice.tone-error {
+  border: 1px solid var(--danger);
+}
+.video-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  min-height: 44px;
+  background: rgba(0, 0, 0, 0.65);
+}
+/* A tap fills the screen with the picture. */
+.video-w.is-expanded {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: #000;
+}
+.video-w.is-expanded .video-frame {
+  border-radius: 0;
+}

@@ -19,9 +19,14 @@ services:
     # `ports:` above with host networking (the server is then on port 3000 of every address):
     # network_mode: host
     # Receiving RossTalk needs only its port published: add '7788:7788' under `ports:`.
-    # MIDI ports (USB interfaces) also need the sound devices passed through:
+    # MIDI ports (USB interfaces) also need the sound devices passed through, and live video the
+    # capture devices (webcams, USB capture cards), with the container's user in their group:
     # devices:
     #   - /dev/snd:/dev/snd
+    #   - /dev/video0:/dev/video0
+    # group_add:
+    #   - video
+    # A VA-API hardware encoder (Intel or AMD graphics) also needs /dev/dri:/dev/dri.
     environment:
       # Used on first start only; rename later with PUT /api/settings.
       ENLIGHTEN_SITE_NAME: Example Church

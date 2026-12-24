@@ -3,5 +3,14 @@
  * driver that needs something different just doesn't use them. Test helpers are in `./testing`.
  */
 export { messageOf, reasonOf } from './errors.ts';
+export {
+  ffmpegCommand,
+  isFfmpegRecentEnough,
+  MIN_FFMPEG_VERSION,
+  parseFfmpegVersion,
+  probeFfmpeg,
+  type FfmpegProbe,
+  type FfmpegVersion,
+} from './ffmpeg.ts';
 export { fetchDevice, type DeviceRequest } from './http.ts';
 export { connectTcp } from './tcp.ts';

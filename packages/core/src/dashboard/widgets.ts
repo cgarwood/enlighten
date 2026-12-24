@@ -419,6 +419,25 @@ export const WIDGETS = {
       hold: z.boolean().optional(),
     },
   },
+  video: {
+    description:
+      'A live picture from a camera or capture card, a second or so behind, marked Delayed. ' +
+      'Says when pictures stop arriving or too many panels are watching; a tap fills the screen.',
+    slots: { video: slot(['video'], 'The picture, e.g. a video capture device’s `video`') },
+    size: [6, 4],
+    props: {
+      /** `contain` (default): the whole picture, with bars. `cover`: fill the box, cropping. */
+      fit: z.enum(['contain', 'cover']).optional(),
+      /** `auto` (default): H.264 where the panel plays it, else JPEG stills. */
+      format: z.enum(['auto', 'h264', 'jpeg']).optional(),
+      /** Seconds without a new picture before it is marked stale (default 3). */
+      stale_after: z.number().min(1).max(60).optional(),
+      /** Show the Delayed tag (default true). */
+      delayed: z.boolean().optional(),
+      /** A tap fills the screen with the picture (default true). */
+      fullscreen: z.boolean().optional(),
+    },
+  },
   clock: {
     description: 'A countdown, count-up, playhead or time of day, with optional controls.',
     slots: { clock: slot(['clock'], 'The clock to show') },

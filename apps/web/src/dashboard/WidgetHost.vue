@@ -32,6 +32,7 @@ import SourcePickerWidget from './widgets/SourcePickerWidget.vue';
 import StatusWidget from './widgets/StatusWidget.vue';
 import TextEntryWidget from './widgets/TextEntryWidget.vue';
 import ToggleWidget from './widgets/ToggleWidget.vue';
+import VideoWidget from './widgets/VideoWidget.vue';
 
 const COMPONENTS: Record<string, Component> = {
   group: GroupWidget,
@@ -56,6 +57,7 @@ const COMPONENTS: Record<string, Component> = {
   'text-entry': TextEntryWidget,
   number: NumberWidget,
   datetime: DateTimeWidget,
+  video: VideoWidget,
 };
 
 const props = defineProps<{ widget: WidgetConfig; placement: Record<string, string> }>();

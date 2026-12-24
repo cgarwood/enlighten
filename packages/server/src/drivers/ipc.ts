@@ -33,6 +33,8 @@ export type ParentMessage =
   | { t: 'command'; id: number; command: LocalCommand }
   | { t: 'browse'; id: number; request: LocalBrowseRequest }
   | { t: 'asset'; id: number; path: string }
+  /** How to open and encode a `video` entity's source (see `videoSource` in the driver). */
+  | { t: 'video-source'; id: number; key: string }
   /** Start or finish signing in to the device's online account (see `signIn` in the manifest). */
   | { t: 'sign-in'; id: number; step: 'begin'; start: SignInStart }
   | { t: 'sign-in'; id: number; step: 'finish'; finish: SignInFinish }
@@ -66,6 +68,7 @@ export type ChildMessage =
   | { t: 'command-result'; id: number; result: CommandResult }
   | { t: 'browse-result'; id: number; result: BrowseOutcome }
   | { t: 'asset-result'; id: number; result: AssetOutcome }
+  | { t: 'video-source-result'; id: number; result: VideoSourceOutcome }
   | { t: 'config-fields-result'; id: number; result: ConfigFieldsOutcome }
   | { t: 'sign-in-result'; id: number; result: SignInOutcome }
   | { t: 'pong' }
@@ -81,6 +84,9 @@ export type ConfigFieldsOutcome =
 /** An asset as it crosses IPC: the bytes as base64, since the channel carries JSON. */
 export type AssetOutcome =
   { ok: true; contentType: string; data: string } | { ok: false; error: CommandError };
+
+/** A video source as it crosses IPC; the server validates `source` before using it. */
+export type VideoSourceOutcome = { ok: true; source: unknown } | { ok: false; error: CommandError };
 
 /** A sign-in step's answer: the page to open when beginning, nothing when finishing. */
 export type SignInOutcome = { ok: true; url?: string } | { ok: false; error: CommandError };

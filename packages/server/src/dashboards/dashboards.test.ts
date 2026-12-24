@@ -329,6 +329,7 @@ describe('example dashboards', () => {
       'Wireless (sim)',
       'Music (sim)',
       'Power (sim)',
+      'Test Pattern (sim)',
     ];
     const root = path.join(import.meta.dirname, '../../../../examples/dashboards');
     const room = () => ({ site: { id: 'demo' }, room: { id: 'main' } });

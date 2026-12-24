@@ -32,6 +32,7 @@ import type {
   ParentMessage,
   SignInOutcome,
   TelemetryItem,
+  VideoSourceOutcome,
 } from './ipc.ts';
 
 type DriverStatus = Exclude<DeviceStatus, 'disabled'>;
@@ -120,6 +121,13 @@ export class DriverHost {
         return;
       case 'asset':
         this.#send({ t: 'asset-result', id: message.id, result: await this.#asset(message.path) });
+        return;
+      case 'video-source':
+        this.#send({
+          t: 'video-source-result',
+          id: message.id,
+          result: await this.#videoSource(message.key),
+        });
         return;
       case 'sign-in':
         this.#send({ t: 'sign-in-result', id: message.id, result: await this.#signIn(message) });
@@ -429,6 +437,21 @@ export class DriverHost {
       };
     } catch (error) {
       return { ok: false, error: this.#failure('Asset', error) };
+    }
+  }
+
+  async #videoSource(key: string): Promise<VideoSourceOutcome> {
+    const instance = this.#instance;
+    if (!instance || !this.#usable()) {
+      return { ok: false, error: { code: 'unavailable', message: 'The device is not connected' } };
+    }
+    if (!instance.videoSource) {
+      return { ok: false, error: { code: 'unsupported', message: 'This driver has no video' } };
+    }
+    try {
+      return { ok: true, source: await instance.videoSource(key) };
+    } catch (error) {
+      return { ok: false, error: this.#failure('Video source', error) };
     }
   }
 

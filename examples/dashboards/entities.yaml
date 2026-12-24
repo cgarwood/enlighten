@@ -36,6 +36,9 @@ preview: atem-sim/me1-preview
 cut: atem-sim/me1-cut
 auto: atem-sim/me1-auto
 
+# Live video: ffmpeg's test pattern standing in for a capture card on the program output
+program-feed: test-pattern-sim/video
+
 # ProPresenter. Timer keys are ProPresenter's own ids, so alias them.
 pp-next: propresenter-screens-sim/next
 pp-previous: propresenter-screens-sim/previous

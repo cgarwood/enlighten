@@ -28,10 +28,13 @@ export interface CommandTarget {
   sendCommand(command: LocalCommand, origin?: CommandOrigin): Promise<CommandResult>;
   browse?: ((request: LocalBrowseRequest) => Promise<BrowseReply>) | undefined;
   fetchAsset?: ((path: string) => Promise<AssetReply>) | undefined;
+  videoSource?: ((key: string) => Promise<VideoSourceReply>) | undefined;
 }
 
 /** A driver's browse answer, or why there is none. `result` is checked before use. */
 export type BrowseReply = { ok: true; result: unknown } | { ok: false; error: CommandError };
+/** How a driver opens a `video` entity's source, or why it can't. `source` is checked before use. */
+export type VideoSourceReply = { ok: true; source: unknown } | { ok: false; error: CommandError };
 export type AssetReply =
   { ok: true; contentType: string; data: Buffer } | { ok: false; error: CommandError };
 

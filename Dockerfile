@@ -25,9 +25,10 @@ COPY . .
 RUN pnpm install --frozen-lockfile --prod --filter "@enlighten/server..."
 
 FROM node:24-bookworm-slim AS runtime
-# ALSA, for the MIDI driver's USB/OS port mode (network MIDI doesn't need it).
+# ALSA, for the MIDI driver's USB/OS port mode (network MIDI doesn't need it). ffmpeg, from
+# Debian, for live video from capture devices (see "Live video" in the README).
 RUN apt-get update \
- && apt-get install -y --no-install-recommends libasound2 \
+ && apt-get install -y --no-install-recommends libasound2 ffmpeg \
  && rm -rf /var/lib/apt/lists/*
 ENV NODE_ENV=production \
     PORT=3000 \
