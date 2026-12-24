@@ -1010,6 +1010,15 @@ describe('manual steps', () => {
       lines('sequence:', '  - { id: x, manual: One }', '  - { id: x, delay: 1s }'),
     );
     write('scripts/e.yaml', lines('sequence:', '  - { manual: One, help: main/nothing }'));
+    // A time condition's `after` is a time of day: fine anywhere.
+    write(
+      'scripts/f.yaml',
+      lines(
+        'sequence:',
+        "  - if: [{ condition: time, after: '22:00' }]",
+        '    then: [{ delay: 1s }]',
+      ),
+    );
     setup();
     const found = service.issues().issues.map((i) => `${i.file}:${i.line} ${i.message}`);
     expect(found).toEqual([

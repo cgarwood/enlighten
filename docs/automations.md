@@ -37,6 +37,23 @@ running. The last 50 publishes are kept (**Versions**, or **History** on the pag
 old one puts its text in the editor, also for a file that was deleted. Drafts and history live in
 `.drafts/automations/` and `.history/automations/` in the config folder.
 
+Automations and scripts also open as a **form** (scenes and the service lock's rules stay
+YAML). **Form** and **YAML** at the top switch between the two on the same draft. The form lists
+triggers, conditions and steps as cards: tap one to unfold it, drag its handle or use the arrows
+to move it, and add each kind from the menu under its list. Steps inside `if`, `choose`, `repeat`,
+`parallel` and groups are cards of their own. A command step picks the entity, then one of its
+actions, then that action's parameters, as a dashboard button does, including a Companion module's
+actions; parameters with templates are edited as YAML. Template fields are checked as you type,
+and **Insert entity** writes `state('…')` for you. A wait's **Then** says what a timeout does,
+and **Retry** offers the earlier steps it can resend from. Problems show on the card and field
+they are about, and **Show next** goes from one to the next.
+
+The form follows the same rules as the dashboard editor: the first change made in it rewrites the
+whole file in the editor's own style, so comments become `notes:` on the routine, step, trigger or
+condition they were about, and `!include` links are kept. A file whose top (or any item of a list
+file) says `editor: false` opens as YAML only, and the form never rewrites it. Put that in files
+whose layout or comments matter more than the form.
+
 The [examples](../examples/dashboards) folder has a working set for the simulated devices:
 `pnpm dev` loads it.
 
@@ -229,7 +246,9 @@ match switches that are true and false, as Home Assistant writes them. Every con
 ## Actions
 
 Every action takes `alias` (its name on the progress screen and in logs), `enabled: false` (skip
-it) and `continue_on_error: true` (go on with the next action if this one fails).
+it) and `continue_on_error: true` (go on with the next action if this one fails). Routines,
+actions, triggers, conditions and `choose` options also take `notes:`, for whoever edits the file;
+nothing reads it, and the [form](#editing-in-the-browser) keeps comments there.
 
 | Action              | Example                                                                                      |
 | ------------------- | -------------------------------------------------------------------------------------------- |

@@ -1,0 +1,248 @@
+/* The automation forms: cards in lists, in the visual editor's look, sized for fingers. */
+
+.af-form {
+  max-width: 920px;
+  margin: 0 auto;
+}
+.af-panel {
+  border: 1px solid var(--color-ink-700);
+  border-radius: 12px;
+  padding: 14px;
+  background: var(--color-ink-900);
+}
+.af-section > h2 {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-ink-300);
+}
+.af-section > .ed-hint {
+  margin: 0 0 8px;
+}
+.af-routine {
+  border: 1px solid var(--color-ink-700);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.af-routine > summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  list-style: none;
+  padding: 4px 0 10px;
+}
+.af-routine > summary::-webkit-details-marker {
+  display: none;
+}
+
+.af-card {
+  border: 1px solid var(--color-ink-700);
+  border-radius: 10px;
+  background: var(--color-ink-900);
+}
+.af-card .af-card {
+  background: var(--color-ink-850);
+}
+.af-card .af-card .af-card {
+  background: var(--color-ink-900);
+}
+.af-card.af-off {
+  opacity: 0.6;
+}
+.af-card.af-bad {
+  border-color: color-mix(in srgb, var(--color-live) 60%, transparent);
+}
+.af-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  min-height: 44px;
+}
+.af-handle {
+  flex: none;
+  width: 32px;
+  height: 36px;
+  border-radius: 6px;
+  color: var(--color-ink-400);
+  cursor: grab;
+  touch-action: none;
+  font-size: 16px;
+}
+.af-handle:hover {
+  color: var(--color-ink-100);
+  background: var(--color-ink-800);
+}
+.af-dragging,
+.af-dragging * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+.af-drop {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--color-accent);
+}
+.af-fold {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 4px;
+  text-align: left;
+}
+.af-caret {
+  flex: none;
+  width: 10px;
+  color: var(--color-ink-400);
+}
+.af-kind {
+  flex: none;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-accent);
+}
+.af-title {
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-ink-100);
+}
+.af-summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--color-ink-400);
+}
+.af-tag {
+  flex: none;
+  border-radius: 6px;
+  padding: 0 6px;
+  font-size: 11px;
+  background: var(--color-ink-700);
+  color: var(--color-ink-300);
+}
+.af-tag.bad {
+  background: color-mix(in srgb, var(--color-live) 25%, transparent);
+  color: var(--color-live);
+}
+.af-tools {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+.af-tools .ed-btn.small {
+  min-width: 34px;
+  min-height: 34px;
+  justify-content: center;
+}
+.af-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 12px 12px;
+}
+.af-problems {
+  margin: 0 12px 6px;
+  font-size: 12px;
+}
+.af-problems li {
+  border-radius: 8px;
+  padding: 6px 9px;
+  margin-top: 4px;
+  white-space: pre-line;
+}
+.af-problems li.error {
+  background: color-mix(in srgb, var(--color-live) 12%, transparent);
+  color: var(--color-live);
+}
+.af-problems li.warning {
+  background: color-mix(in srgb, var(--color-pending) 12%, transparent);
+  color: var(--color-pending);
+}
+.af-panel > .af-problems,
+.space-y-4 > .af-problems {
+  margin: 0;
+}
+.af-warn {
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--color-pending);
+}
+.af-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+}
+.af-row > * {
+  min-width: 0;
+}
+.af-kind-field {
+  width: 220px;
+  max-width: 100%;
+}
+.af-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px 12px;
+}
+.af-field-bad .ed-input:not(.af-insert) {
+  border-color: var(--color-live);
+}
+.af-link {
+  align-self: flex-start;
+  padding: 6px 0;
+  font-size: 12px;
+  color: var(--color-ink-300);
+}
+.af-link:hover {
+  color: var(--color-ink-100);
+}
+.af-more {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-left: 2px solid var(--color-ink-700);
+  padding-left: 10px;
+}
+.af-wait {
+  border-left: 2px solid var(--color-ink-700);
+  padding-left: 10px;
+}
+.af-seg {
+  flex-wrap: wrap;
+}
+.af-seg button {
+  min-height: 34px;
+  padding: 4px 11px;
+  font-size: 12px;
+}
+.af-form .ed-input {
+  min-height: 38px;
+  font-size: 14px;
+}
+.af-form .ed-input.mono {
+  font-size: 13px;
+}
+.af-form .af-insert {
+  max-width: 220px;
+  width: auto;
+  min-height: 32px;
+  font-size: 12px;
+}
+.af-add {
+  width: auto;
+  color: var(--color-ink-300);
+}

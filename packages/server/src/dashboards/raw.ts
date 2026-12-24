@@ -52,9 +52,9 @@ export interface RawFile {
   migration: Migration;
 }
 
-type Path = (string | number)[];
+export type Path = (string | number)[];
 
-/** Objects that take `notes:`, by where they sit in a file. */
+/** Objects that take `notes:` in a dashboard file, by where they sit. */
 function takesNotes(path: Path): boolean {
   if (path.length === 0) return true;
   const last = path.at(-1);
@@ -71,8 +71,11 @@ const commentText = (comment: string) =>
     .join('\n')
     .trim();
 
-/** Parse YAML for the editor. Throws on a syntax error, with the line. */
-export function readRaw(text: string): RawFile {
+/**
+ * Parse YAML for the editor. Throws on a syntax error, with the line. `notesAt` says which
+ * objects take `notes:` (by default, a dashboard file's).
+ */
+export function readRaw(text: string, notesAt: (path: Path) => boolean = takesNotes): RawFile {
   const doc = parseDocument(text, { customTags: [includeTag], prettyErrors: false });
   const first = doc.errors[0];
   if (first) {
@@ -102,7 +105,7 @@ export function readRaw(text: string): RawFile {
     migration.notes++;
   };
   const notesOwner = (path: Path, value: RawValue) =>
-    takesNotes(path) &&
+    notesAt(path) &&
     value &&
     typeof value === 'object' &&
     !Array.isArray(value) &&
@@ -149,7 +152,7 @@ export function readRaw(text: string): RawFile {
     }
     if (isMap(node)) {
       const out: Record<string, RawValue> = {};
-      const self = takesNotes(path) ? out : owner;
+      const self = notesAt(path) ? out : owner;
       for (const [index, pair] of node.items.entries()) {
         const keyNode = pair.key as Node | null;
         const key = isScalar(keyNode) ? String(keyNode.value) : String(keyNode);
@@ -188,7 +191,9 @@ export function readRaw(text: string): RawFile {
   };
 
   const value = convert(doc.contents, [], undefined);
-  const root = notesOwner([], value);
+  // In a file that is a list of items, what is said at the top is about the first.
+  const root =
+    notesOwner([], value) ?? (Array.isArray(value) ? notesOwner([0], value[0]!) : undefined);
   const contents = doc.contents as Node | null;
   add(root, doc.commentBefore, null);
   if (contents && !isSeq(contents)) add(root, contents.commentBefore, null);
@@ -298,7 +303,7 @@ export function fileKind(file: string, value: RawValue): FileKind {
   return 'other';
 }
 
-function kindAt(path: Path, root: FileKind, value: Record<string, RawValue>): string {
+function dashboardKindAt(path: Path, root: FileKind, value: Record<string, RawValue>): string {
   if (path.length === 0) return root;
   const last = path.at(-1);
   const parent = path.at(-2);
@@ -311,8 +316,37 @@ function kindAt(path: Path, root: FileKind, value: Record<string, RawValue>): st
   return 'other';
 }
 
-function orderKeys(value: Record<string, RawValue>, kind: string): string[] {
-  const { first, last } = ORDER[kind] ?? ORDER.other!;
+/** How a kind of file is written. */
+export interface YamlStyle {
+  /** The kind of object at a path, for {@link YamlStyle.order}. */
+  kindAt(path: Path, value: Record<string, RawValue>): string;
+  /** Keys written first and last, by kind; `other` for the rest. */
+  order: Record<string, { first: string[]; last: string[] }>;
+  /** A blank line before this key of a map, or item of a list. */
+  blankBefore(path: Path, at: string | number, value: RawValue): boolean;
+  /** Never on one line, though short. */
+  block?(path: Path, value: RawValue): boolean;
+}
+
+function dashboardStyle(root: FileKind): YamlStyle {
+  return {
+    kindAt: (path, value) => dashboardKindAt(path, root, value),
+    order: ORDER,
+    blankBefore: (path, at, value) =>
+      // Between pages, and before each top-level section of a dashboard.
+      typeof at === 'number'
+        ? path.at(-1) === 'pages'
+        : path.length === 0 &&
+          root === 'dashboard' &&
+          at !== 'notes' &&
+          !!value &&
+          typeof value === 'object' &&
+          !isInclude(value),
+  };
+}
+
+function orderKeys(value: Record<string, RawValue>, kind: string, style: YamlStyle): string[] {
+  const { first, last } = style.order[kind] ?? style.order.other ?? { first: [], last: [] };
   const keys = Object.keys(value);
   return [
     ...first.filter((k) => keys.includes(k)),
@@ -354,7 +388,7 @@ function canFlow(value: RawValue, depth = 0): boolean {
   return items.every((item) => canFlow(item, depth + 1));
 }
 
-function toNode(doc: Document, value: RawValue, path: Path, root: FileKind): Node {
+function toNode(doc: Document, value: RawValue, path: Path, style: YamlStyle): Node {
   if (isInclude(value)) {
     const node = new Scalar(value.$include);
     node.tag = INCLUDE_TAG;
@@ -363,32 +397,33 @@ function toNode(doc: Document, value: RawValue, path: Path, root: FileKind): Nod
   if (Array.isArray(value)) {
     const seq = new YAMLSeq();
     value.forEach((item, i) => {
-      const node = toNode(doc, item, [...path, i], root);
-      // A blank line between pages.
-      if (path.at(-1) === 'pages' && i > 0) node.spaceBefore = true;
+      const node = toNode(doc, item, [...path, i], style);
+      if (i > 0 && style.blankBefore(path, i, item)) node.spaceBefore = true;
       seq.items.push(node);
     });
-    if (path.length > 0 && value.length > 0 && canFlow(value) && flowLength(value) <= FLOW_WIDTH) {
+    if (
+      path.length > 0 &&
+      value.length > 0 &&
+      !style.block?.(path, value) &&
+      canFlow(value) &&
+      flowLength(value) <= FLOW_WIDTH
+    ) {
       seq.flow = true;
     }
     return seq;
   }
   if (value !== null && typeof value === 'object') {
     const map = new YAMLMap();
-    const kind = kindAt(path, root, value);
-    for (const [i, key] of orderKeys(value, kind).entries()) {
+    const kind = style.kindAt(path, value);
+    for (const [i, key] of orderKeys(value, kind, style).entries()) {
       const keyNode = new Scalar(key);
-      const valueNode = toNode(doc, value[key]!, [...path, key], root);
-      // A blank line before each top-level section of a dashboard.
-      if (path.length === 0 && root === 'dashboard' && i > 0) {
-        const v = value[key];
-        if (v && typeof v === 'object' && !isInclude(v) && !(key === 'notes'))
-          keyNode.spaceBefore = true;
-      }
+      const valueNode = toNode(doc, value[key]!, [...path, key], style);
+      if (i > 0 && style.blankBefore(path, key, value[key]!)) keyNode.spaceBefore = true;
       map.items.push(new Pair(keyNode, valueNode));
     }
     if (
       path.length > 0 &&
+      !style.block?.(path, value) &&
       Object.keys(value).length > 0 &&
       canFlow(value) &&
       flowLength(value) <= FLOW_WIDTH
@@ -398,13 +433,35 @@ function toNode(doc: Document, value: RawValue, path: Path, root: FileKind): Nod
     return map;
   }
   const scalar = new Scalar(value);
-  if (typeof value === 'string' && value.includes('\n')) scalar.type = Scalar.BLOCK_LITERAL;
+  if (typeof value === 'string') {
+    if (value.includes('\n')) scalar.type = Scalar.BLOCK_LITERAL;
+    else if (needsQuotes(value)) {
+      scalar.type = value.includes("'") ? Scalar.QUOTE_DOUBLE : Scalar.QUOTE_SINGLE;
+    }
+  }
   return scalar;
+}
+
+/**
+ * Text that older YAML readers (and people who know Home Assistant) would take for something
+ * else unquoted, `on`, `09:55`, or that holds a template, is written in quotes.
+ */
+function needsQuotes(value: string): boolean {
+  return (
+    /^(y|n|yes|no|on|off|true|false|null|~)$/i.test(value) ||
+    /^[-+]?[\d_]+(:[0-5]?\d)+(\.\d*)?$/.test(value) ||
+    value.includes('{{')
+  );
 }
 
 /** Write a value as YAML in the editor's style. */
 export function writeRaw(file: string, value: RawValue): string {
+  return writeYaml(value, dashboardStyle(fileKind(file, value)));
+}
+
+/** Write a value as YAML in a style. */
+export function writeYaml(value: RawValue, style: YamlStyle): string {
   const doc = new Document(null, { customTags: [includeTag] });
-  doc.contents = toNode(doc, value, [], fileKind(file, value)) as never;
+  doc.contents = toNode(doc, value, [], style) as never;
   return doc.toString({ lineWidth: 0, flowCollectionPadding: true, singleQuote: true });
 }

@@ -9,11 +9,12 @@
 import { readdirSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import type { Issue } from '@enlighten/core/dashboard';
+import type { Issue, RawValue } from '@enlighten/core/dashboard';
 import { EditorError } from '../dashboards/editor.ts';
 import { FileHistory, writeSafely, type HistoryBase } from '../dashboards/history.ts';
-import { hashText } from '../dashboards/raw.ts';
+import { hashText, type Migration, type Path } from '../dashboards/raw.ts';
 import type { Logger } from '../logger.ts';
+import { linePaths, readAutomation, writeAutomation } from './raw.ts';
 import { LOCK_FILE, type AutomationService } from './service.ts';
 
 const DRAFTS_DIR = path.join('.drafts', 'automations');
@@ -54,6 +55,19 @@ export interface AutomationFile {
   /** Ids of what it defines now. */
   items: string[];
   draft?: { updatedAt: number; updatedBy: string } | undefined;
+}
+
+export const FormReadBody = z.object({ file: z.string(), text: Text });
+export const FormWriteBody = z.object({ file: z.string(), value: z.unknown() });
+
+/** A file as the forms see it. */
+export interface FormFile {
+  value: RawValue;
+  migration: Migration;
+  /** False when the file says `editor: false`: the forms leave it alone. */
+  editable: boolean;
+  /** For each line of the text, the path to what it is about, to put problems by their field. */
+  lines: (Path | null)[];
 }
 
 export type AutomationPublishResult =
@@ -200,6 +214,35 @@ export class AutomationEditor {
 
   discardDraft(file: string): void {
     rmSync(this.#draftFile(file), { force: true });
+  }
+
+  // ---------- Forms ----------
+  //
+  // The draft stays text, so the YAML editor and the forms share it: the forms read the text
+  // into a value, and write the value back as text in the editor's own style.
+
+  #formFile(file: string): void {
+    this.#check(file);
+    if (!/^(automations|scripts)\//.test(file)) {
+      throw new EditorError('Only automations and scripts have forms; edit this file as YAML');
+    }
+  }
+
+  readForm(file: string, text: string): FormFile {
+    this.#formFile(file);
+    let read: ReturnType<typeof readAutomation>;
+    try {
+      read = readAutomation(text);
+    } catch (error) {
+      throw new EditorError(error instanceof Error ? error.message : String(error));
+    }
+    return { ...read, lines: linePaths(text) };
+  }
+
+  writeForm(file: string, value: unknown): { text: string; lines: (Path | null)[] } {
+    this.#formFile(file);
+    const text = writeAutomation(value as RawValue);
+    return { text, lines: linePaths(text) };
   }
 
   // ---------- Publishing ----------

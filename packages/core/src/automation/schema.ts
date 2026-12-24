@@ -38,6 +38,12 @@ const Scalars = z.union([Scalar, z.array(Scalar).min(1)]);
 /** A dotted path into an entity, e.g. `mute.muted`; defaults to the entity's main value. */
 const ValuePath = z.string().regex(/^[a-z][\w-]*(\.[\w-]+)*$/, 'a path such as mute.muted');
 
+/**
+ * For whoever edits the file; nothing reads it. The browser editor moves YAML comments here,
+ * since it writes whole files and comments would otherwise be lost.
+ */
+const Notes = z.string().optional();
+
 const Template = z.string().includes('{{', { message: 'a template, e.g. "{{ state(\'vip1\') }}"' });
 
 /**
@@ -124,6 +130,7 @@ export const Weekdays = oneOrMany(z.enum(WEEKDAYS));
 // ---------- Triggers ----------
 
 const triggerBase = {
+  notes: Notes,
   /** `false` turns this trigger off without deleting it. */
   enabled: z.boolean().optional(),
 };
@@ -204,7 +211,7 @@ export type EventTrigger =
 
 /** A trigger's filter: everything but the keys every event trigger has. */
 export function eventTriggerFilter(trigger: EventTrigger): Record<string, unknown> {
-  const { trigger: _kind, enabled: _enabled, entity: _entity, ...filter } = trigger;
+  const { trigger: _kind, enabled: _enabled, entity: _entity, notes: _notes, ...filter } = trigger;
   return filter;
 }
 
@@ -224,6 +231,7 @@ export type Trigger = z.infer<typeof Trigger>;
 // ---------- Conditions ----------
 
 const conditionBase = {
+  notes: Notes,
   alias: z.string().optional(),
   enabled: z.boolean().optional(),
 };
@@ -271,6 +279,7 @@ export const TemplateCondition = z.strictObject({
 
 export interface LogicCondition {
   condition: 'and' | 'or' | 'not';
+  notes?: string | undefined;
   alias?: string | undefined;
   enabled?: boolean | undefined;
   conditions: Condition | Condition[];
@@ -310,6 +319,7 @@ export const Conditions = oneOrMany(Condition);
 
 /** Keys every action accepts. */
 const actionBase = {
+  notes: Notes,
   /** Its name in logs and on the progress screen, e.g. "Powering the amplifiers". */
   alias: z.string().max(200).optional(),
   /** `false` skips it without deleting it. */
@@ -409,6 +419,7 @@ export interface IfAction {
 }
 export interface ChooseAction {
   choose: {
+    notes?: string | undefined;
     alias?: string | undefined;
     conditions: Condition | Condition[];
     sequence: Action | Action[];
@@ -446,6 +457,7 @@ export interface ManualAction {
 export type ConditionAction = Exclude<Condition, string>;
 
 interface ActionCommon {
+  notes?: string | undefined;
   alias?: string | undefined;
   enabled?: boolean | undefined;
   continue_on_error?: boolean | undefined;
@@ -514,6 +526,7 @@ const ACTION_KINDS: [key: string, schema: () => z.ZodType][] = [
         choose: z
           .array(
             z.strictObject({
+              notes: Notes,
               alias: z.string().optional(),
               conditions: Conditions,
               sequence: Actions,
@@ -612,6 +625,9 @@ export const RunMode = z.enum(['single', 'restart', 'queued', 'parallel']);
 export type RunMode = z.infer<typeof RunMode>;
 
 const routineBase = {
+  notes: Notes,
+  /** `false`: the browser editor opens the file as YAML only, and never rewrites it. */
+  editor: z.boolean().optional(),
   id: Id.optional(),
   /** Its name in panels and logs. Defaults to the id. */
   alias: z.string().min(1).max(200).optional(),

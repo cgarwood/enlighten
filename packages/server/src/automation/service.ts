@@ -982,7 +982,9 @@ function checkSteps(
   const nested = (node: unknown): string | undefined => {
     if (Array.isArray(node)) return node.map(nested).find(Boolean);
     if (!isPlainObject(node)) return undefined;
-    if (actionKind(node)) {
+    // A time condition's `after` is a time of day, not a step's.
+    const kind = actionKind(node);
+    if (kind && kind !== 'condition') {
       const key = ['manual', 'id', 'after'].find((k) => Object.hasOwn(node, k));
       if (key) return key;
     }
@@ -1070,6 +1072,8 @@ function walk(
   }
   if (!isPlainObject(node)) return;
   for (const [key, value] of Object.entries(node)) {
+    // Notes are for people; `{{` in them is no template.
+    if (key === 'notes') continue;
     if (key === 'entity') {
       if (typeof value === 'string') onRef(value, node, key);
       else if (Array.isArray(value)) {

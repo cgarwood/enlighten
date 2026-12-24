@@ -6,7 +6,7 @@ import type { CommandResult } from '@enlighten/core';
 import { silentLogger } from '../logger.ts';
 import { StateStore } from '../state/store.ts';
 import { AutomationEditor } from './editor.ts';
-import { AutomationService } from './service.ts';
+import { AutomationService, LOCK_FILE } from './service.ts';
 import { ServiceLock } from './service-lock.ts';
 import { SystemDevice } from './system-device.ts';
 
@@ -203,5 +203,37 @@ describe('AutomationEditor', () => {
         expect.objectContaining({ ref: 'script.off', name: 'Room off', capabilities: ['run'] }),
       ]),
     );
+  });
+
+  describe('forms', () => {
+    it('reads text into a value with comments as notes, and writes it back for publishing', () => {
+      const form = editor.readForm(OFF, read(OFF));
+      expect(form.value).toEqual({
+        notes: 'Everything off.',
+        alias: 'Room off',
+        sequence: [{ notes: 'delay — let it settle', delay: 1 }],
+      });
+      expect(form.editable).toBe(true);
+      expect(form.lines[1]).toEqual(['alias']);
+      const { text } = editor.writeForm(OFF, {
+        ...(form.value as object),
+        sequence: [{ delay: 2 }],
+      });
+      expect(text).toBe('notes: Everything off.\nalias: Room off\nsequence:\n  - delay: 2\n');
+      expect(editor.check(OFF, text)).toEqual([]);
+      const hash = editor.open(OFF).hash;
+      expect(editor.publish({ file: OFF, base: hash, text }, 'ada')).toMatchObject({ ok: true });
+      expect(read(OFF)).toBe(text);
+    });
+
+    it('leaves files that say editor: false to the YAML editor', () => {
+      expect(editor.readForm(OFF, `editor: false\n${off()}`).editable).toBe(false);
+    });
+
+    it('has forms only for automations and scripts, and says where YAML won’t parse', () => {
+      expect(() => editor.readForm('scenes/a.yaml', 'entities: {}\n')).toThrow(/as YAML/);
+      expect(() => editor.writeForm(LOCK_FILE, {})).toThrow(/as YAML/);
+      expect(() => editor.readForm(OFF, 'alias: [\n')).toThrow(/line/);
+    });
   });
 });

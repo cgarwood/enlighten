@@ -1,9 +1,11 @@
 <script setup lang="ts">
 /**
- * Edits one automation, script or scene file (or the service lock's rules) as YAML. What is typed
- * is kept on the server as a draft and checked as you go; nothing changes in the room until it is
- * published. `?file=` names the file, `line` a line to go to, `version` an old version to start
- * from, and `title` makes a new file.
+ * Edits one automation, script or scene file (or the service lock's rules) as YAML, and
+ * automations and scripts also with forms. Both edit the same draft: the forms write the whole
+ * file in the editor's style, with comments as `notes:`. What is typed is kept on the server as a
+ * draft and checked as you go; nothing changes in the room until it is published. `?file=` names
+ * the file, `line` a line to go to, `version` an old version to start from, and `title` makes a
+ * new file.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
@@ -13,7 +15,19 @@ import AppDialog from '../components/ui/AppDialog.vue';
 import ModuleActionField from '../editor/fields/ModuleActionField.vue';
 import '../editor/editor.css';
 import { dateTime } from '../lib/format.ts';
-import { automationApi, LOCK_FILE, template, type OpenFile, type RefInfo } from './api.ts';
+import { editorApi, type EntityInfo } from '../editor/api.ts';
+import {
+  automationApi,
+  LOCK_FILE,
+  template,
+  type FormFile,
+  type OpenFile,
+  type RefInfo,
+} from './api.ts';
+import AutomationForm from './form/AutomationForm.vue';
+import { provideForm } from './form/context.ts';
+import './form/form.css';
+import { cardOf, localProblems, placeProblems, routineKind, type Problem } from './form/model.ts';
 import { moduleStep } from './moduleSteps.ts';
 import YamlEditor from './YamlEditor.vue';
 
@@ -26,6 +40,7 @@ const param = (name: string) => {
 const file = param('file') ?? '';
 
 const editor = ref<InstanceType<typeof YamlEditor>>();
+const kind = routineKind(file);
 const opened = ref<OpenFile>();
 const refs = ref<RefInfo[]>([]);
 const issues = ref<Issue[]>([]);
@@ -83,7 +98,10 @@ function typed(next: string) {
   clearTimeout(timer);
   timer = setTimeout(saveNow, 500);
 }
-const flush = () => (save.value === 'saved' ? queue : saveNow());
+async function flush() {
+  await flushForm();
+  return save.value === 'saved' ? queue : saveNow();
+}
 
 onBeforeRouteLeave(async () => {
   await flush();
@@ -96,6 +114,7 @@ window.addEventListener('beforeunload', warnUnsaved);
 onBeforeUnmount(() => {
   window.removeEventListener('beforeunload', warnUnsaved);
   clearTimeout(timer);
+  clearTimeout(formTimer);
 });
 
 // ---------- Opening ----------
@@ -114,6 +133,7 @@ async function openVersion(id: string) {
     const old = await automationApi.oldText(id, file);
     typed(old.text);
     editor.value?.setText(old.text);
+    await refreshForm();
     const at = opened.value?.history.find((h) => h.id === id)?.at;
     if (changed.value) {
       notice.value = `This is the version from before ${at ? dateTime(at) : 'that change'}. Publish to bring it back.`;
@@ -127,6 +147,19 @@ onMounted(async () => {
   try {
     const [, found] = await Promise.all([open(), automationApi.refs()]);
     refs.value = found;
+    if (kind) {
+      void editorApi.entities().then(
+        (list) => (entities.value = list),
+        () => {},
+      );
+      void editorApi.workspace().then(
+        (w) => {
+          helpTopics.value = w.help.map(({ id, title }) => ({ id, title }));
+          names.value = { aliases: w.context.aliases, devices: w.context.devices };
+        },
+        () => {},
+      );
+    }
     const { version, line, title } = {
       version: param('version'),
       line: param('line'),
@@ -145,6 +178,8 @@ onMounted(async () => {
     if (save.value === 'saved') {
       issues.value = (await automationApi.check(file, text.value)).issues;
     }
+    if (line) mode.value = 'yaml';
+    await refreshForm();
     if (line) editor.value?.goTo(Number(line));
   } catch (e) {
     error.value = message(e);
@@ -171,6 +206,141 @@ function addStep() {
   const { ref: name, params } = adding.value!;
   if (editor.value?.addStep(moduleStep(name, params))) adding.value = undefined;
   else addError.value = 'This file has no “actions:” or “sequence:” list to add it to.';
+}
+
+// ---------- Forms ----------
+
+const MODE_KEY = 'enlighten.automation-editor.mode';
+const mode = ref<'form' | 'yaml'>(
+  kind && localStorage.getItem(MODE_KEY) !== 'yaml' ? 'form' : 'yaml',
+);
+const formFile = ref<FormFile>();
+const formError = ref<string>();
+/** The form has rewritten the text since it was read, so comments are notes now. */
+const rewritten = ref(false);
+const entities = ref<EntityInfo[]>([]);
+const helpTopics = ref<{ id: string; title: string }[]>([]);
+const names = ref<{ aliases: Record<string, string>; devices: Record<string, string> }>();
+const readOnly = computed(() => formFile.value?.editable === false);
+
+const problems = computed<Problem[]>(() => {
+  if (!kind || !formFile.value) return [];
+  return placeProblems(
+    file,
+    issues.value,
+    formFile.value.lines,
+    localProblems(kind, formFile.value.value),
+  );
+});
+const unplaced = computed(() => problems.value.filter((p) => !p.path));
+const problemCount = computed(() => {
+  const errors = problems.value.filter((p) => p.severity === 'error').length;
+  const warnings = problems.value.length - errors;
+  const n = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+  return [errors && n(errors, 'error'), warnings && n(warnings, 'warning')]
+    .filter(Boolean)
+    .join(', ');
+});
+let shown = -1;
+function nextProblem() {
+  const placed = problems.value.filter((p) => p.path);
+  if (!placed.length) return;
+  shown = (shown + 1) % placed.length;
+  void showProblem(placed[shown]!);
+}
+if (kind) {
+  provideForm({
+    file,
+    kind,
+    refs,
+    entities,
+    problems,
+    listFile: computed(() => Array.isArray(formFile.value?.value)),
+    helpTopics,
+    names,
+  });
+}
+
+/** Read the draft's text into the form; on a file the form can't take, stay with YAML. */
+async function readForm(): Promise<boolean> {
+  if (!kind) return false;
+  try {
+    formFile.value = await automationApi.formRead(file, text.value);
+    formError.value = undefined;
+    rewritten.value = false;
+    return formFile.value.editable;
+  } catch (e) {
+    formFile.value = undefined;
+    formError.value = message(e);
+    return false;
+  }
+}
+
+let formTimer: ReturnType<typeof setTimeout> | undefined;
+let formQueue = Promise.resolve();
+function formChanged(value: unknown) {
+  if (!formFile.value) return;
+  formFile.value = { ...formFile.value, value };
+  notice.value = undefined;
+  save.value = 'waiting';
+  clearTimeout(formTimer);
+  formTimer = setTimeout(writeForm, 300);
+}
+/** Write the form's value into the draft as text. */
+function writeForm(): Promise<void> {
+  clearTimeout(formTimer);
+  formTimer = undefined;
+  formQueue = formQueue.then(async () => {
+    const sent = formFile.value?.value;
+    if (sent === undefined) return;
+    try {
+      const out = await automationApi.formWrite(file, sent);
+      if (formFile.value?.value !== sent) return;
+      formFile.value = { ...formFile.value, lines: out.lines };
+      rewritten.value = true;
+      editor.value?.setText(out.text);
+      if (out.text !== text.value) typed(out.text);
+      else if (save.value === 'waiting') save.value = 'saved';
+    } catch (e) {
+      save.value = 'failed';
+      error.value = message(e);
+    }
+  });
+  return formQueue;
+}
+const flushForm = () => (formTimer ? writeForm() : formQueue);
+
+async function setMode(next: 'form' | 'yaml') {
+  if (next === mode.value) return;
+  if (next === 'yaml') {
+    await flushForm();
+    mode.value = 'yaml';
+  } else {
+    await flush();
+    if (!(await readForm())) return;
+    mode.value = 'form';
+  }
+  localStorage.setItem(MODE_KEY, next);
+}
+
+/** After the text changed from outside the form (opening, discarding, an old version). */
+async function refreshForm() {
+  if (mode.value === 'form' && !(await readForm())) mode.value = 'yaml';
+}
+
+/** Unfold the cards down to a problem's, and bring it into view. */
+async function showProblem(problem: Problem) {
+  if (mode.value !== 'form' || !problem.path) return;
+  const at = cardOf(problem.path, Array.isArray(formFile.value?.value));
+  for (let n = 1; n <= at.length; n++) {
+    const card = document.querySelector(`[data-path="${CSS.escape(at.slice(0, n).join('.'))}"]`);
+    const fold = card?.querySelector(':scope > header .af-fold');
+    if (fold?.getAttribute('aria-expanded') === 'false') (fold as HTMLElement).click();
+    await nextTick();
+  }
+  document
+    .querySelector(`[data-path="${CSS.escape(at.join('.'))}"]`)
+    ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
 // ---------- Publishing ----------
@@ -209,6 +379,7 @@ async function publish() {
         return;
       }
       await open();
+      await refreshForm();
       issues.value = (await automationApi.check(file, text.value)).issues;
       notice.value = 'Published. It is in use now.';
     } else if (result.reason === 'invalid') {
@@ -235,6 +406,8 @@ function agree() {
 async function discard() {
   discarding.value = false;
   clearTimeout(timer);
+  clearTimeout(formTimer);
+  await formQueue;
   try {
     await queue;
     await automationApi.discardDraft(file);
@@ -244,6 +417,7 @@ async function discard() {
       return;
     }
     await open();
+    await refreshForm();
     issues.value = (await automationApi.check(file, text.value)).issues;
     error.value = notice.value = undefined;
   } catch (e) {
@@ -285,8 +459,28 @@ const button =
         {{ status }}
       </span>
       <div class="ml-auto flex flex-wrap items-center gap-2">
+        <div v-if="kind" class="ed-seg" role="group" aria-label="Edit as">
+          <button
+            type="button"
+            class="!px-3 !py-1.5 !text-sm"
+            :class="{ on: mode === 'form' }"
+            :aria-pressed="mode === 'form'"
+            @click="setMode('form')"
+          >
+            Form
+          </button>
+          <button
+            type="button"
+            class="!px-3 !py-1.5 !text-sm"
+            :class="{ on: mode === 'yaml' }"
+            :aria-pressed="mode === 'yaml'"
+            @click="setMode('yaml')"
+          >
+            YAML
+          </button>
+        </div>
         <button
-          v-if="hasSteps && modules.length"
+          v-if="hasSteps && modules.length && mode === 'yaml'"
           type="button"
           :class="button"
           @click="startAdding"
@@ -342,7 +536,54 @@ const button =
       uses the published version.
     </p>
 
-    <div class="min-h-40 flex-1 overflow-hidden rounded-xl border border-ink-700">
+    <p v-if="readOnly" class="text-sm text-ink-300">
+      This file says <code>editor: false</code>, so it opens only as YAML: the form would rewrite it
+      in its own style.
+    </p>
+    <p v-else-if="kind && formError" class="text-sm text-pending">
+      The form can't open this text: {{ formError }}. Fix it here, then switch to Form.
+    </p>
+    <p
+      v-if="
+        mode === 'form' &&
+        formFile &&
+        !rewritten &&
+        (formFile.migration.notes ||
+          formFile.migration.dropped.length ||
+          formFile.migration.expanded)
+      "
+      class="text-sm text-ink-400"
+    >
+      The first change made here rewrites the file in the editor's style{{
+        formFile.migration.notes
+          ? formFile.migration.notes === 1
+            ? ': its comment becomes a note'
+            : `: its ${formFile.migration.notes} comments become notes`
+          : ''
+      }}{{
+        formFile.migration.dropped.length
+          ? `, ${formFile.migration.dropped.length} with nowhere to go are dropped`
+          : ''
+      }}{{ formFile.migration.expanded ? ', anchors and aliases are written out' : '' }}.
+    </p>
+
+    <div
+      v-if="mode === 'form' && formFile"
+      class="min-h-40 flex-1 overflow-y-auto"
+      aria-label="Form"
+    >
+      <ul v-if="unplaced.length" class="af-problems mx-auto mb-3 max-w-[920px]">
+        <li v-for="(p, i) in unplaced" :key="i" :class="p.severity">
+          <span v-if="p.file" class="font-mono text-xs">{{ p.file }}: </span>{{ p.message }}
+        </li>
+      </ul>
+      <AutomationForm :value="formFile.value" @update="formChanged" />
+    </div>
+
+    <div
+      v-show="mode === 'yaml' || !formFile"
+      class="min-h-40 flex-1 overflow-hidden rounded-xl border border-ink-700"
+    >
       <YamlEditor
         ref="editor"
         :label="`YAML of ${file}`"
@@ -352,7 +593,31 @@ const button =
       />
     </div>
 
-    <section v-if="issues.length" class="max-h-48 shrink-0 overflow-y-auto" aria-label="Problems">
+    <div
+      v-if="mode === 'form' && formFile && problems.length"
+      class="flex shrink-0 flex-wrap items-center gap-3 rounded-lg border px-3 py-2 text-sm"
+      :class="
+        problems.some((p) => p.severity === 'error')
+          ? 'border-live/50 bg-live/10'
+          : 'border-pending/40 bg-pending/10'
+      "
+      role="status"
+    >
+      <span>{{ problemCount }}, each shown where it is.</span>
+      <button
+        v-if="problems.some((p) => p.path)"
+        type="button"
+        :class="[button, 'ml-auto']"
+        @click="nextProblem"
+      >
+        Show next
+      </button>
+    </div>
+    <section
+      v-else-if="issues.length && mode === 'yaml'"
+      class="max-h-48 shrink-0 overflow-y-auto"
+      aria-label="Problems"
+    >
       <ul class="space-y-1">
         <li v-for="(issue, i) in issues" :key="i">
           <component

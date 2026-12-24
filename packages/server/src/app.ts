@@ -21,6 +21,8 @@ import {
   AutomationDraftBody,
   AutomationEditor,
   AutomationPublishBody,
+  FormReadBody,
+  FormWriteBody,
 } from './automation/editor.ts';
 import { AutomationService } from './automation/service.ts';
 import { ServiceLock } from './automation/service-lock.ts';
@@ -570,6 +572,20 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     automationCall(reply, (e) => {
       const body = AutomationDraftBody.pick({ file: true, text: true }).parse(request.body);
       return { issues: e.check(body.file, body.text) };
+    }),
+  );
+
+  /** An automation or script file as the forms see it, and back. */
+  app.post('/api/automation-editor/form/read', async (request, reply) =>
+    automationCall(reply, (e) => {
+      const body = FormReadBody.parse(request.body);
+      return e.readForm(body.file, body.text);
+    }),
+  );
+  app.post('/api/automation-editor/form/write', async (request, reply) =>
+    automationCall(reply, (e) => {
+      const body = FormWriteBody.parse(request.body);
+      return e.writeForm(body.file, body.value);
     }),
   );
 

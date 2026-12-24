@@ -41,6 +41,16 @@ export type PublishResult =
   | { ok: false; reason: 'invalid'; issues: Issue[] }
   | { ok: false; reason: 'running'; names: string[] };
 
+/** An automation or script file as the forms see it. */
+export interface FormFile {
+  value: unknown;
+  migration: { notes: number; dropped: string[]; expanded: boolean };
+  /** False when the file says `editor: false`. */
+  editable: boolean;
+  /** For each line of the text, the path to what it is about. */
+  lines: ((string | number)[] | null)[];
+}
+
 const BASE = '/api/automation-editor';
 const query = (file: string) => `?file=${encodeURIComponent(file)}`;
 
@@ -72,6 +82,15 @@ export const automationApi = {
     if ('error' in data) throw new Error(data.error);
     return data;
   },
+  /** The text as the forms' value; refused (400) when it won't parse. */
+  formRead: (file: string, text: string) =>
+    request<FormFile>('POST', `${BASE}/form/read`, { file, text }),
+  /** The forms' value as text, in the editor's style. */
+  formWrite: (file: string, value: unknown) =>
+    request<{ text: string; lines: FormFile['lines'] }>('POST', `${BASE}/form/write`, {
+      file,
+      value,
+    }),
   history: () => request<AutomationVersion[]>('GET', `${BASE}/history`),
   oldText: (id: string, file: string) =>
     request<{ text: string }>('GET', `${BASE}/history/${encodeURIComponent(id)}${query(file)}`),
