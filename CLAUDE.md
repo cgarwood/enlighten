@@ -4,9 +4,9 @@ Enlighten is a local control system for a church auditorium's sound, lighting, v
 This file is what an agent needs that the code doesn't say. Read next:
 
 - [PLAN.md](PLAN.md): requirements and architecture, the source of truth for scope.
-- `docs_local/STATUS.md`: what is built, tested and missing. Not in git. **Update it when you
-  finish a piece of work.**
-- `docs_local/SITE-VISIT.md`: the checklist for testing at the church. Not in git.
+- `../notes/STATUS.md`: what is built, tested and missing. **Update it when you finish a piece of
+  work.** `../notes/SITE-VISIT.md` is the checklist for testing at the church. The notes are a
+  separate private repository beside this one; without it, skip them.
 - [docs/](docs): driver interface, protocol, dashboards, automations. Each driver's README covers
   its device, and its `TESTING.md` how to test it on real hardware.
 
@@ -27,7 +27,7 @@ The equipment on the AV network runs a live room. These rules come before finish
    someone look.
 
 Don't commit passwords, tokens, stream keys, serial numbers or the church's network addresses.
-Site details go in `docs_local/`.
+Site details go in `../notes/`.
 
 Keep the repository generic. One site's dashboards, scripts, automations, scenes, guides, names and
 photos belong in that server's own config folder (`ENLIGHTEN_DASHBOARDS`), which git doesn't track.
