@@ -343,6 +343,19 @@ export const WIDGETS = {
       suggestions: z.record(z.string(), z.array(z.string())).optional(),
     },
   },
+  checklist: {
+    description:
+      'A checklist from checklists/: its sections and items to tick off, who ticked each and ' +
+      'when, how many are done, and Reset. Every panel shows the same ticks.',
+    slots: {
+      checklist: slot(['checklist'], 'The checklist, e.g. `checklist.between_services`'),
+    },
+    size: [4, 6],
+    props: {
+      /** Show Reset, which asks first and clears every tick (default true). */
+      reset: z.boolean().optional(),
+    },
+  },
   'text-entry': {
     description:
       'Type text and show it, e.g. a stage message; ready-made texts fill the box in one tap, ' +

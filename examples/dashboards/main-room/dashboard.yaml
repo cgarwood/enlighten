@@ -218,6 +218,17 @@ pages:
         note: Music channel on the desk
         at: [1, 6, 12, 1]
 
+  # The list the team works through between services (checklists/between_services.yaml).
+  - id: checklist
+    title: Checklist
+    icon: list
+    columns: { tablet: 12, phone: 1 }
+    rows: 6
+    widgets:
+      - type: checklist
+        entity: checklist.between_services
+        at: { tablet: [3, 1, 8, 6] }
+
   - id: lighting
     title: Lighting
     icon: light

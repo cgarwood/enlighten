@@ -47,6 +47,7 @@ const PRIMARY_FIELDS: [capability: string, field: string][] = [
   ['message', 'visible'],
   ['sequence', 'index'],
   ['run', 'state'],
+  ['checklist', 'complete'],
 ];
 
 /**

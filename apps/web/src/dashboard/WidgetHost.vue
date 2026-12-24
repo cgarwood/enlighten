@@ -12,6 +12,7 @@ import { css, useWidget } from './runtime.ts';
 import BrowserWidget from './widgets/BrowserWidget.vue';
 import ButtonWidget from './widgets/ButtonWidget.vue';
 import ChannelStripWidget from './widgets/ChannelStripWidget.vue';
+import ChecklistWidget from './widgets/ChecklistWidget.vue';
 import ClockWidget from './widgets/ClockWidget.vue';
 import CueListWidget from './widgets/CueListWidget.vue';
 import FaderWidget from './widgets/FaderWidget.vue';
@@ -48,6 +49,7 @@ const COMPONENTS: Record<string, Component> = {
   browser: BrowserWidget,
   'live-button': LiveButtonWidget,
   message: MessageWidget,
+  checklist: ChecklistWidget,
   'text-entry': TextEntryWidget,
 };
 

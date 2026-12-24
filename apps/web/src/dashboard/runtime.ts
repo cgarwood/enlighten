@@ -107,6 +107,11 @@ export interface DashboardRuntime {
   lock(): void;
   /** Open help at `topic`, or at the current page's topic. */
   help(topic?: string): void;
+  /**
+   * Show one help topic as a guide, whether or not the dashboard lists it: a manual step's or a
+   * checklist item's. With `done`, the guide offers "Mark as done".
+   */
+  guide(topic: string, done?: () => void): void;
   /** Start a preset's steps, showing their progress. */
   startSequence(sequence: SequenceRequest): void;
   /** Start a script on the server, showing its progress. */

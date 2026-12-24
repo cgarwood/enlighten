@@ -169,6 +169,7 @@ shows its error on the widget for a few seconds.
 | `message`       | `message` (message)                                                                                                                                 | `suggestions` (values by field name)                                                           |
 | `text-entry`    | `text` (text)                                                                                                                                       | `placeholder`, `presets`, `clear` (default true)                                               |
 | `live-button`   | `button` (button)                                                                                                                                   | `hold`                                                                                         |
+| `checklist`     | `checklist` (checklist)                                                                                                                             | `reset` (default true)                                                                         |
 
 `slide-grid`, `cue-list` and `browser` are the presentation remote, styled after the
 ProPresenter mockup. `slide-grid` shows a sequence's items as pictures (ProPresenter `slides`),
@@ -197,6 +198,14 @@ down the side, and the open playlist's tracks with the playing one lit. A tap on
 it within its playlist; the playlist's own button plays it from the start. `search` (when the
 source can search) shows playlists and songs that match. On a narrow screen it shows one side
 at a time. Pair it with a `now-playing` bar for the transport.
+
+`checklist` shows a [checklist](automations.md#checklists) (`entity: checklist.between_services`)
+in its sections, with a count and a progress bar. Each row is a script's manual-step row: a box
+to tick or untick, the item, and under it who ticked it and when ("Done · Booth panel · 9:41";
+"Enlighten saw it" for items that tick themselves). **How to** opens the item's help topic even
+when the dashboard doesn't list it, and can tick the item from there. **Reset** asks first, then
+clears every tick on every panel; `reset: false` hides it. The ticks live on the server, so every
+panel shows the same list.
 
 `live-button` is a [Companion](../drivers/companion/README.md) button drawn as Companion draws it,
 following its text and colours. A tap presses and releases it; with `hold: true` it goes down on

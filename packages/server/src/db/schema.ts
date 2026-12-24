@@ -89,6 +89,23 @@ export const entityLabels = sqliteTable(
   (table) => [primaryKey({ columns: [table.deviceId, table.entityKey] })],
 );
 
+/**
+ * Ticks on checklists (`checklist.<id>`), by the checklist's id and the item's, so every panel
+ * sees the same list and a restart keeps it. `by` is the panel or person; null when the server
+ * ticked it (`automatic`) or an automation did without a name.
+ */
+export const checklistTicks = sqliteTable(
+  'checklist_ticks',
+  {
+    checklist: text('checklist').notNull(),
+    item: text('item').notNull(),
+    at: integer('at').notNull(),
+    by: text('by'),
+    automatic: integer('automatic', { mode: 'boolean' }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.checklist, table.item] })],
+);
+
 /** Each entry runs once, in order; `PRAGMA user_version` records how many have run. */
 export const MIGRATIONS: string[] = [
   `CREATE TABLE devices (
@@ -150,4 +167,12 @@ export const MIGRATIONS: string[] = [
      PRIMARY KEY (device_id, entity_key)
    );
    CREATE INDEX entity_labels_zone_id ON entity_labels(zone_id);`,
+  `CREATE TABLE checklist_ticks (
+     checklist TEXT NOT NULL,
+     item TEXT NOT NULL,
+     at INTEGER NOT NULL,
+     by TEXT,
+     automatic INTEGER NOT NULL,
+     PRIMARY KEY (checklist, item)
+   );`,
 ];

@@ -1,5 +1,5 @@
 /**
- * Loads automations, scripts, scenes and the service-lock rules from the config folder, keeps
+ * Loads automations, scripts, scenes, checklists and the service-lock rules from the config folder, keeps
  * them current as files change, and runs them.
  *
  * ```
@@ -7,12 +7,13 @@
  * automations/<id>.yaml   automations (triggers → conditions → actions)
  * scripts/<id>.yaml       scripts (actions, run on request)
  * scenes/<id>.yaml        scenes (target states)
+ * checklists/<id>.yaml    checklists (items people tick off)
  * service-lock.yaml       which panels the service lock applies to
  * ```
  *
  * Each one becomes an entity of the built-in Enlighten device: `automation.<id>` (a switch that
  * turns it on and off, and a `run` to start or stop it), `script.<id>` (`run`) and
- * `scene.<id>` (`trigger`). Like dashboards, an item whose new version has errors keeps its
+ * `scene.<id>` (`trigger`) and `checklist.<id>` (`checklist`). Like dashboards, an item whose new version has errors keeps its
  * last good version, so a typo saved on a Sunday morning doesn't cancel the 9:55 lock.
  */
 import { existsSync, watch, type FSWatcher } from 'node:fs';
@@ -34,6 +35,7 @@ import {
 import {
   actionKind,
   AutomationConfig,
+  ChecklistConfig,
   SceneConfig,
   ScriptConfig,
   ServiceLockFile,
@@ -54,11 +56,13 @@ import {
   type RefTable,
 } from '@enlighten/core/dashboard';
 import type { RawCommand } from '../commands/router.ts';
+import { memoryTicks, type ChecklistTicks } from '../db/checklist-ticks.ts';
 import { HELP_DIR, helpTopicId } from '../dashboards/help.ts';
 import { diskFs, overlayFs, type DashboardFs } from '../dashboards/service.ts';
 import { loadYaml, SourceRegistry, YamlError } from '../dashboards/yaml.ts';
 import type { Logger } from '../logger.ts';
 import type { StateStore } from '../state/store.ts';
+import { Checklist, checklistMeta } from './checklist.ts';
 import { whyConditionsFail } from './conditions.ts';
 import { asList, withVars, type EngineContext } from './context.ts';
 import { Routine } from './routine.ts';
@@ -73,13 +77,16 @@ import {
 } from './system-device.ts';
 import { armTrigger, type Disarm } from './triggers.ts';
 
-export const KINDS = ['automation', 'script', 'scene'] as const;
+export const KINDS = ['automation', 'script', 'scene', 'checklist'] as const;
 export type ItemKind = (typeof KINDS)[number];
 const FOLDERS: Record<ItemKind, string> = {
   automation: 'automations',
   script: 'scripts',
   scene: 'scenes',
+  checklist: 'checklists',
 };
+/** Items on all a checklist's sections together. */
+const MAX_CHECKLIST_ITEMS = 500;
 export const LOCK_FILE = 'service-lock.yaml';
 /** Folders and files this service reads (help only to check that steps' guides exist); changes elsewhere are the dashboards' business. */
 const WATCHED = [...Object.values(FOLDERS), HELP_DIR, LOCK_FILE, 'entities.yaml', 'entities.yml'];
@@ -87,7 +94,8 @@ const WATCHED = [...Object.values(FOLDERS), HELP_DIR, LOCK_FILE, 'entities.yaml'
 type Parsed =
   | { kind: 'automation'; config: AutomationConfig }
   | { kind: 'script'; config: z.infer<typeof ScriptConfig> }
-  | { kind: 'scene'; config: SceneConfig; commands: [ref: string, SceneCommand[]][] };
+  | { kind: 'scene'; config: SceneConfig; commands: [ref: string, SceneCommand[]][] }
+  | { kind: 'checklist'; config: ChecklistConfig };
 
 interface Item {
   /** The entity key, e.g. `script.room_on`. */
@@ -108,6 +116,8 @@ interface Loaded {
   /** About items that keep their last good version. */
   kept: Issue[];
   fileKeys: Map<string, string[]>;
+  /** Files that didn't load. */
+  broken: Set<string>;
   aliases: Record<string, string>;
   userAliases: Record<string, string>;
   lockConfig: z.infer<typeof ServiceLockFile>;
@@ -135,6 +145,7 @@ export interface AutomationSummary {
 interface Live {
   item: Item;
   routine?: Routine;
+  checklist?: Checklist;
   disarms: Disarm[];
 }
 
@@ -149,6 +160,8 @@ export interface AutomationServiceOptions {
   /** Which automations are turned on, remembered across restarts. */
   loadEnabled: () => unknown;
   saveEnabled: (enabled: Record<string, boolean>) => void;
+  /** Where checklists keep their ticks; in memory only without it. */
+  checklistTicks?: ChecklistTicks;
   log: Logger;
   debounceMs?: number;
 }
@@ -176,6 +189,7 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
   #resolve: (ref: string) => EntityId | undefined = () => undefined;
   #lockConfig: z.infer<typeof ServiceLockFile> = {};
   #enabled: Record<string, boolean>;
+  readonly #ticks: ChecklistTicks;
   #startupListeners = new Set<() => void>();
   #started = false;
   #watcher: FSWatcher | undefined;
@@ -187,6 +201,7 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
     this.fs = diskFs(this.root);
     this.#options = options;
     this.#log = options.log;
+    this.#ticks = options.checklistTicks ?? memoryTicks();
     const saved = options.loadEnabled();
     this.#enabled = isPlainObject(saved)
       ? (Object.fromEntries(
@@ -262,15 +277,25 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
       capabilities:
         item.parsed.kind === 'scene'
           ? { trigger: {} }
-          : item.parsed.kind === 'automation'
-            ? { switch: {}, run: {} }
-            : { run: {} },
+          : item.parsed.kind === 'checklist'
+            ? { checklist: checklistMeta(item.parsed.config) }
+            : item.parsed.kind === 'automation'
+              ? { switch: {}, run: {} }
+              : { run: {} },
     };
     return {
       definition,
       handle: async (command, origin) => {
         const by = origin ?? { kind: 'system' as const };
         if (command.capability === 'trigger') return this.#recall(item, by);
+        if (command.capability === 'checklist' && live.checklist) {
+          const who = this.#who(by);
+          if (command.action === 'reset') return live.checklist.reset(who);
+          const { item: entry } = command.params;
+          return command.action === 'check'
+            ? live.checklist.check(entry, who)
+            : live.checklist.uncheck(entry, who);
+        }
         if (command.capability === 'switch') {
           this.setEnabled(
             item.key,
@@ -294,6 +319,15 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
         return { ok: false, error: { code: 'unsupported', message: 'Not supported' } };
       },
     };
+  }
+
+  /** Who ticks a checklist's item: the panel or person, or the automation's name. */
+  #who(origin: CommandOrigin): string | undefined {
+    if (origin.kind === 'client') return origin.actor?.name;
+    if (origin.kind === 'automation') {
+      return this.#live.get(origin.automationId)?.item.name ?? origin.automationId;
+    }
+    return undefined;
   }
 
   /** Aliases dashboards and automations get for free: `service-lock`, `script.room_on`… */
@@ -366,8 +400,9 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
       );
     }
     this.#apply(items);
+    this.#pruneTicks(loaded.broken);
     this.#log.info(
-      `Loaded ${items.size} automation${items.size === 1 ? '' : 's'}, scripts and scenes from ${this.root}`,
+      `Loaded ${items.size} automation${items.size === 1 ? '' : 's'}, scripts, scenes and checklists from ${this.root}`,
     );
   }
 
@@ -555,7 +590,16 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
     const aliases = builtInAliases([...items.keys()]);
     this.#checkRefs(raws, registry, issues, this.#tableWith({ ...aliases, ...userAliases }));
     this.#checkHelp(items, raws, issue, fs);
-    return { items, issues, kept: keptIssues, fileKeys, aliases, userAliases, lockConfig };
+    return {
+      items,
+      issues,
+      kept: keptIssues,
+      fileKeys,
+      broken: brokenFiles,
+      aliases,
+      userAliases,
+      lockConfig,
+    };
   }
 
   #parse(
@@ -578,13 +622,57 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
     ) => void,
   ): Parsed | undefined {
     const schema =
-      kind === 'automation' ? AutomationConfig : kind === 'script' ? ScriptConfig : SceneConfig;
+      kind === 'automation'
+        ? AutomationConfig
+        : kind === 'script'
+          ? ScriptConfig
+          : kind === 'scene'
+            ? SceneConfig
+            : ChecklistConfig;
     const result = schema.safeParse(raw);
     if (!result.success) {
       zodIssues(result.error, raw, file, prefix);
       return undefined;
     }
     let ok = true;
+    if (kind === 'checklist') {
+      const config = result.data as ChecklistConfig;
+      const seen = new Set<string>();
+      let count = 0;
+      config.sections.forEach((section, s) => {
+        section.items.forEach((entry, i) => {
+          count++;
+          if (!seen.has(entry.id)) {
+            seen.add(entry.id);
+            return;
+          }
+          const rawSections = isPlainObject(raw) ? raw.sections : undefined;
+          const rawItems = Array.isArray(rawSections)
+            ? (rawSections[s] as Record<string, unknown> | undefined)?.items
+            : undefined;
+          const node = Array.isArray(rawItems) ? (rawItems[i] as unknown) : undefined;
+          issue(
+            'error',
+            `Another item already has the id "${entry.id}"`,
+            file,
+            isPlainObject(node) ? node : undefined,
+            'id',
+          );
+          ok = false;
+        });
+      });
+      if (count > MAX_CHECKLIST_ITEMS) {
+        issue(
+          'error',
+          `A checklist holds at most ${MAX_CHECKLIST_ITEMS} items; this one has ${count}`,
+          file,
+          isPlainObject(raw) ? raw : undefined,
+          'sections',
+        );
+        ok = false;
+      }
+      return ok ? { kind, config } : undefined;
+    }
     // Actions name real capabilities and actions, with parameters that fit.
     const checkActions = (node: unknown, rawNode: unknown) => {
       if (Array.isArray(node)) {
@@ -673,7 +761,10 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
     const visit = (node: unknown, file: string): void => {
       if (Array.isArray(node)) return node.forEach((n) => visit(n, file));
       if (!isPlainObject(node)) return;
-      if (typeof node.manual === 'string' && typeof node.help === 'string') {
+      // A manual step, or a checklist's item.
+      const step = typeof node.manual === 'string';
+      const entry = typeof node.title === 'string' && typeof node.id === 'string';
+      if ((step || entry) && typeof node.help === 'string') {
         const topic = node.help.split('#')[0]!;
         if (!topics.has(topic)) {
           issue('warning', `No help topic "${topic}" (looked in help/)`, file, node, 'help');
@@ -682,7 +773,20 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
       }
       Object.values(node).forEach((n) => visit(n, file));
     };
-    for (const file of new Set([...items.values()].map((i) => i.file))) visit(raws.get(file), file);
+    for (const file of new Set([...items.values()].map((i) => i.file))) {
+      const raw = raws.get(file);
+      // In a checklist, only its items have help.
+      if (file.startsWith(`${FOLDERS.checklist}/`)) {
+        const entries = (Array.isArray(raw) ? raw : [raw]).flatMap((list) =>
+          isPlainObject(list) && Array.isArray(list.sections)
+            ? list.sections.flatMap((section) =>
+                isPlainObject(section) && Array.isArray(section.items) ? section.items : [],
+              )
+            : [],
+        );
+        visit(entries, file);
+      } else visit(raw, file);
+    }
   }
 
   /** Entity references that don't resolve, and templates that don't compile. */
@@ -871,7 +975,16 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
 
   #create(item: Item, previous: RunState | undefined): Live {
     const live: Live = { item, disarms: [] };
-    if (item.parsed.kind !== 'scene') {
+    if (item.parsed.kind === 'checklist') {
+      live.checklist = new Checklist({
+        key: item.key,
+        id: item.id,
+        config: item.parsed.config,
+        ctx: this.#ctx,
+        ticks: this.#ticks,
+        publish: (state) => this.#options.device.setState(item.key, 'checklist', state),
+      });
+    } else if (item.parsed.kind !== 'scene') {
       const config = item.parsed.config;
       const actions = asList(
         item.parsed.kind === 'automation'
@@ -898,6 +1011,7 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
   #publish(live: Live): void {
     const { item, routine } = live;
     if (routine) this.#options.device.setState(item.key, 'run', routine.state);
+    live.checklist?.publish();
     if (item.parsed.kind === 'automation') {
       this.#options.device.setState(item.key, 'switch', { on: this.#isEnabled(item) });
     }
@@ -936,6 +1050,18 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
   #dispose(live: Live): void {
     this.#disarm(live);
     live.routine?.dispose();
+    live.checklist?.dispose();
+  }
+
+  /**
+   * Forget the ticks of checklists that are gone; a renamed file starts fresh. Not while a
+   * checklist file doesn't load: it may only have a typo.
+   */
+  #pruneTicks(broken: Set<string>): void {
+    if ([...broken].some((file) => file.startsWith(`${FOLDERS.checklist}/`))) return;
+    for (const id of this.#ticks.checklists()) {
+      if (!this.#live.has(`checklist.${id}`)) this.#ticks.remove(id);
+    }
   }
 
   /** Bring every entity of a scene to its states, each entity's commands in order. */

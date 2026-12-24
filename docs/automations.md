@@ -1,9 +1,9 @@
-# Automations, scripts, scenes and the service lock
+# Automations, scripts, scenes, checklists and the service lock
 
 Automations make the room do things by itself: power up at 7:00 on Sundays, lock the stage
 panels at 9:55, warn the booth when the rack runs hot. Scripts are sequences a panel button
 starts ("Sunday service", "Room off"). Scenes are target states recalled together ("Service
-defaults"). All three are YAML files in the room's config folder, next to the dashboards, and
+defaults"). Checklists are lists people tick off ("Between services"). All of them are YAML files in the room's config folder, next to the dashboards, and
 the format follows Home Assistant's automation and script YAML, so it will look familiar if
 you have written those.
 
@@ -13,6 +13,7 @@ data/dashboards/              the config folder (ENLIGHTEN_DASHBOARDS)
   automations/<id>.yaml       automations
   scripts/<id>.yaml           scripts
   scenes/<id>.yaml            scenes
+  checklists/<id>.yaml        checklists
   service-lock.yaml           which panels the service lock applies to
 ```
 
@@ -26,8 +27,8 @@ version until they are fixed, so a typo saved on a Sunday morning doesn't cancel
 ### Editing in the browser
 
 The **Automations** page also edits these files, so nobody needs access to the server: **Edit**
-on an item, **Edit its rules** for the service lock, or **New automation**, **script** or
-**scene**. It is a text editor for the same YAML, comments included. It suggests entities,
+on an item, **Edit its rules** for the service lock, or **New automation**, **script**, **scene** or
+**checklist**. It is a text editor for the same YAML, comments included. It suggests entities,
 actions, and trigger and condition types as you type, and marks problems on their lines.
 
 What you type is kept as a draft that changes nothing in the room until you **Publish**. A file
@@ -37,8 +38,8 @@ running. The last 50 publishes are kept (**Versions**, or **History** on the pag
 old one puts its text in the editor, also for a file that was deleted. Drafts and history live in
 `.drafts/automations/` and `.history/automations/` in the config folder.
 
-Automations and scripts also open as a **form** (scenes and the service lock's rules stay
-YAML). **Form** and **YAML** at the top switch between the two on the same draft. The form lists
+Automations and scripts also open as a **form** (scenes, checklists and the service lock's
+rules stay YAML). **Form** and **YAML** at the top switch between the two on the same draft. The form lists
 triggers, conditions and steps as cards: tap one to unfold it, drag its handle or use the arrows
 to move it, and add each kind from the menu under its list. Steps inside `if`, `choose`, `repeat`,
 `parallel` and groups are cards of their own. A command step picks the entity, then one of its
@@ -62,12 +63,13 @@ The [examples](../examples/dashboards) folder has a working set for the simulate
 Each item is an entity of the built-in **Enlighten** device, so panels and other automations
 use it like any other entity, by name:
 
-| Entity            | Capabilities    | Use                                                                                |
-| ----------------- | --------------- | ---------------------------------------------------------------------------------- |
-| `service-lock`    | `switch`        | The room's service lock (see [below](#the-service-lock)).                          |
-| `automation.<id>` | `switch`, `run` | `switch`: whether it is on. `run.start` runs its actions now; `run.stop` stops it. |
-| `script.<id>`     | `run`           | `run.start`, `run.stop`.                                                           |
-| `scene.<id>`      | `trigger`       | `trigger.fire` recalls it.                                                         |
+| Entity            | Capabilities    | Use                                                                                   |
+| ----------------- | --------------- | ------------------------------------------------------------------------------------- |
+| `service-lock`    | `switch`        | The room's service lock (see [below](#the-service-lock)).                             |
+| `automation.<id>` | `switch`, `run` | `switch`: whether it is on. `run.start` runs its actions now; `run.stop` stops it.    |
+| `script.<id>`     | `run`           | `run.start`, `run.stop`.                                                              |
+| `scene.<id>`      | `trigger`       | `trigger.fire` recalls it.                                                            |
+| `checklist.<id>`  | `checklist`     | `checklist.check`, `checklist.uncheck`, `checklist.reset` (see [below](#checklists)). |
 
 These names work everywhere an entity reference does, with no alias needed: in dashboards
 (`entity: script.room_off`), in templates (`state('service-lock')`) and in automations. The
@@ -463,6 +465,74 @@ Each capability takes its main value (`mute: true`, `level: 0.75`, `power: 'on'`
 (`mute: { muted: true }`, `color: { kelvin: 3000 }`, `climate: { mode: heat, target: 20 }`).
 Recalling the scene sends every entity's commands together, each entity's in the order
 written. The recall fails, listing which, if any device refuses.
+
+## Checklists
+
+A checklist is a list people tick off, such as the room's reset between two services. Every panel
+shows the same ticks, because the server keeps them, and a restart keeps them too.
+
+```yaml
+# checklists/between_services.yaml
+alias: Between services
+sections:
+  - title: Stage
+    items:
+      - { id: batteries, title: Swap the handheld mic batteries, help: main/audio }
+      - id: mics-muted
+        title: Mute the handheld mics
+        until: "{{ state('vip1') && state('vip2') }}"
+  - title: Lobby
+    items:
+      - { id: coffee, title: Refill the coffee, optional: true }
+```
+
+| Key        | Notes                                                                              |
+| ---------- | ---------------------------------------------------------------------------------- |
+| `id`       | Names the item's tick, unique in the list. Change it and the item starts unticked. |
+| `title`    | What to do.                                                                        |
+| `help`     | A [help topic](dashboards.md#guides-for-manual-steps) that shows how, with `#tab`  |
+| `until`    | A template: the item ticks itself off when it turns true.                          |
+| `optional` | The list is complete without it.                                                   |
+
+Sections have an optional `title`. A panel shows the list with the
+[`checklist` widget](dashboards.md#widgets); the rows are the same as a script's manual steps.
+
+Each tick keeps when it was made and by which panel or person (or automation). The entity's
+`checklist` state lists every item (`id`, `done`, `at`, `by`, `automatic`), with `done` and
+`total` (the items that aren't optional) and `complete`, which is also its main value. Its
+actions:
+
+| Action              | Does                                                                           |
+| ------------------- | ------------------------------------------------------------------------------ |
+| `checklist.check`   | `{ item: batteries }` ticks an item. A second tick keeps the first one's name. |
+| `checklist.uncheck` | `{ item: batteries }` takes a tick back.                                       |
+| `checklist.reset`   | Clears every tick.                                                             |
+
+Unlike a script's manual step, a tick can be taken back: tap it again. An item with `until` ticks
+itself when its template turns true; taken back while the template is still true, it stays
+unticked until the template turns false and true again. A reset looks again, so what is still
+true ticks straight away.
+
+Automations can clear a list, and react when it is complete:
+
+```yaml
+- id: clear_checklist
+  triggers: { trigger: time, at: '06:00', weekday: sun }
+  actions:
+    - action: checklist.reset
+      target: { entity: checklist.between_services }
+- id: room_ready
+  triggers: { trigger: state, entity: checklist.between_services, to: true }
+  actions:
+    - action: text.set
+      target: { entity: stage-message }
+      data: { value: Room is ready }
+```
+
+The ticks live in the server's database, by the checklist's id and each item's id. An item whose
+`id` leaves the file loses its tick, and so does a checklist whose file is deleted or renamed: a
+renamed file starts fresh. Panels held by the service lock can't tick items unless the checklist
+is in its `allow` list.
 
 ## The service lock
 

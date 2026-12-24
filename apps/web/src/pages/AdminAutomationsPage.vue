@@ -1,12 +1,12 @@
 <script setup lang="ts">
 /**
- * Automations, scripts and scenes are YAML files in the config folder; this page lists what
- * loaded with its live state, lets an admin run, stop, turn on and off, opens the files in the
+ * Automations, scripts, scenes and checklists are YAML files in the config folder; this page
+ * lists what loaded with its live state, lets an admin run, stop, turn on and off, reset, opens the files in the
  * YAML editor, and shows the service lock, every problem the server found and past versions.
  */
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import type { RunState } from '@enlighten/core';
+import type { ChecklistState, RunState } from '@enlighten/core';
 import type { Issue } from '@enlighten/core/dashboard';
 import {
   automationApi,
@@ -93,12 +93,21 @@ const SECTIONS = [
   { kind: 'automation', title: 'Automations', empty: 'No automations in automations/.' },
   { kind: 'script', title: 'Scripts', empty: 'No scripts in scripts/.' },
   { kind: 'scene', title: 'Scenes', empty: 'No scenes in scenes/.' },
+  { kind: 'checklist', title: 'Checklists', empty: 'No checklists in checklists/.' },
 ] as const;
 const byKind = (kind: AutomationSummary['kind']) =>
   (list.value?.items ?? []).filter((i) => i.kind === kind);
 
 const stateOf = (item: AutomationSummary) => live.entities.get(item.entityId)?.state;
 const run = (item: AutomationSummary) => stateOf(item)?.run as RunState | undefined;
+const checklist = (item: AutomationSummary) =>
+  stateOf(item)?.checklist as ChecklistState | undefined;
+function describeChecklist(state: ChecklistState | undefined): string {
+  if (!state) return '';
+  if (state.complete) return `Complete · all ${state.total} done`;
+  const last = Math.max(0, ...state.items.map((i) => i.at ?? 0));
+  return `${state.done} of ${state.total} done${last ? ` · last tick ${dateTime(last)}` : ''}`;
+}
 const enabled = (item: AutomationSummary) =>
   (stateOf(item)?.switch as { on: boolean } | undefined)?.on ?? false;
 
@@ -155,7 +164,7 @@ const STEP_MARK: Record<RunState['steps'][number]['status'], string> = {
 
 /** The last command on an item that didn't work: starting, recalling or turning on and off. */
 const failure = (entityId: string) =>
-  (['run', 'trigger', 'switch'] as const)
+  (['run', 'trigger', 'switch', 'checklist'] as const)
     .map((capability) => failureFor(entityId, capability)?.message)
     .find(Boolean);
 
@@ -171,7 +180,7 @@ const where = (issue: Issue) =>
       <h1 class="mb-1 text-xl font-semibold">Automations</h1>
       <p class="mb-4 text-sm text-ink-400">
         Edit them here, or as YAML files in the server's config folder (automations/, scripts/,
-        scenes/); changes to the files load when you save.
+        scenes/, checklists/); changes to the files load when you save.
         <template v-if="list?.loadedAt"
           >Last loaded {{ new Date(list.loadedAt).toLocaleTimeString() }}. Times in automations are
           in the server's time zone, {{ list.timeZone }}.</template
@@ -235,7 +244,14 @@ const where = (issue: Issue) =>
             </div>
             <div v-if="item.description" class="text-sm text-ink-300">{{ item.description }}</div>
             <div
-              v-if="item.kind !== 'scene'"
+              v-if="item.kind === 'checklist'"
+              class="text-sm"
+              :class="checklist(item)?.complete ? 'text-accent' : 'text-ink-400'"
+            >
+              {{ describeChecklist(checklist(item)) }}
+            </div>
+            <div
+              v-else-if="item.kind !== 'scene'"
               class="text-sm"
               :class="{
                 'text-live': run(item)?.state === 'failed',
@@ -312,7 +328,16 @@ const where = (issue: Issue) =>
           >
             Edit
           </RouterLink>
-          <template v-if="item.kind === 'scene'">
+          <button
+            v-if="item.kind === 'checklist'"
+            type="button"
+            class="rounded-lg border border-ink-600 px-3 py-1.5 hover:border-ink-500"
+            :disabled="!checklist(item)?.items.some((i) => i.done)"
+            @click="command(item.entityId, 'checklist', 'reset')"
+          >
+            Reset
+          </button>
+          <template v-else-if="item.kind === 'scene'">
             <button
               type="button"
               class="rounded-lg border border-ink-600 px-3 py-1.5 hover:border-ink-500"

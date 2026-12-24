@@ -3237,7 +3237,92 @@ button.cl-mark {
   --c: var(--on);
 }
 
+/* ---------- Checklist widget: the same rows, on a card ---------- */
+
+.checklist-w {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+}
+.checklist-w .cl-count {
+  color: var(--muted);
+  font-size: 14px;
+}
+.checklist-w.complete .cl-count {
+  color: var(--on);
+}
+.checklist-w .cl-bar {
+  margin: 0;
+}
+.cl-sections {
+  flex: 1;
+  min-height: 0;
+  margin: 0 -8px;
+  padding: 0 8px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--surface-3) transparent;
+}
+.cl-sections .cl-steps {
+  flex: none;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+}
+.cl-section {
+  margin: 12px 4px 6px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.cl-section:first-child {
+  margin-top: 2px;
+}
+/* Every row is for a person here: no warning colour, just the box. */
+.checklist-w .cl-step.manual {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+.checklist-w .cl-step.manual.done {
+  background: none;
+  border-color: transparent;
+}
+.checklist-w button.cl-mark {
+  border-color: var(--dim);
+}
+.checklist-w .cl-step.done button.cl-mark {
+  border-color: var(--on);
+}
+.checklist-w .cl-step.optional:not(.done) .cl-txt b {
+  color: var(--muted);
+}
+.checklist-w .cl-step.is-pending .cl-mark {
+  opacity: 0.6;
+}
+.checklist-w .seq-title b {
+  font-size: 18px;
+}
+.btn.cl-reset {
+  min-height: 44px;
+  padding: 0 14px;
+  font-size: 14px;
+}
+.btn.cl-reset svg.i {
+  width: 18px;
+  height: 18px;
+}
+.bp-phone .checklist-w .pill {
+  display: none;
+}
+
 /* ---------- Equipment guide ---------- */
+
+.guide-screen {
+  z-index: 6;
+}
 
 .guide-panel {
   width: min(1000px, 100%);

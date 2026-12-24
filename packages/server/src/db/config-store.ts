@@ -16,6 +16,7 @@ import {
   type DeviceSecrets,
   type NamedId,
 } from '@enlighten/core';
+import { ChecklistTickStore } from './checklist-ticks.ts';
 import { EntityLabelStore, MAX_NAME_LENGTH } from './entity-labels.ts';
 import { MIGRATIONS, deviceSecrets, devices, settings } from './schema.ts';
 
@@ -119,6 +120,8 @@ export class ConfigStore {
   readonly #db: BetterSQLite3Database;
   /** Friendly names and zones of entities. */
   readonly labels: EntityLabelStore;
+  /** Ticks on checklists. */
+  readonly checklistTicks: ChecklistTickStore;
 
   constructor(options: ConfigStoreOptions) {
     if (options.path !== ':memory:') mkdirSync(dirname(options.path), { recursive: true });
@@ -128,6 +131,7 @@ export class ConfigStore {
     this.#migrate();
     this.#db = drizzle(this.#sqlite);
     this.labels = new EntityLabelStore(this.#db);
+    this.checklistTicks = new ChecklistTickStore(this.#db);
     this.#seedSettings(options.defaultSettings);
   }
 

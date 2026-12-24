@@ -64,6 +64,31 @@ describe('capabilities', () => {
     expect(validateActionParams('trigger', 'fire', { extra: 1 }).ok).toBe(false);
   });
 
+  it('checks checklists: ticks, sections and actions', () => {
+    const state = {
+      items: [
+        { id: 'a', done: true, at: 1, by: 'Booth' },
+        { id: 'b', done: false },
+      ],
+      done: 1,
+      total: 2,
+      complete: false,
+    };
+    expect(validateCapabilityState('checklist', state).ok).toBe(true);
+    expect(validateCapabilityState('checklist', { ...state, complete: 'no' }).ok).toBe(false);
+    expect(validateActionParams('checklist', 'check', { item: 'a' }).ok).toBe(true);
+    expect(validateActionParams('checklist', 'uncheck', { item: 'Not An Id' }).ok).toBe(false);
+    expect(validateActionParams('checklist', 'reset', undefined).ok).toBe(true);
+    const definition = {
+      key: 'checklist.x',
+      name: 'X',
+      capabilities: {
+        checklist: { sections: [{ title: 'Stage', items: [{ id: 'a', title: 'A', auto: true }] }] },
+      },
+    };
+    expect(validateLocalEntityDefinition(definition).ok).toBe(true);
+  });
+
   it('predicts a clock from its reference point', () => {
     const countdown = { kind: 'countdown', ms: 60_000, at: 1_000, rate: -1 } as const;
     expect(clockValueAt(countdown, 11_000)).toBe(50_000);

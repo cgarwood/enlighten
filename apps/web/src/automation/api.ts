@@ -125,5 +125,13 @@ actions:
   }
   if (file.startsWith('scripts/')) return `${alias}sequence:\n  - delay: 1s\n`;
   if (file.startsWith('scenes/')) return `name: ${JSON.stringify(title)}\nentities: {}\n`;
+  if (file.startsWith('checklists/')) {
+    return `${alias}sections:
+  - title: First
+    items:
+      - id: first
+        title: Something to do
+`;
+  }
   return '# Panels the service lock applies to, by name, or `all`.\npanels: all\n\n# Entities they may still control.\nallow: []\n';
 }

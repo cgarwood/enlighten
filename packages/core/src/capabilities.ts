@@ -471,6 +471,65 @@ const RunActions = {
   confirm: z.strictObject({ step: z.number().int().min(0).max(199), startedAt: z.number() }),
 };
 
+// --- checklist: a list people tick off, kept on the server ------------------------------------
+
+const ChecklistItemId = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9_-]*$/)
+  .max(100);
+/** The list as its file writes it: sections of items, for panels to draw. */
+const ChecklistMeta = z.strictObject({
+  sections: z
+    .array(
+      z.strictObject({
+        title: z.string().max(200).optional(),
+        items: z
+          .array(
+            z.strictObject({
+              id: ChecklistItemId,
+              title: z.string().max(200),
+              /** Its guide: a help topic, with `#tab` to open at one of its tabs. */
+              help: z.string().max(200).optional(),
+              /** Not needed for the list to be complete. */
+              optional: z.boolean().optional(),
+              /** Ticks itself off when the server sees that it is done. */
+              auto: z.boolean().optional(),
+            }),
+          )
+          .max(200),
+      }),
+    )
+    .max(50),
+});
+/** Which items are ticked, and by whom. `done` and `total` count the items that aren't optional. */
+const ChecklistState = z.strictObject({
+  items: z
+    .array(
+      z.strictObject({
+        id: ChecklistItemId,
+        done: z.boolean(),
+        /** When it was ticked. */
+        at: z.number().optional(),
+        /** The panel or person who ticked it; absent when the server did. */
+        by: z.string().max(200).optional(),
+        /** The server ticked it, because its `until` held. */
+        automatic: z.boolean().optional(),
+      }),
+    )
+    .max(1_000),
+  done: z.number().int().min(0),
+  total: z.number().int().min(0),
+  /** Every item that isn't optional is ticked. */
+  complete: z.boolean(),
+});
+const ChecklistActions = {
+  check: z.strictObject({ item: ChecklistItemId }),
+  /** Unlike a manual step's, a checklist's tick can be taken back. */
+  uncheck: z.strictObject({ item: ChecklistItemId }),
+  /** Clear every tick. */
+  reset: NoParams,
+};
+
 // --- protocol capabilities: send and receive raw protocol messages -----------------------------
 //
 // Generic drivers (MIDI, Art-Net, RossTalk, HTTP) have no fixed entities to offer: what they
@@ -803,6 +862,12 @@ export const CAPABILITIES = {
   browse: { kind: 'momentary', meta: NoMeta, state: null, actions: BrowseActions },
   message: { kind: 'state', meta: NoMeta, state: MessageState, actions: MessageActions },
   run: { kind: 'state', meta: NoMeta, state: RunState, actions: RunActions },
+  checklist: {
+    kind: 'state',
+    meta: ChecklistMeta,
+    state: ChecklistState,
+    actions: ChecklistActions,
+  },
   midi: {
     kind: 'momentary',
     meta: NoMeta,
@@ -890,6 +955,8 @@ export type ButtonState = CapabilityState<'button'>;
 export type RunState = CapabilityState<'run'>;
 export type RunStateValue = (typeof RunStates)[number];
 export type RunStepStatus = (typeof RunStepStatuses)[number];
+export type ChecklistMeta = CapabilityMeta<'checklist'>;
+export type ChecklistState = CapabilityState<'checklist'>;
 
 export function isCapabilityType(value: string): value is CapabilityType {
   return Object.hasOwn(CAPABILITIES, value);

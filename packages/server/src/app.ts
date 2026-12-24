@@ -239,6 +239,7 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
         devices: () => config.listDevices(),
         loadEnabled: () => config.getValue('automations-enabled'),
         saveEnabled: (enabled) => config.setValue('automations-enabled', enabled),
+        checklistTicks: config.checklistTicks,
         log: log.child({ component: 'automations' }),
       })
     : undefined;

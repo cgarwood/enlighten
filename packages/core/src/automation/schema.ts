@@ -667,6 +667,44 @@ export const SceneConfig = z.strictObject({
 });
 export type SceneConfig = z.infer<typeof SceneConfig>;
 
+/** One thing to do on a checklist. */
+export const ChecklistItem = z.strictObject({
+  notes: Notes,
+  /** Names its tick: renaming an item starts it unticked. */
+  id: Id.max(100),
+  title: z.string().min(1).max(200),
+  /** The help topic that shows how, e.g. `equipment/batteries#handhelds`. */
+  help: z.string().min(1).max(200).optional(),
+  /** Ticks itself off when this turns true. */
+  until: Template.optional(),
+  /** The list is complete without it. */
+  optional: z.boolean().optional(),
+});
+export type ChecklistItem = z.infer<typeof ChecklistItem>;
+
+/** A list people tick off, e.g. between services. Each tick is kept on the server. */
+export const ChecklistConfig = z.strictObject({
+  notes: Notes,
+  /** `false`: the browser editor never rewrites it. */
+  editor: z.boolean().optional(),
+  id: Id.optional(),
+  /** Its name in panels. Defaults to the id. */
+  alias: z.string().min(1).max(200).optional(),
+  description: z.string().optional(),
+  icon: z.string().optional(),
+  sections: z
+    .array(
+      z.strictObject({
+        notes: Notes,
+        title: z.string().min(1).max(200).optional(),
+        items: z.array(ChecklistItem).min(1).max(200),
+      }),
+    )
+    .min(1)
+    .max(50),
+});
+export type ChecklistConfig = z.infer<typeof ChecklistConfig>;
+
 export const ServiceLockFile = z.strictObject({
   /** Adopted panels (by name or id) the service lock applies to, or `all` (the default). */
   panels: z.union([z.literal('all'), z.array(z.string().min(1))]).optional(),

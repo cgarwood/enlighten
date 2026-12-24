@@ -180,7 +180,7 @@ export const api = {
 
 export interface AutomationSummary {
   key: string;
-  kind: 'automation' | 'script' | 'scene';
+  kind: 'automation' | 'script' | 'scene' | 'checklist';
   id: string;
   name: string;
   description?: string;

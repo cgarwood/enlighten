@@ -1,5 +1,6 @@
 /**
- * Editing automations, scripts, scenes and the service lock's rules from the admin page.
+ * Editing automations, scripts, scenes, checklists and the service lock's rules from the admin
+ * page.
  *
  * It edits the files' **text**, so comments and layout stay as typed. As with dashboards, changes
  * stay in a draft (`.drafts/automations/`) that changes nothing until **publish**, which refuses
@@ -19,7 +20,7 @@ import { LOCK_FILE, type AutomationService } from './service.ts';
 
 const DRAFTS_DIR = path.join('.drafts', 'automations');
 const HISTORY_DIR = path.join('.history', 'automations');
-const FOLDERS = ['automations', 'scripts', 'scenes'];
+const FOLDERS = ['automations', 'scripts', 'scenes', 'checklists'];
 
 const Text = z.string().max(200_000);
 export const AutomationDraftBody = z.object({

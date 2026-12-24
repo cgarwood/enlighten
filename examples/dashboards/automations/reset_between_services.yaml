@@ -1,0 +1,9 @@
+# Start each Sunday with a clean "Between services" list (checklists/between_services.yaml).
+alias: Clear the between-services checklist
+triggers:
+  - trigger: time
+    at: '06:00'
+    weekday: sun
+actions:
+  - action: checklist.reset
+    target: { entity: checklist.between_services }

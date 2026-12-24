@@ -5,6 +5,7 @@
  */
 import { computed, ref } from 'vue';
 import { failureFor } from '../lib/live.ts';
+import ChecklistRow from './ChecklistRow.vue';
 import DashIcon from './DashIcon.vue';
 import GuideOverlay from './GuideOverlay.vue';
 import type { Sequence, SequenceStep } from './sequence.ts';
@@ -100,34 +101,19 @@ function finishGuide() {
         >
       </div>
       <ol class="cl-steps">
-        <li
+        <ChecklistRow
           v-for="(step, i) in steps"
           :key="i"
-          class="cl-step"
-          :class="[step.status, { manual: step.manual }]"
-        >
-          <button
-            v-if="step.manual"
-            type="button"
-            class="cl-mark"
-            :aria-label="`${step.title}: done`"
-            :aria-pressed="step.status === 'done'"
-            :disabled="step.status !== 'todo'"
-            @click="emit('confirm', i)"
-          >
-            <DashIcon name="check" />
-          </button>
-          <span v-else class="cl-mark"
-            ><DashIcon :name="step.status === 'failed' ? 'x' : 'check'"
-          /></span>
-          <div class="cl-txt">
-            <b>{{ step.title }}</b><span>{{ note(step, i) }}</span>
-          </div>
-          <span v-if="step.manual" class="cl-tag"><DashIcon name="user" />You</span>
-          <button v-if="step.help" type="button" class="btn cl-how" @click="guide = i">
-            <DashIcon name="help" />How to
-          </button>
-        </li>
+          :title="step.title"
+          :note="note(step, i)"
+          :status="step.status"
+          :manual="!!step.manual"
+          :disabled="step.status !== 'todo'"
+          :tag="!!step.manual"
+          :help="step.help"
+          @tick="emit('confirm', i)"
+          @help="guide = i"
+        />
       </ol>
       <p v-if="failure" class="cl-failure" role="alert">{{ failure }}</p>
       <div class="cl-foot">

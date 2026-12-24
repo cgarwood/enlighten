@@ -438,6 +438,7 @@ const USE_LABEL: Record<DeviceUse['kind'], string> = {
   automation: 'Automation',
   script: 'Script',
   scene: 'Scene',
+  checklist: 'Checklist',
   'service-lock': '',
 };
 const status = computed(() => {

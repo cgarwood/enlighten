@@ -164,6 +164,21 @@ describe('AutomationEditor', () => {
     expect(editor.oldText(editor.history()[0]!.id, file)).toBe(`${text}\n`);
   });
 
+  it('edits checklists as YAML, like scenes', () => {
+    const file = 'checklists/between.yaml';
+    const bad = 'sections:\n  - items:\n      - { id: a, title: A }\n      - { id: a, title: B }\n';
+    expect(publish(file, bad)).toMatchObject({
+      ok: false,
+      reason: 'invalid',
+      issues: [{ line: 4, message: 'Another item already has the id "a"' }],
+    });
+    expect(
+      publish(file, 'alias: Between\nsections:\n  - items: [{ id: a, title: A }]'),
+    ).toMatchObject({ ok: true });
+    expect(editor.files().find((f) => f.file === file)?.items).toEqual(['checklist.between']);
+    expect(() => editor.readForm(file, 'sections: []\n')).toThrow(/as YAML/);
+  });
+
   it("keeps the file's Windows line endings", () => {
     write(OFF, off().replace(/\n/g, '\r\n'));
     expect(editor.open(OFF).text).toBe(off());

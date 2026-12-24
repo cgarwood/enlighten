@@ -28,6 +28,7 @@ import ChecklistOverlay from './ChecklistOverlay.vue';
 import DashIcon from './DashIcon.vue';
 import { useFeedback } from './feedback.ts';
 import GridLayout from './GridLayout.vue';
+import GuideOverlay from './GuideOverlay.vue';
 import HelpOverlay from './HelpOverlay.vue';
 import LockScreen from './LockScreen.vue';
 import { RUNTIME, runActions, viewOf, type DashboardRuntime } from './runtime.ts';
@@ -158,6 +159,7 @@ const runtime: DashboardRuntime = {
   standby: () => screens.openStandby(),
   lock: () => screens.lock(),
   help: (topic) => openHelp(topic),
+  guide: (topic, done) => (guideShown.value = { topic, done }),
   startSequence: (request) => void sequencer.start(request),
   followSequence: (request) => sequencer.follow(request),
   confirm: (message) =>
@@ -331,10 +333,16 @@ function openHelp(topic?: string) {
     topics.find((t) => t.pages.includes(pageId))?.id ??
     topics[0]!.id;
 }
+/** A guide opened from a widget, e.g. a checklist item's How to. */
+const guideShown = ref<{ topic: string; done?: (() => void) | undefined }>();
+function finishGuide() {
+  guideShown.value?.done?.();
+  guideShown.value = undefined;
+}
 // A lock covers help; don't leave it open underneath.
 watch(
   () => screens.locked.value,
-  (locked) => locked && (helpTopic.value = undefined),
+  (locked) => locked && (helpTopic.value = guideShown.value = undefined),
 );
 
 const sequence = computed(() => sequencer.current.value);
@@ -353,7 +361,8 @@ const covered = computed(
     standbyShown.value ||
     lockShown.value ||
     sequencer.visible.value ||
-    helpTopic.value !== undefined,
+    helpTopic.value !== undefined ||
+    guideShown.value !== undefined,
 );
 /**
  * A script that waits for someone, whichever panel started it: without this, leaving its list (or
@@ -585,6 +594,14 @@ watch(
       @select="(id) => (helpTopic = id)"
       @close="helpTopic = undefined"
     />
+    <div v-if="guideShown" class="screen guide-screen">
+      <GuideOverlay
+        :topic="guideShown.topic"
+        :can-finish="!!guideShown.done"
+        @done="finishGuide"
+        @close="guideShown = undefined"
+      />
+    </div>
     <LockScreen
       v-if="lockShown"
       :dashboard-id="dashboard.id"

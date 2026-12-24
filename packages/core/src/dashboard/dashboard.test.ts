@@ -302,6 +302,21 @@ describe('resolving dashboards', () => {
     ]);
   });
 
+  it('takes a checklist widget, with or without Reset', () => {
+    const page = (widget: Record<string, unknown>) =>
+      sources({ title: 'Main', pages: [{ id: 'list', title: 'List', widgets: [widget] }] });
+    const ok = resolveDashboards(
+      page({ type: 'checklist', entity: 'vip1', reset: false }),
+      context,
+    );
+    expect(ok.issues).toEqual([]);
+    const bad = resolveDashboards(
+      page({ type: 'checklist', entity: 'vip1', reset: 'no' }),
+      context,
+    );
+    expect(bad.issues.map((i) => i.path)).toEqual(['pages[0].widgets[0].reset']);
+  });
+
   it('lets a state map or condition name a slot instead of an entity', () => {
     const { issues } = resolveDashboards(
       sources({

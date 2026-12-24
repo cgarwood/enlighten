@@ -1,0 +1,32 @@
+# What the team resets between two services. The ticks are kept on the server, so every panel
+# shows the same list; automations/reset_between_services.yaml clears it on Sunday mornings.
+# Items with `until` tick themselves off when Enlighten sees they are done.
+alias: Between services
+description: Get the room ready for the next service
+sections:
+  - title: Stage
+    items:
+      - id: batteries
+        title: Swap the handheld mic batteries
+        help: main/audio
+      - id: mics-muted
+        title: Mute the handheld mics
+        until: "{{ state('vip1') && state('vip2') }}"
+      - id: stage-tidy
+        title: Clear water bottles and music stands
+  - title: Booth
+    items:
+      - id: first-slide
+        title: Back to the first slide
+        until: "{{ state('pp-slides') == 0 }}"
+      - id: countdown
+        title: Reset the service countdown
+      - id: walk-in
+        title: Start the walk-in music
+  - title: Lobby
+    items:
+      - id: doors
+        title: Prop the doors open
+      - id: coffee
+        title: Refill the coffee
+        optional: true
