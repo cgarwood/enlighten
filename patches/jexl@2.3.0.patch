@@ -1,0 +1,26 @@
+diff --git a/dist/parser/states.js b/dist/parser/states.js
+index a8a03fb1ac3094bdcd05277f603e51f1c0dd54d6..286dee3bdcf0adb24cfda100da73cb00299a0234 100644
+--- a/dist/parser/states.js
++++ b/dist/parser/states.js
+@@ -125,6 +125,10 @@ exports.states = {
+       },
+       pipe: {
+         toState: 'expectTransform'
++      },
++      question: {
++        toState: 'ternaryMid',
++        handler: h.ternaryStart
+       }
+     },
+     completable: true
+@@ -142,6 +146,10 @@ exports.states = {
+       },
+       pipe: {
+         toState: 'expectTransform'
++      },
++      question: {
++        toState: 'ternaryMid',
++        handler: h.ternaryStart
+       }
+     },
+     completable: true

@@ -296,6 +296,9 @@ subtitle: "{{ state('vip1-pack') == 'muted' ? 'Pack switch is OFF' : 'Handheld' 
 A template that is only `{{ … }}` gives the expression's own value; otherwise the results are
 interpolated into the text. Expressions are [Jexl](https://github.com/TomFrost/Jexl), a small
 sandboxed language: they can read values and call what is listed here, nothing else.
+`a ? b : c` picks between two values, also straight after a call or transform:
+`{{ state('variable.walk_in_music') ? 'Walk-in' : 'Service' }}`. (Plain Jexl 2.3 refuses that;
+Enlighten carries a small fix in `patches/jexl@2.3.0.patch`.)
 
 | Name                                                                                                             | Value                                                              |
 | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |

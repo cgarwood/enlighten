@@ -4,6 +4,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  jexl@2.3.0: 33d96937e72287008ba0955d7c113fe84c96b5717a0ae2698ca6438a7e49f51d
+
 importers:
 
   .:
@@ -298,7 +301,7 @@ importers:
     dependencies:
       jexl:
         specifier: ^2.3.0
-        version: 2.3.0
+        version: 2.3.0(patch_hash=33d96937e72287008ba0955d7c113fe84c96b5717a0ae2698ca6438a7e49f51d)
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -3820,7 +3823,7 @@ snapshots:
 
   isexe@2.0.0: {}
 
-  jexl@2.3.0:
+  jexl@2.3.0(patch_hash=33d96937e72287008ba0955d7c113fe84c96b5717a0ae2698ca6438a7e49f51d):
     dependencies:
       '@babel/runtime': 7.29.20
 

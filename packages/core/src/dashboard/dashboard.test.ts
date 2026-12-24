@@ -114,6 +114,23 @@ describe('expressions', () => {
     ]);
   });
 
+  // Jexl 2.3.0 refused `?` straight after a call or transform; patches/jexl@2.3.0.patch fixes it.
+  it('takes a ternary straight after a function call or transform', () => {
+    const cases: [string, unknown][] = [
+      ["{{ state('vip1') ? 'On' : 'Off' }}", 'On'],
+      ["{{ state('missing') ? 'On' : 'Off' }}", 'Off'],
+      ['{{ max(1, 2) ? 1 : 0 }}', 1],
+      ["{{ state('missing') | default(5) ? 'set' : 'unset' }}", 'set'],
+      ["{{ self.level.value | percent ? 'shown' : 'hidden' }}", 'shown'],
+      ["{{ state('vip1') ? state('missing') ? 'a' : 'b' : 'c' }}", 'b'],
+      ["{{ 1 + max(1, 2) > 2 ? 'yes' : 'no' }}", 'yes'],
+    ];
+    for (const [template, value] of cases) {
+      expect(checkTemplate(template), template).toBeUndefined();
+      expect(evaluateTemplate(template, scope), template).toEqual({ ok: true, value });
+    }
+  });
+
   it('cannot call anything that is not registered', () => {
     const result = evaluateTemplate("{{ self.constructor('return 1')() }}", scope);
     expect(result.ok).toBe(false);
