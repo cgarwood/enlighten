@@ -29,6 +29,7 @@
     "@enlighten/driver-rosstalk": "workspace:*",
     "@enlighten/driver-roku": "workspace:*",
     "@enlighten/driver-shelly": "workspace:*",
+    "@enlighten/driver-shure": "workspace:*",
     "@enlighten/driver-simulator": "workspace:*",
     "@enlighten/driver-spotify": "workspace:*",
     "@enlighten/driver-video-capture": "workspace:*",

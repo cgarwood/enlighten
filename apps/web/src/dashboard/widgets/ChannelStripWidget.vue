@@ -28,7 +28,8 @@ const showMeter = computed(() => props.widget.meter !== false && meter.has('mete
 const sensor = (slot: typeof battery) => slot.state<{ value: unknown }>('sensor')?.value;
 const wireless = computed(() => {
   if (battery.id.value === undefined && rf.id.value === undefined) return undefined;
-  const percent = Number(sensor(battery));
+  // No reading (the pack is off) is not an empty battery.
+  const percent = Number(sensor(battery) ?? NaN);
   const bars = Number(sensor(rf) ?? 0);
   const packState = sensor(pack);
   return {
@@ -77,8 +78,9 @@ async function tapMute() {
           <span class="batt" :style="{ '--b': wireless.battery ?? 0 }" />{{
             wireless.battery ?? '–'
           }}%
+          <span v-if="wireless.pack === 'off'" class="pack-off">Pack off</span>
           <span
-            v-if="wireless.pack"
+            v-else-if="wireless.pack"
             class="pack"
             :class="wireless.pack"
             :title="`Mic switch ${wireless.pack === 'muted' ? 'off' : 'on'}`"

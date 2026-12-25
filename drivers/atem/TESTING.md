@@ -1,8 +1,8 @@
 # Testing the ATEM driver on a real switcher
 
 For an agent (or person) on a network with a Blackmagic ATEM. The driver uses the
-`atem-connection` library and has only been tested against a fake, so this plan checks each
-assumption it makes. Record the results under [Findings](#findings) and fix the code where
+`atem-connection` library and is only partly tested on real switchers (see
+[Findings](#findings)), so this plan checks each assumption it makes. Record the results under [Findings](#findings) and fix the code where
 reality differs.
 
 ## Before you start: this switches live video
@@ -42,8 +42,9 @@ control is blocking its native font module: use Docker, Linux or macOS.
    auto transition: when does program change, at the start or the end?
 4. Record the model, and whether it has built-in streaming. This answers PLAN.md's open question
    about a live video source. Check the ports too: a USB webcam output isn't in this data.
-5. Record the keyer and macro counts and macro names. The driver doesn't control these yet
-   (see [Not built](#not-built)).
+5. Record the keyer and macro counts, the macro names, and the audio mixer: classic or Fairlight, and
+   each source's type, port, mix option and gain. Compare the gains and on/off/AFV with the Audio page
+   of ATEM Software Control: these conversions haven't been checked.
 
 ### 2. The driver, reading only
 
@@ -52,7 +53,9 @@ control is blocking its native font module: use Docker, Linux or macOS.
 3. `CMD watch atem/me1-program 30` while someone switches on the hardware: every change arrives.
 4. Is the source list usable on a panel? It includes black, bars, colours, media players and
    possibly M/E outputs. Record any that should be hidden.
-5. Set "M/E buses to show" higher than the switcher has: only the real ones should appear.
+5. `CMD watch atem/me1-key-1 30`, `atem/dsk-1`, `atem/macro-status` and `atem/audio-<n>` while someone
+   uses each on the switcher. Are the audio sources' names right?
+6. Set "M/E buses to show" higher than the switcher has: only the real ones should appear.
 
 ### 3. Changes (with permission)
 
@@ -63,6 +66,18 @@ control is blocking its native font module: use Docker, Linux or macOS.
 4. `CMD send atem/me1-program source-select.select option=in-<n>`: a direct switch on air.
 5. `… option=in-9999` is refused, and nothing changes.
 6. Put program and preview back.
+
+**Keyers, macros and audio each need their own yes**: a keyer puts a picture over program, a macro can
+do anything on the switcher, and audio may feed the stream. Write down each value first.
+
+7. `CMD send atem/me1-key-1 switch.set on=true`, then `on=false`. The same for `atem/dsk-1`, and
+   `atem/dsk-1-auto trigger.fire` twice: does the state change at the start or the end of the fade?
+8. A macro the person has chosen: `CMD send atem/macro-<n> trigger.fire`. Does `macro-status` show it
+   running? With one that has a user wait: `macro-continue`; with a long one: `macro-stop`.
+9. On an unused audio source: `CMD send atem/audio-<n> level.set value=0.909` should read 0 dB on a
+   classic mixer (`0.857` on Fairlight), `value=0` silence. Drag the fader on a panel: does it keep up?
+10. `CMD send atem/audio-<n> mute.set muted=true`, then `false`, on a source set to on and one set to
+    audio-follow-video: each should return to what it was.
 
 ### 4. Connection
 
@@ -75,9 +90,7 @@ control is blocking its native font module: use Docker, Linux or macOS.
 
 ## Not built
 
-PLAN.md also asks for **keyers on/off and macros** in phase 1. The driver has neither. Use the
-counts from step 1 to decide what to build: probably a `switch` for each upstream and
-downstream keyer, and a `trigger` for each named macro.
+Audio meters. The library has them for Fairlight mixers only, not for the classic mixer.
 
 ## Findings
 
@@ -93,6 +106,9 @@ downstream keyer, and a `trigger` for each named macro.
 - After an auto transition (1 s here), program and preview change in the state at the **end**.
 
 - After 130 s without a network (step 4.1): shown offline in 5 s, back by itself 29 s after it returned.
+
+Keyers, macros and audio were added on 2026-12-24 and have only been tested against a fake: steps 1.5,
+2.5 and 3.7 to 3.10 are still to do.
 
 Not checked yet: a renamed input, steps 4.2 to 4.4, and how many connections are free.
 

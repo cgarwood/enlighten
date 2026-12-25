@@ -262,6 +262,15 @@ importers:
         specifier: ^8.18.2
         version: 8.18.2
 
+  drivers/shure:
+    dependencies:
+      '@enlighten/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@enlighten/driver-kit':
+        specifier: workspace:*
+        version: link:../../packages/driver-kit
+
   drivers/simulator:
     dependencies:
       '@enlighten/core':
@@ -372,6 +381,9 @@ importers:
       '@enlighten/driver-shelly':
         specifier: workspace:*
         version: link:../../drivers/shelly
+      '@enlighten/driver-shure':
+        specifier: workspace:*
+        version: link:../../drivers/shure
       '@enlighten/driver-simulator':
         specifier: workspace:*
         version: link:../../drivers/simulator

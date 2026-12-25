@@ -358,7 +358,7 @@ describe('atem profile', () => {
   it('mirrors the ATEM driver with one M/E', async () => {
     await start('atem');
     expectValidEntities();
-    expect(fake.entities()).toEqual([
+    expect(fake.entities().slice(0, 4)).toEqual([
       { key: 'me1-program', name: 'Program', capabilities: { 'source-select': {} } },
       { key: 'me1-preview', name: 'Preview', capabilities: { 'source-select': {} } },
       { key: 'me1-cut', name: 'Cut', capabilities: { trigger: {} } },
@@ -369,6 +369,42 @@ describe('atem profile', () => {
     expect(options.map((o) => o.id)).toEqual(
       expect.arrayContaining(['in-1', 'in-6', 'in-1000', 'in-3010']),
     );
+  });
+
+  it('has keyers, macros and an audio mixer', async () => {
+    await start('atem');
+    expect(keys().slice(4)).toEqual([
+      'me1-key-1',
+      'me1-key-2',
+      'dsk-1',
+      'dsk-1-auto',
+      'macro-1',
+      'macro-2',
+      'macro-status',
+      'macro-stop',
+      'macro-continue',
+      'audio-1',
+      'audio-4',
+      'audio-1001',
+      'audio-2001',
+      'audio-master',
+    ]);
+    await send({ entity: 'me1-key-1', capability: 'switch', action: 'toggle', params: {} });
+    await send({ entity: 'dsk-1-auto', capability: 'trigger', action: 'fire', params: {} });
+    await send({ entity: 'macro-1', capability: 'trigger', action: 'fire', params: {} });
+    await send({ entity: 'audio-1', capability: 'mute', action: 'toggle', params: {} });
+    await send({ entity: 'audio-4', capability: 'level', action: 'set', params: { value: 0 } });
+    await confirm();
+    expect(fake.state.get('me1-key-1.switch')).toEqual({ on: true });
+    expect(fake.state.get('macro-status.status')).toMatchObject({ value: 'Running Walk in' });
+    expect(fake.state.get('audio-1.mute')).toEqual({ muted: false });
+    expect(fake.state.get('audio-4.level')).toEqual({ value: 0 });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(fake.state.get('dsk-1.switch')).toEqual({ on: true });
+    expect(fake.state.get('macro-status.status')).toMatchObject({ value: 'Idle' });
+    await expect(
+      send({ entity: 'audio-master', capability: 'mute', action: 'toggle', params: {} }),
+    ).rejects.toMatchObject({ code: 'unsupported' });
   });
 
   it('cuts at once and auto-transitions after a second', async () => {
@@ -431,12 +467,21 @@ describe('videohub profile', () => {
 });
 
 describe('wireless profile', () => {
-  it('declares three sensors per receiver', async () => {
+  it('mirrors the Shure driver', async () => {
     await start('wireless');
     expectValidEntities();
     expect(keys()).toEqual(
-      [1, 2, 3].flatMap((n) => [`rx-${n}-battery`, `rx-${n}-rf`, `rx-${n}-pack`]),
+      [1, 2, 3].flatMap((n) => [
+        `rx-${n}`,
+        `rx-${n}-battery`,
+        `rx-${n}-runtime`,
+        `rx-${n}-pack`,
+        `rx-${n}-rf`,
+        `rx-${n}-rf-level`,
+        `rx-${n}-frequency`,
+      ]),
     );
+    expect(Object.keys(entity('rx-1')!.capabilities)).toEqual(['mute', 'meter']);
     expect(entity('rx-1-battery')).toEqual({
       key: 'rx-1-battery',
       name: 'VIP 1 battery',
@@ -445,6 +490,13 @@ describe('wireless profile', () => {
     expect(entity('rx-3-rf')?.capabilities).toEqual({ sensor: { unit: 'bars' } });
     expect(fake.state.get('rx-2-battery.sensor')).toEqual({ value: 14 });
     expect(fake.state.get('rx-1-pack.sensor')).toEqual({ value: 'live' });
+  });
+
+  it('mutes a channel on the receiver', async () => {
+    await start('wireless');
+    await send({ entity: 'rx-1', capability: 'mute', action: 'toggle', params: {} });
+    await confirm();
+    expect(fake.state.get('rx-1.mute')).toEqual({ muted: true });
   });
 
   it('drains batteries, jitters RF and flips packs', async () => {

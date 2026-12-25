@@ -1,25 +1,39 @@
 /**
- * The `wireless` profile: wireless microphone receivers. There is no real driver for these yet,
- * so this profile defines the shape a future one (Shure, Sennheiser, …) should follow.
+ * The `wireless` profile: wireless microphone receivers, with the same entities as drivers/shure.
+ * Another brand's driver (Sennheiser, …) should follow the same shape.
  *
- * An entity has at most one capability of each type, so each receiver `rx-<n>` is three
- * read-only sensor entities:
+ * An entity has at most one capability of each type, so each receiver is several entities:
  *
+ * - `rx-<n>`: the receiver's own `mute`, and the audio `meter`
  * - `rx-<n>-battery`: sensor `{ unit: '%', deviceClass: 'battery' }`, 0–100; drains slowly
- * - `rx-<n>-rf`: sensor `{ unit: 'bars' }`, 0–4 signal bars; jitters
+ * - `rx-<n>-runtime`: sensor `{ unit: 'min' }`, what is left of the battery
  * - `rx-<n>-pack`: sensor, the body pack's own mute switch: `'live'` or `'muted'`; flipped every
- *   30–60 s here, as a presenter fiddling with it would
+ *   30–60 s here, as a presenter fiddling with it would. `'off'` once its battery is empty
+ *   (a real one can also be `'on'`, when it doesn't say whether it is muted)
+ * - `rx-<n>-rf`: sensor `{ unit: 'bars' }`, 0–4 signal bars; jitters
+ * - `rx-<n>-rf-level`: sensor `{ unit: 'dBm' }`
+ * - `rx-<n>-frequency`: sensor `{ unit: 'MHz' }`
  *
  * Names are the receiver's name plus "battery", "RF" or "pack", e.g. "VIP 1 battery".
  */
-import { DriverError, type LocalEntityDefinition } from '@enlighten/core';
-import { randomInt, readNumber, type ProfileFactory } from './shared.ts';
+import type { LocalEntityDefinition } from '@enlighten/core';
+import {
+  METER_FLOOR,
+  randomInt,
+  readNumber,
+  unknownEntity,
+  unsupported,
+  type ProfileFactory,
+} from './shared.ts';
 
 const NAMES = ['VIP 1', 'VIP 2', 'Headset'];
 const START_BATTERY = [82, 14, 61];
 const START_RF = [4, 3, 4];
 const BATTERY_EVERY_MS = 20_000;
 const RF_EVERY_MS = 1_000;
+const METER_EVERY_MS = 200;
+/** Battery time per percent: about eight hours from full. */
+const MINUTES_PER_PERCENT = 5;
 
 interface Receiver {
   name: string;
@@ -28,6 +42,8 @@ interface Receiver {
   baseRf: number;
   rf: number;
   pack: 'live' | 'muted';
+  /** The receiver's own mute. */
+  muted: boolean;
   /** When the pack's mute switch next flips (epoch ms). */
   flipAt: number;
 }
@@ -42,9 +58,19 @@ export const wirelessProfile: ProfileFactory = (env) => {
   const publish = (n: number) => {
     const rx = receivers.get(n);
     if (!rx) return;
-    ctx.updateState(`rx-${n}-battery`, 'sensor', { value: rx.battery });
-    ctx.updateState(`rx-${n}-rf`, 'sensor', { value: rx.rf });
-    ctx.updateState(`rx-${n}-pack`, 'sensor', { value: rx.pack });
+    const on = rx.battery > 0;
+    const sensors = {
+      battery: on ? rx.battery : null,
+      runtime: on ? rx.battery * MINUTES_PER_PERCENT : null,
+      pack: on ? rx.pack : 'off',
+      rf: rx.rf,
+      'rf-level': -100 + rx.rf * 12,
+      frequency: 578.35 + (n - 1) * 1.125,
+    };
+    ctx.updateState(`rx-${n}`, 'mute', { muted: rx.muted });
+    for (const [key, value] of Object.entries(sensors)) {
+      ctx.updateState(`rx-${n}-${key}`, 'sensor', { value });
+    }
   };
 
   const drain = () => {
@@ -68,6 +94,13 @@ export const wirelessProfile: ProfileFactory = (env) => {
     }
   };
 
+  const meter = () => {
+    for (const [n, rx] of receivers) {
+      const heard = rx.battery > 0 && rx.pack === 'live';
+      ctx.publishTelemetry(`rx-${n}`, 'meter', [heard ? randomInt(-30, -12) : METER_FLOOR]);
+    }
+  };
+
   return {
     start(config) {
       count = readNumber(config, 'receivers', 3);
@@ -82,29 +115,51 @@ export const wirelessProfile: ProfileFactory = (env) => {
             baseRf: rf,
             rf,
             pack: 'live',
+            muted: false,
             flipAt: nextFlip(),
           });
         }
         const { name } = receivers.get(n)!;
+        const sensor = (key: string, label: string, meta: object = {}) => ({
+          key: `rx-${n}-${key}`,
+          name: `${name} ${label}`,
+          capabilities: { sensor: meta },
+        });
         entities.push(
           {
-            key: `rx-${n}-battery`,
-            name: `${name} battery`,
-            capabilities: { sensor: { unit: '%', deviceClass: 'battery' } },
+            key: `rx-${n}`,
+            name,
+            capabilities: {
+              mute: {},
+              meter: { channels: ['Level'], unit: 'dBFS', range: { min: METER_FLOOR, max: 0 } },
+            },
           },
-          { key: `rx-${n}-rf`, name: `${name} RF`, capabilities: { sensor: { unit: 'bars' } } },
-          { key: `rx-${n}-pack`, name: `${name} pack`, capabilities: { sensor: {} } },
+          sensor('battery', 'battery', { unit: '%', deviceClass: 'battery' }),
+          sensor('runtime', 'battery time', { unit: 'min', deviceClass: 'duration' }),
+          sensor('pack', 'pack'),
+          sensor('rf', 'RF', { unit: 'bars' }),
+          sensor('rf-level', 'RF level', { unit: 'dBm', deviceClass: 'signal_strength' }),
+          sensor('frequency', 'frequency', { unit: 'MHz', deviceClass: 'frequency' }),
         );
       }
       ctx.setEntities(entities);
       for (const n of receivers.keys()) publish(n);
       env.every(drain, BATTERY_EVERY_MS);
       env.every(jitter, RF_EVERY_MS);
+      env.every(meter, METER_EVERY_MS);
       ctx.log('info', `Simulating ${count} wireless receivers`);
     },
 
-    handleCommand() {
-      throw new DriverError('unsupported', 'Wireless receivers are read-only');
+    handleCommand(command) {
+      const match = /^rx-(\d+)(-[a-z-]+)?$/.exec(command.entity);
+      const n = Number(match?.[1]);
+      const rx = receivers.get(n);
+      if (!rx) throw unknownEntity(command.entity);
+      if (match?.[2] || command.capability !== 'mute') throw unsupported(command);
+      env.later(() => {
+        rx.muted = command.action === 'toggle' ? !rx.muted : command.params.muted;
+        publish(n);
+      });
     },
   };
 };

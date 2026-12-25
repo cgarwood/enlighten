@@ -22,6 +22,7 @@ import { manifest as propresenter } from '@enlighten/driver-propresenter/manifes
 import { manifest as rosstalk } from '@enlighten/driver-rosstalk/manifest';
 import { manifest as roku } from '@enlighten/driver-roku/manifest';
 import { manifest as shelly } from '@enlighten/driver-shelly/manifest';
+import { manifest as shure } from '@enlighten/driver-shure/manifest';
 import { manifest as simulator } from '@enlighten/driver-simulator/manifest';
 import { manifest as spotify } from '@enlighten/driver-spotify/manifest';
 import { manifest as videoCapture } from '@enlighten/driver-video-capture/manifest';
@@ -98,6 +99,7 @@ export function builtInDrivers(): DriverRegistry {
     { manifest: roku, entry: entryOf('@enlighten/driver-roku') },
     { manifest: companion, entry: entryOf('@enlighten/driver-companion') },
     { manifest: shelly, entry: entryOf('@enlighten/driver-shelly') },
+    { manifest: shure, entry: entryOf('@enlighten/driver-shure') },
     { manifest: videoCapture, entry: entryOf('@enlighten/driver-video-capture') },
   ]);
 }

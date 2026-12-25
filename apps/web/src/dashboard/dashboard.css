@@ -912,7 +912,12 @@ button.logo {
   height: 12px;
   margin-left: auto;
 }
-.pack + .sig {
+.pack-off {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.pack + .sig,
+.pack-off + .sig {
   margin-left: 4px;
 }
 .sig i {

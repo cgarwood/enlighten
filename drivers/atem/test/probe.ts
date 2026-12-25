@@ -70,6 +70,23 @@ atem.on('connected', () => {
   console.log(`downstream keyers: ${state.video.downstreamKeyers.length}`);
   const macros = state.macro.macroProperties.filter((macro) => macro?.isUsed);
   console.log(`macros: ${macros.map((macro) => macro!.name || '(unnamed)').join(', ') || 'none'}`);
+  const mixer = state.fairlight ? 'Fairlight' : state.audio ? 'classic' : 'none';
+  console.log(`audio mixer: ${mixer}`);
+  for (const [id, channel] of Object.entries(state.audio?.channels ?? {})) {
+    if (!channel) continue;
+    const { sourceType, portType, mixOption, gain } = channel;
+    console.log(`  ${id}\ttype ${sourceType}\tport ${portType}\tmix ${mixOption}\t${gain} dB`);
+  }
+  for (const [id, input] of Object.entries(state.fairlight?.inputs ?? {})) {
+    for (const [source, value] of Object.entries(input?.sources ?? {})) {
+      const { mixOption, supportedMixOptions, faderGain } = value?.properties ?? {};
+      console.log(
+        `  ${id}/${source}\ttype ${input?.properties?.inputType}\t` +
+          `port ${input?.properties?.externalPortType}\tmix ${mixOption} of ` +
+          `${supportedMixOptions?.join(',')}\t${faderGain} (hundredths of a dB)`,
+      );
+    }
+  }
   console.log('inputs (id, long name, short name, M/Es it can be used on):');
   for (const input of Object.values(state.inputs)) {
     if (!input) continue;
@@ -85,7 +102,7 @@ atem.on('connected', () => {
       (me, i) => `M/E ${i + 1} pgm ${me?.programInput} pvw ${me?.previewInput}`,
     );
     // Some switchers report meters or the clock constantly; those aren't the driver's.
-    const shown = paths.filter((p) => /^(video|inputs|macro)/.test(p));
+    const shown = paths.filter((p) => /^(video|inputs|macro|audio|fairlight)/.test(p));
     if (shown.length) console.log(`${stamp()} ${shown.join(' ')}  [${buses.join('; ')}]`);
   });
   setTimeout(

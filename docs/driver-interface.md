@@ -217,6 +217,12 @@ the device and keep the entity keys. TV drivers build their entities with `tvEnt
 
 The [Roku driver](../drivers/roku/src/index.ts) is the reference.
 
+Wireless microphone receivers share a layout too. Each channel `n` is `rx-<n>` (`mute` if the
+receiver has one, `meter`) and the sensors `rx-<n>-battery` (%), `-runtime` (minutes), `-pack`
+(`live`, `muted`, `on` if the transmitter doesn't say, `off` if none is received), `-rf` (0–4 bars),
+`-rf-level` (dBm) and `-frequency` (MHz). The channel strip widget takes the battery, pack and RF bars.
+The [Shure driver](../drivers/shure/README.md) is the reference.
+
 ### Commands and confirmation
 
 `handleCommand` should resolve when the device **accepts** the command, for example when a
@@ -424,8 +430,8 @@ The interface follows Companion's module model, so that Companion modules can ru
 Where they differ: Companion modules reconnect by themselves, while Enlighten drivers leave it
 to the host (unless they set `managesConnection`); and Enlighten actions are typed capability actions
 rather than free-form actions. The module host passes a module's own actions through `module.run`.
-Device-specific actions of native drivers that fit no capability (ATEM macros, for example) are not
-covered yet.
+Device-specific actions of native drivers that fit no capability are not covered yet. Named things
+that are simply fired, such as ATEM macros, are a `trigger` each.
 
 ## Testing a driver
 

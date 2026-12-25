@@ -139,7 +139,11 @@ export const WIDGETS = {
       meter: slot(['meter'], 'Meter'),
       battery: slot(['sensor'], 'Wireless pack battery, %', false),
       rf: slot(['sensor'], 'Wireless RF signal, 0–4 bars', false),
-      pack: slot(['sensor'], 'The pack’s own mute switch: live or muted', false),
+      pack: slot(
+        ['sensor'],
+        'The pack’s own mute switch: live or muted; on if it doesn’t say, off without a pack',
+        false,
+      ),
     },
     size: [2, 8],
     props: {

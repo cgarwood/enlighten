@@ -5,6 +5,11 @@
  * For each M/E bus (up to the configured number) it exposes:
  * - `meN-program`, `meN-preview`: source-select over the inputs available on that M/E
  * - `meN-cut`, `meN-auto`: triggers
+ * - `meN-key-K`: switch, an upstream keyer on air
+ *
+ * and for the whole switcher the downstream keyers (`dsk-K`, `dsk-K-auto`), macros (`macro-N`,
+ * `macro-status`, `macro-stop`, `macro-continue`) and audio mixer (`audio-N`, `audio-master`): see
+ * controls.ts and audio.ts.
  *
  * `atem-connection` reconnects by itself; this driver instead reports the lost connection and
  * lets the Enlighten host reconnect, so every driver follows one backoff policy.
@@ -17,11 +22,14 @@ import type { Atem, AtemState } from 'atem-connection';
 import {
   DriverError,
   defineDriver,
+  type StatefulCapabilityType,
   type DeviceConfig,
   type DriverContext,
   type LocalCommand,
   type LocalEntityDefinition,
 } from '@enlighten/core';
+import { audioControls, type OpenOptions } from './audio.ts';
+import { keyerControls, macroControls, type Control } from './controls.ts';
 import { manifest } from './manifest.ts';
 
 /** The parts of `atem-connection`'s `Atem` class this driver uses. */
@@ -36,6 +44,16 @@ export type AtemLike = Pick<
   | 'changePreviewInput'
   | 'cut'
   | 'autoTransition'
+  | 'setUpstreamKeyerOnAir'
+  | 'setDownstreamKeyOnAir'
+  | 'autoDownstreamKey'
+  | 'macroRun'
+  | 'macroStop'
+  | 'macroContinue'
+  | 'setClassicAudioMixerInputProps'
+  | 'setClassicAudioMixerMasterProps'
+  | 'setFairlightAudioMixerSourceProps'
+  | 'setFairlightAudioMixerMasterProps'
 >;
 
 export interface AtemDriverOptions {
@@ -67,6 +85,9 @@ const meKeys = (me: number): MeKeys => ({
   auto: `me${me + 1}-auto`,
 });
 
+/** Paths of the library's state that this driver shows. */
+const WATCHED = /^(video\.(mixEffects|downstreamKeyers)|inputs|macro|audio|fairlight)\b/;
+
 const inputId = (input: number) => `in-${input}`;
 
 /** Parse "me2-program" into its zero-based M/E index and role. */
@@ -85,6 +106,10 @@ export function createAtemDriver(options: AtemDriverOptions = {}) {
     create(ctx: DriverContext) {
       let atem: AtemLike | undefined;
       let meCount = 0;
+      let controls = new Map<string, Control>();
+      /** The entities last declared, to notice when they change. */
+      let declared = '';
+      const openOptions: OpenOptions = new Map();
 
       /** Inputs selectable on M/E `me`, by the ATEM's own availability flags. */
       const sourceOptions = (state: AtemState, me: number) =>
@@ -109,7 +134,31 @@ export function createAtemDriver(options: AtemDriverOptions = {}) {
             { key: keys.auto, name: `${prefix}Auto`, capabilities: { trigger: {} } },
           );
         }
+        list.push(...Array.from(controls.values(), (control) => control.definition));
         return list;
+      };
+
+      /** Declare the entities if they changed, then report every state. */
+      const refresh = (current: AtemLike, state: AtemState) => {
+        controls = new Map(
+          [
+            ...keyerControls(current, state, meCount),
+            ...macroControls(current, state),
+            ...audioControls(current, state, openOptions),
+          ].map((control) => [control.definition.key, control]),
+        );
+        const list = entities();
+        const signature = JSON.stringify(list);
+        if (signature !== declared) {
+          declared = signature;
+          ctx.setEntities(list);
+        }
+        publishState(state);
+        for (const [key, control] of controls) {
+          for (const [capability, value] of Object.entries(control.state)) {
+            ctx.updateState(key, capability as StatefulCapabilityType, value as never);
+          }
+        }
       };
 
       const publishState = (state: AtemState) => {
@@ -130,9 +179,7 @@ export function createAtemDriver(options: AtemDriverOptions = {}) {
       };
 
       const onStateChanged = (state: AtemState, paths: string[]) => {
-        if (paths.some((p) => p.startsWith('video.mixEffects') || p.startsWith('inputs'))) {
-          publishState(state);
-        }
+        if (atem && paths.some((path) => WATCHED.test(path))) refresh(atem, state);
       };
 
       const onDisconnected = () => ctx.connectionLost('Lost connection to the ATEM');
@@ -175,8 +222,9 @@ export function createAtemDriver(options: AtemDriverOptions = {}) {
           if (!state) throw new Error('The ATEM connected but sent no state');
           const available = state.info.capabilities?.mixEffects ?? state.video.mixEffects.length;
           meCount = Math.max(1, Math.min(wanted, available));
-          ctx.setEntities(entities());
-          publishState(state);
+          declared = '';
+          openOptions.clear();
+          refresh(instance, state);
           instance.on('stateChanged', onStateChanged);
           instance.on('disconnected', onDisconnected);
           ctx.log(
@@ -190,6 +238,11 @@ export function createAtemDriver(options: AtemDriverOptions = {}) {
         },
 
         async handleCommand(command: LocalCommand) {
+          const control = controls.get(command.entity);
+          if (atem && control) {
+            await control.handle(command);
+            return;
+          }
           const target = parseKey(command.entity);
           if (!atem || !target || target.me >= meCount) {
             throw new DriverError('unknown_entity', `No entity "${command.entity}"`);

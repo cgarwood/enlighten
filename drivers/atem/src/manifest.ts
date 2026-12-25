@@ -3,9 +3,10 @@ import type { DriverManifest } from '@enlighten/core';
 export const manifest: DriverManifest = {
   id: 'blackmagic-atem',
   name: 'Blackmagic ATEM',
-  version: '0.1.0',
+  version: '0.2.0',
   manufacturer: 'Blackmagic Design',
-  description: 'Program and preview source, cut and auto transition on an ATEM switcher.',
+  description:
+    'Program and preview source, cut and auto, keyers, macros and the audio mixer of an ATEM switcher.',
   configFields: [
     {
       type: 'textinput',
