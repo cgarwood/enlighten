@@ -187,10 +187,11 @@ const where = (issue: Issue) =>
         </button>
       </div>
       <p class="mb-4 text-sm text-ink-400">
-        Edit visually, or edit the YAML in the server's dashboards folder; panels update when files
-        change.
+        Changes made in the visual editor are a draft until you publish them. Then open panels
+        update by themselves.
       </p>
       <p v-if="error" class="text-live">{{ error }}</p>
+      <p v-if="workspace && !dashboards.length" class="text-sm text-ink-400">No dashboards yet.</p>
       <ul class="space-y-2">
         <li
           v-for="d in dashboards"
@@ -205,7 +206,9 @@ const where = (issue: Issue) =>
             <div v-if="d.draft" class="text-xs text-pending">
               {{ d.published ? draftText(d.draft) : `New, not published · ${draftText(d.draft)}` }}
             </div>
-            <div v-if="!d.editable" class="text-xs text-ink-400">Hand-written (editor: false)</div>
+            <div v-if="!d.editable" class="text-xs text-ink-400">
+              Kept by hand on the server, so it can only be viewed here
+            </div>
           </div>
           <RouterLink
             v-if="d.published"

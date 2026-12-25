@@ -4,7 +4,6 @@ import WebSocket from 'ws';
 import type { ServerMessage } from '@enlighten/core';
 import { createServer, type EnlightenServer, type ServerOptions } from '../src/app.ts';
 
-export const SETUP_CODE = 'TEST-CODE-2345';
 /** Cheap password hashing, so tests that sign in many times stay fast. */
 export const FAST_SCRYPT = { N: 2 ** 10, r: 8, p: 1 };
 
@@ -20,7 +19,6 @@ export async function startServer(options: Partial<ServerOptions> = {}): Promise
     siteName: 'Example Church',
     roomName: 'Main Room',
     logLevel: 'silent',
-    setupCode: SETUP_CODE,
     scryptCost: FAST_SCRYPT,
     ...options,
   });
@@ -85,10 +83,9 @@ export class Http {
   delete = (path: string) => this.request('DELETE', path);
 }
 
-/** Create the first admin with the setup code; `http` is then signed in as them. */
+/** Create the first admin ; `http` is then signed in as them. */
 export async function setUpAdmin(http: Http, username = 'admin', password = 'admin-password') {
   const result = await http.post('/api/auth/setup', {
-    setupCode: SETUP_CODE,
     username,
     password,
   });

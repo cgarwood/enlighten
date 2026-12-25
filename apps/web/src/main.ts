@@ -111,7 +111,9 @@ router.beforeEach(async (to) => {
     }
   }
   if (auth.setupRequired) return to.path === '/setup' || { path: '/setup', replace: true };
-  if (to.path === '/setup') return '/';
+  // An admin who left the first-run setup halfway comes back to it from the start page.
+  if (to.path === '/setup') return auth.setupStep ? true : '/';
+  if (to.path === '/' && auth.setupStep) return { path: '/setup', replace: true };
 
   const access = to.meta.access ?? 'signed-in';
   if (access === 'public') {

@@ -383,6 +383,10 @@ function receive(message: ServerMessage): void {
     case 'read-only':
       state.readOnly = new Map(Object.entries(message.entities));
       return;
+    case 'names-changed':
+      state.site = message.site;
+      state.room = message.room;
+      return;
     case 'variables-changed':
       state.variablesVersion++;
       return;

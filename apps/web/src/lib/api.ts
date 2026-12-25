@@ -15,6 +15,7 @@ import type {
   Overview,
   Room,
   RoomInfo,
+  SetupStep,
   UserRole,
   VariableDefinitionInput,
   VariableInfo,
@@ -89,8 +90,18 @@ export async function request<T>(
 
 export const api = {
   authStatus: () => request<AuthStatus>('GET', '/api/auth/status'),
-  setup: (body: { setupCode: string; username: string; displayName?: string; password: string }) =>
+  setup: (body: { username: string; displayName?: string; password: string }) =>
     request<AuthStatus>('POST', '/api/auth/setup', body),
+  /** First-run setup: name the site and its first room. Moves on to the devices step. */
+  setupSite: (body: { siteName: string; roomName: string }) =>
+    request<{ room: { id: string; name: string } }>('POST', '/api/setup/site', body),
+  /** Remember the first-run setup's step; null finishes it. */
+  setSetupStep: (step: SetupStep | null) => request<void>('PUT', '/api/setup/step', { step }),
+  settings: () =>
+    request<{ site: { id: string; name: string }; room: { id: string; name: string } }>(
+      'GET',
+      '/api/settings',
+    ),
   login: (body: { username: string; password: string }) =>
     request<AuthStatus>('POST', '/api/auth/login', body),
   logout: () => request<void>('POST', '/api/auth/logout'),

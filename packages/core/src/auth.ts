@@ -66,10 +66,16 @@ export type Principal =
   /** `room`: the panel's home room, if an admin set one. */
   | { kind: 'panel'; panel: { id: string; name: string; room?: string } };
 
+/** The steps of the first-run setup after the first admin account, in order. */
+export const SetupSteps = ['site', 'devices', 'dashboard'] as const;
+export type SetupStep = (typeof SetupSteps)[number];
+
 /** `GET /api/auth/status`. */
 export interface AuthStatus {
   /** True until the first admin account exists. */
   setupRequired: boolean;
+  /** Where the first-run setup is, for admins, until it is finished or skipped. */
+  setupStep?: SetupStep;
   principal: Principal | null;
 }
 

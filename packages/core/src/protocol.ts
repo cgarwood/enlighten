@@ -125,6 +125,8 @@ export type ServerMessage =
    * changes. Commands to them are refused.
    */
   | { type: 'read-only'; entities: Record<EntityId, string> }
+  /** An admin changed the site or room name, or first-run setup set them (and their ids). */
+  | { type: 'names-changed'; site: NamedId; room: NamedId }
   /** An admin changed the variables' definitions: pages that list them refetch. */
   | { type: 'variables-changed' }
   | { type: 'error'; code: 'bad_message' | 'unsupported_protocol'; message: string };

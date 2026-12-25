@@ -1,110 +1,72 @@
 <script setup lang="ts">
-/** First run: create the first admin account with the setup code from the server log. */
-import { PASSWORD_MIN_LENGTH } from '@enlighten/core';
-import { ref } from 'vue';
-import { useRouter } from 'vue-router';
-import TextField from '../components/ui/TextField.vue';
-import { ApiError } from '../lib/api.ts';
-import { setUp } from '../lib/auth.ts';
+/**
+ * First run: the first admin account, then the site and its first room, devices and a first
+ * dashboard. The server remembers the step, so a reload or another browser carries on there.
+ */
+import { computed, nextTick, ref, watch } from 'vue';
+import { auth } from '../lib/auth.ts';
+import AccountStep from '../setup/AccountStep.vue';
+import DashboardStep from '../setup/DashboardStep.vue';
+import DevicesStep from '../setup/DevicesStep.vue';
+import DoneStep from '../setup/DoneStep.vue';
+import SiteStep from '../setup/SiteStep.vue';
 
-const router = useRouter();
-const setupCode = ref('');
-const username = ref('');
-const displayName = ref('');
-const password = ref('');
-const confirm = ref('');
-const errors = ref<Record<string, string>>({});
-const error = ref<string>();
-const busy = ref(false);
+const STEPS = [
+  { id: 'account', title: 'Account' },
+  { id: 'site', title: 'Site and room' },
+  { id: 'devices', title: 'Devices' },
+  { id: 'dashboard', title: 'Dashboard' },
+] as const;
 
-async function submit() {
-  errors.value = {};
-  error.value = undefined;
-  if (password.value !== confirm.value) {
-    errors.value = { confirm: 'The passwords don’t match' };
-    return;
-  }
-  busy.value = true;
-  try {
-    await setUp({
-      setupCode: setupCode.value,
-      username: username.value,
-      password: password.value,
-      ...(displayName.value.trim() ? { displayName: displayName.value } : {}),
-    });
-    await router.replace('/admin/devices');
-  } catch (e) {
-    if (e instanceof ApiError) errors.value = e.fields;
-    error.value = e instanceof Error ? e.message : String(e);
-  } finally {
-    busy.value = false;
-  }
-}
+const step = computed(() => (auth.setupRequired ? 'account' : (auth.setupStep ?? 'done')));
+const at = computed(() => {
+  const index = STEPS.findIndex((s) => s.id === step.value);
+  return index === -1 ? STEPS.length : index;
+});
+const dashboard = ref<{ id: string; title: string; blank: boolean }>();
+
+const body = ref<HTMLElement>();
+watch(step, async () => {
+  await nextTick();
+  window.scrollTo(0, 0);
+  body.value?.querySelector<HTMLElement>('[autofocus]')?.focus();
+});
 </script>
 
 <template>
-  <main class="flex min-h-full items-center justify-center p-6">
-    <div class="flex w-full max-w-md flex-col gap-6">
-      <div class="flex flex-col gap-2">
-        <h1 class="text-2xl font-semibold">Set up Enlighten</h1>
-        <p class="text-ink-300">
-          Create the first admin account. You’ll need the setup code that the server wrote to its
-          log when it started, for example with
-          <code class="text-ink-100">docker compose logs</code>.
-        </p>
-      </div>
-      <form class="flex flex-col gap-4" @submit.prevent="submit">
-        <TextField
-          v-model="setupCode"
-          label="Setup code"
-          placeholder="XXXX-XXXX-XXXX"
-          autocomplete="off"
-          :error="errors.setupCode"
-          code
-          required
-          autofocus
-        />
-        <TextField
-          v-model="username"
-          label="Username"
-          autocomplete="username"
-          :error="errors.username"
-          required
-        />
-        <TextField
-          v-model="displayName"
-          label="Your name (optional)"
-          autocomplete="name"
-          :error="errors.displayName"
-        />
-        <TextField
-          v-model="password"
-          label="Password"
-          type="password"
-          autocomplete="new-password"
-          :hint="`At least ${PASSWORD_MIN_LENGTH} characters`"
-          :error="errors.password"
-          required
-        />
-        <TextField
-          v-model="confirm"
-          label="Confirm password"
-          type="password"
-          autocomplete="new-password"
-          :error="errors.confirm"
-          required
-        />
-        <p v-if="error && !Object.keys(errors).length" class="text-sm text-live" role="alert">
-          {{ error }}
-        </p>
-        <button
-          type="submit"
-          class="h-11 rounded-lg bg-accent font-semibold text-ink-950 disabled:opacity-50"
-          :disabled="busy"
+  <main class="mx-auto flex w-full max-w-3xl flex-col gap-10 px-6 pt-8">
+    <div class="flex flex-wrap items-center justify-between gap-x-8 gap-y-4">
+      <span class="font-semibold tracking-wide">Enlighten</span>
+      <ol class="flex items-center gap-2 text-sm sm:gap-4" aria-label="Setup steps">
+        <li
+          v-for="(s, i) in STEPS"
+          :key="s.id"
+          class="flex items-center gap-2"
+          :class="i === at ? 'text-ink-100' : 'text-ink-400'"
+          :aria-current="i === at ? 'step' : undefined"
         >
-          Create admin account
-        </button>
-      </form>
+          <span
+            class="flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold"
+            :class="
+              i < at
+                ? 'bg-cue/15 text-cue'
+                : i === at
+                  ? 'bg-accent text-ink-950'
+                  : 'bg-ink-800 text-ink-400'
+            "
+          >
+            {{ i < at ? '✓' : i + 1 }}
+          </span>
+          <span :class="i === at ? '' : 'max-sm:sr-only'">{{ s.title }}</span>
+        </li>
+      </ol>
+    </div>
+    <div ref="body" class="pb-6">
+      <AccountStep v-if="step === 'account'" />
+      <SiteStep v-else-if="step === 'site'" />
+      <DevicesStep v-else-if="step === 'devices'" />
+      <DashboardStep v-else-if="step === 'dashboard'" @done="dashboard = $event" />
+      <DoneStep v-else :dashboard="dashboard" />
     </div>
   </main>
 </template>

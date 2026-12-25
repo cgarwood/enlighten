@@ -179,8 +179,8 @@ const where = (issue: Issue) =>
     <section>
       <h1 class="mb-1 text-xl font-semibold">Automations</h1>
       <p class="mb-4 text-sm text-ink-400">
-        Edit them here, or as YAML files in the server's config folder (automations/, scripts/,
-        scenes/, checklists/); changes to the files load when you save.
+        Things Enlighten does by itself, or when a button asks it to. Changes are a draft until you
+        publish them.
         <template v-if="list?.loadedAt"
           >Last loaded {{ new Date(list.loadedAt).toLocaleTimeString() }}. Times in automations are
           in the server's time zone, {{ list.timeZone }}.</template
@@ -196,8 +196,8 @@ const where = (issue: Issue) =>
         <div>
           <div class="font-semibold">Service lock {{ lockOn ? 'on' : 'off' }}</div>
           <div class="text-sm text-ink-400">
-            While on, the panels in service-lock.yaml can't change anything but their emergency
-            button. People who sign in are never locked.
+            While on, the panels its rules name can't change anything but their emergency button.
+            People who sign in are never locked.
           </div>
           <div v-if="failure(list.lockEntityId)" class="text-sm text-live" role="alert">
             {{ failure(list.lockEntityId) }}

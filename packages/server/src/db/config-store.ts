@@ -44,8 +44,8 @@ export interface DeviceRecord {
 }
 
 /**
- * The server's site and room names and ids. The ids are part of every entity id and never
- * change. The room here names the server, not one of the rooms it holds (Admin › Rooms): a
+ * The server's site and room names and ids. The ids are part of every entity id and are
+ * fixed once first-run setup has named them. The room here names the server, not one of the rooms it holds (Admin › Rooms): a
  * database from before rooms existed got its first room from it.
  */
 export interface RoomSettings {
@@ -235,6 +235,16 @@ export class ConfigStore {
   getSettings(): RoomSettings {
     const row = this.#db.select().from(settings).where(eq(settings.key, ROOM_SETTINGS_KEY)).get();
     return RoomSettingsSchema.parse(row?.value);
+  }
+
+  /** Name the site and room, ids too. Only for first-run setup, before anything uses the ids. */
+  nameSite(names: { siteName: string; roomName: string }): RoomSettings {
+    const next: RoomSettings = {
+      site: { id: slugify(names.siteName), name: names.siteName },
+      room: { id: slugify(names.roomName), name: names.roomName },
+    };
+    this.#writeSettings(RoomSettingsSchema.parse(next));
+    return next;
   }
 
   /** Rename the site or room. Their ids are fixed, because every entity id contains them. */

@@ -20,13 +20,15 @@ import {
   type AuthStatus,
   type PairingStatus,
   type PanelInfo,
+  type SetupStep,
+  type UserInfo,
 } from '@enlighten/core';
 import type { Logger } from '../logger.ts';
 import { AuthError, SESSION_TTL_MS, type AuthStore } from './auth-store.ts';
 import { PAIRING_TTL_MS, type PairingManager } from './pairing.ts';
 import { publicPrincipal, type AuthPrincipal, type ConnectionRegistry } from './principal.ts';
 import { RateLimiter } from './rate-limit.ts';
-import { codesMatch, hashToken } from './secrets.ts';
+import { hashToken } from './secrets.ts';
 
 /** Who may use a route. */
 export type Access = 'public' | 'signed-in' | 'user' | 'admin';
@@ -52,7 +54,6 @@ const LoginBody = z.strictObject({
   password: z.string().max(PASSWORD_MAX_LENGTH),
 });
 const SetupBody = z.strictObject({
-  setupCode: z.string().max(64),
   username: z.string(),
   displayName: z.string().optional(),
   password: z.string(),
@@ -84,8 +85,10 @@ export interface AuthRoutesOptions {
   auth: AuthStore;
   pairing: PairingManager;
   connections: ConnectionRegistry;
-  /** The code that creates the first admin, while there are no users. */
-  setupCode: string | undefined;
+  /** Where the first-run setup is, until it is finished or skipped. */
+  setupStep: () => SetupStep | undefined;
+  /** The first admin account was just created. */
+  onFirstAdmin?: () => void;
   /** Other origins allowed to make state-changing requests (e.g. a reverse proxy's). */
   trustedOrigins?: string[];
   /**
@@ -197,6 +200,16 @@ export async function registerAuth(app: FastifyInstance, options: AuthRoutesOpti
     reply.setCookie(SESSION_COOKIE, token, cookieOptions(request, SESSION_TTL_MS / 1000));
   }
 
+  /** The status of someone signed in. Only admins hear about an unfinished setup. */
+  function userStatus(user: UserInfo): AuthStatus {
+    const step = user.role === 'admin' ? options.setupStep() : undefined;
+    return {
+      setupRequired: false,
+      principal: { kind: 'user', user },
+      ...(step ? { setupStep: step } : {}),
+    };
+  }
+
   function tooMany(reply: FastifyReply, waitSeconds: number) {
     const minutes = Math.max(1, Math.ceil(waitSeconds / 60));
     return reply
@@ -217,6 +230,7 @@ export async function registerAuth(app: FastifyInstance, options: AuthRoutesOpti
         cookieOptions(request, PANEL_COOKIE_MAX_AGE_S),
       );
     }
+    if (principal?.kind === 'user') return userStatus(principal.user);
     const status: AuthStatus = {
       setupRequired: auth.userCount() === 0,
       principal: principal ? publicPrincipal(principal) : null,
@@ -224,29 +238,20 @@ export async function registerAuth(app: FastifyInstance, options: AuthRoutesOpti
     return status;
   });
 
+  // Anyone who can reach the server may do this, once: whoever installs it does so right after
+  // starting it. If someone else got there first, `cli.ts create-admin` takes it back.
   app.post('/api/auth/setup', { config: { access: 'public' } }, async (request, reply) => {
     const body = SetupBody.safeParse(request.body);
     if (!body.success) return badRequest(reply, body.error);
-    if (!options.setupCode || auth.userCount() > 0) {
+    if (auth.userCount() > 0) {
       return reply.code(409).send({ error: 'Enlighten is already set up' });
     }
-    const key = `setup:${request.ip}`;
-    const wait = signInLimiter.blocked(key);
-    if (wait) return tooMany(reply, wait);
-    if (!codesMatch(body.data.setupCode, options.setupCode)) {
-      signInLimiter.hit(key);
-      return reply.code(403).send({
-        error: 'Wrong setup code',
-        fields: { setupCode: 'Use the code shown in the server log' },
-      });
-    }
     try {
-      const { setupCode: _code, ...input } = body.data;
-      const user = await auth.createUser({ ...input, role: 'admin' }, { onlyIfNoUsers: true });
-      log.info(`Created the first admin account, "${user.username}"`);
+      const user = await auth.createUser({ ...body.data, role: 'admin' }, { onlyIfNoUsers: true });
+      log.info(`Created the first admin account, "${user.username}", from ${request.ip}`);
+      options.onFirstAdmin?.();
       startSession(request, reply, user.id);
-      const status: AuthStatus = { setupRequired: false, principal: { kind: 'user', user } };
-      return reply.code(201).send(status);
+      return reply.code(201).send(userStatus(user));
     } catch (error) {
       return authError(reply, error);
     }
@@ -267,8 +272,7 @@ export async function registerAuth(app: FastifyInstance, options: AuthRoutesOpti
     signInLimiter.refund(key);
     startSession(request, reply, user.id);
     log.info(`${user.username} signed in from ${request.ip}`);
-    const status: AuthStatus = { setupRequired: false, principal: { kind: 'user', user } };
-    return status;
+    return userStatus(user);
   });
 
   app.post('/api/auth/logout', { config: { access: 'public' } }, async (request, reply) => {

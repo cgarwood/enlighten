@@ -76,15 +76,10 @@ const titled = computed(() => groups.value.some((g) => g.title));
       <p v-else class="text-ink-300">
         No dashboards yet.
         <template v-if="isAdmin">
-          Add one as YAML in the dashboards folder (see
-          <span class="font-mono">docs/dashboards.md</span>), or check
-          <RouterLink to="/admin/dashboards" class="text-accent">Dashboards</RouterLink> for
-          problems.
+          <RouterLink to="/admin/dashboards" class="text-accent">Make one</RouterLink> in the visual
+          editor.
         </template>
-      </p>
-      <p class="mt-8 text-sm text-ink-400">
-        The original hard-coded panel is still at
-        <RouterLink to="/classic" class="text-accent">/classic</RouterLink>.
+        <template v-else>An admin can make one.</template>
       </p>
     </template>
   </main>

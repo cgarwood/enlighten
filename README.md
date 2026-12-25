@@ -29,9 +29,10 @@ pnpm dev
 devices, and the web app on http://localhost:5173 (hot reload, proxying `/api` and `/ws` to the
 server). Open http://localhost:5173.
 
-The first time, Enlighten asks you to create an admin account with a **setup code**. Find it in
-the server's output: `No accounts yet. … setup code XXXX-XXXX-XXXX`. The account is kept in
-`packages/server/data/`, so this happens once.
+The first time, Enlighten asks you to create an admin account. The account is kept in
+`packages/server/data/`, so this happens once. On an empty server (`pnpm start` or Docker, without
+the simulated devices) setup then goes on to name the site and its first room, add devices and make
+a first dashboard.
 
 The simulated devices answer commands after a short delay, so you can see the panel's pending
 state. "Simulator" has six mixer channels with meters, a four-source switcher, a projector and a
@@ -78,6 +79,8 @@ and open http://localhost:3000.
   zones (Stage, Booth) and each room's quick actions for the overview; **Admin › Devices** puts a
   device in a room or zone, and **Admin › Entities** can put one entity somewhere else. A server
   with one room needs none of this.
+- **First run.** Whoever opens a new server first creates its admin account, so do that right after
+  starting it. If someone else got there first, `create-admin` below makes you one.
 - **Locked out?** Reset a password (or create a new admin) on the server itself:
 
   ```sh
@@ -103,14 +106,14 @@ what each role can do.
 | `ENLIGHTEN_ROOM_NAME`       | `Main Room`                 | Room name, used when the database is created.                                                                                              |
 | `ENLIGHTEN_WEB_DIR`         | `apps/web/dist`             | Built web app to serve.                                                                                                                    |
 | `ENLIGHTEN_DEMO`            | off (`--demo` also sets it) | `true` adds any missing simulated devices (one per simulator profile).                                                                     |
-| `ENLIGHTEN_SETUP_CODE`      | random, in the log          | Code for creating the first admin.                                                                                                         |
 | `ENLIGHTEN_TRUSTED_ORIGINS` | none                        | Comma-separated extra origins allowed to send changes, e.g. the proxy's `https://…` address if it differs from the `Host` the server sees. |
 | `ENLIGHTEN_TRUST_PROXY`     | off                         | `true`, or the proxy's address, to trust `X-Forwarded-*` headers.                                                                          |
 | `TZ`                        | the system's                | Time zone automations run in, e.g. `America/New_York`. A container is on UTC unless this is set.                                           |
 | `LOG_LEVEL`                 | `info`                      | `trace`, `debug`, `info`, `warn` or `error`.                                                                                               |
 
 The site and room names become part of every entity id, which never changes afterwards;
-the names themselves can be changed with `PUT /api/settings`. Here "room" names the server; the
+the names themselves can be changed with `PUT /api/settings`. First-run setup asks for both, so
+the two variables only matter for filling them in beforehand. Here "room" names the server; the
 rooms under Admin › Rooms are separate and can change freely. A database from before rooms
 existed gets one room, named like this, holding its devices and zones.
 
@@ -143,9 +146,9 @@ docker compose up --build
 This builds one image with the server and the web app and serves both on
 http://localhost:3000, keeping the database, dashboards and automations in the
 `enlighten-data` volume. Set `TZ` in the compose file to the room's time zone, and set
-`ENLIGHTEN_DEMO` to `true` there to try it with simulated devices. Get the setup code
-with `docker compose logs enlighten`. The port is bound to `127.0.0.1` until you choose
-otherwise; see the comments in [docker-compose.yml](docker-compose.yml).
+`ENLIGHTEN_DEMO` to `true` there to try it with simulated devices. The port is bound to
+`127.0.0.1` until you choose otherwise; see the comments in
+[docker-compose.yml](docker-compose.yml).
 
 ## Repository layout
 

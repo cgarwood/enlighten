@@ -99,7 +99,7 @@ const STATUS_REASONS: Record<DeviceStatus, string> = {
 };
 
 export class StateStore {
-  readonly #namespace: Namespace;
+  #namespace: Namespace;
   readonly #log: Logger;
   readonly #entities = new Map<EntityId, EntityRecord>();
   readonly #devices = new Map<string, DeviceRecord>();
@@ -117,6 +117,29 @@ export class StateStore {
 
   get namespace(): Namespace {
     return this.#namespace;
+  }
+
+  /**
+   * Change the site and room in every entity id. Anything that stored an id then points nowhere,
+   * so this is only for first-run setup, before there are devices.
+   */
+  setNamespace(namespace: Namespace): void {
+    if (isDeepStrictEqual(namespace, this.#namespace)) return;
+    this.#namespace = namespace;
+    const remove = [...this.#entities.keys()];
+    const records = [...this.#entities.values()];
+    this.#entities.clear();
+    for (const device of this.#devices.values()) device.entityIds = new Set();
+    for (const record of records) {
+      const { deviceId, key } = record.base;
+      const id = this.entityId(deviceId, key);
+      record.base = { ...record.base, id };
+      record.definition = this.#labelled(record.base);
+      this.#entities.set(id, record);
+      this.#device(deviceId).entityIds.add(id);
+    }
+    if (records.length > 0)
+      this.#emit({ type: 'entities', upsert: records.map(snapshotOf), remove });
   }
 
   /** Listen to every change. Returns a function that stops listening. */

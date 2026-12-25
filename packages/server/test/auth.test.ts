@@ -6,15 +6,7 @@ import net from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AuthStatus, PairingStatus, PanelInfo, UserInfo } from '@enlighten/core';
 import { CLOSE_UNAUTHORIZED } from '../src/auth/principal.ts';
-import {
-  Http,
-  is,
-  SETUP_CODE,
-  setUpAdmin,
-  startServer,
-  TestClient,
-  type RunningServer,
-} from './helpers.ts';
+import { Http, is, setUpAdmin, startServer, TestClient, type RunningServer } from './helpers.ts';
 
 describe('accounts and panels', () => {
   let running: RunningServer;
@@ -74,16 +66,8 @@ describe('accounts and panels', () => {
     expect(running.server.auth.userCount()).toBe(0);
   });
 
-  it('creates the first admin only with the setup code, and only once', async () => {
-    const wrong = await admin.post('/api/auth/setup', {
-      setupCode: 'WRONG-CODE',
-      username: 'admin',
-      password: 'admin-password',
-    });
-    expect(wrong.status).toBe(403);
-
+  it('creates the first admin only once', async () => {
     const created = await admin.post('/api/auth/setup', {
-      setupCode: SETUP_CODE.toLowerCase(),
       username: 'admin',
       displayName: 'Sound booth',
       password: 'admin-password',
@@ -99,7 +83,6 @@ describe('accounts and panels', () => {
     expect((await admin.get('/api/devices')).status).toBe(200);
 
     const again = await http().post('/api/auth/setup', {
-      setupCode: SETUP_CODE,
       username: 'intruder',
       password: 'admin-password',
     });

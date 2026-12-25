@@ -320,14 +320,16 @@ form field is at fault, `{ error, fields: { fieldId: "message" } }`.
 
 ### Signing in
 
-| Method and path           | Access | Purpose                                                                                                                                                                                         |
-| ------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/health`         | Anyone | `{ ok: true }`                                                                                                                                                                                  |
-| `GET /api/auth/status`    | Anyone | `{ setupRequired, principal }`. `principal` is `{ kind: "user", user }`, `{ kind: "panel", panel: { id, name } }` or `null`.                                                                    |
-| `POST /api/auth/setup`    | Anyone | `{ setupCode, username, displayName?, password }`: creates the first admin and signs them in. Works only while there are no accounts. The code is in the server log, or `ENLIGHTEN_SETUP_CODE`. |
-| `POST /api/auth/login`    | Anyone | `{ username, password }` → status, and sets the session cookie. `401` if wrong. After 10 failures from one address in 15 minutes, `429` with `Retry-After`.                                     |
-| `POST /api/auth/logout`   | Anyone | Ends the session. `204`.                                                                                                                                                                        |
-| `POST /api/auth/password` | People | `{ currentPassword, newPassword }`. Signs the user out everywhere else. `204`.                                                                                                                  |
+| Method and path           | Access | Purpose                                                                                                                                                                                                       |
+| ------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/health`         | Anyone | `{ ok: true }`                                                                                                                                                                                                |
+| `GET /api/auth/status`    | Anyone | `{ setupRequired, setupStep?, principal }`. `principal` is `{ kind: "user", user }`, `{ kind: "panel", panel: { id, name } }` or `null`. `setupStep` (admins only) is where an unfinished first-run setup is. |
+| `POST /api/auth/setup`    | Anyone | `{ username, displayName?, password }`: creates the first admin and signs them in. Works only while there are no accounts.                                                                                    |
+| `POST /api/setup/site`    | Admins | `{ siteName, roomName }`: names the site and makes its first room, during first-run setup only (`409` after). Sets the ids in entity ids too, until there are devices or dashboards.                          |
+| `PUT /api/setup/step`     | Admins | `{ step }`: `site`, `devices` or `dashboard`; `null` finishes the first-run setup. `204`.                                                                                                                     |
+| `POST /api/auth/login`    | Anyone | `{ username, password }` → status, and sets the session cookie. `401` if wrong. After 10 failures from one address in 15 minutes, `429` with `Retry-After`.                                                   |
+| `POST /api/auth/logout`   | Anyone | Ends the session. `204`.                                                                                                                                                                                      |
+| `POST /api/auth/password` | People | `{ currentPassword, newPassword }`. Signs the user out everywhere else. `204`.                                                                                                                                |
 
 Usernames are compared case-insensitively. Passwords are 8–256 characters, stored as scrypt
 hashes; session and panel tokens are stored only as SHA-256 hashes.

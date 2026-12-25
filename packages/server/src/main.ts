@@ -15,8 +15,6 @@
  *   ENLIGHTEN_MODULES     Folder of installed Companion modules (default <data>/companion-modules)
  *   ENLIGHTEN_DEMO        "true" (or the --demo flag) adds any missing simulated devices,
  *                         one per simulator profile
- *   ENLIGHTEN_SETUP_CODE  Code for creating the first admin (default: random, written to the
- *                         log while there are no accounts)
  *   ENLIGHTEN_TRUSTED_ORIGINS  Comma-separated origins, besides the server's own, that may
  *                         send changes, e.g. https://enlighten.example.org behind a proxy
  *   ENLIGHTEN_TRUST_PROXY "true", or the reverse proxy's address(es), to trust its
@@ -78,7 +76,6 @@ const server = await createServer({
   ...(env.ENLIGHTEN_TRUST_PROXY
     ? { trustProxy: env.ENLIGHTEN_TRUST_PROXY === 'true' ? true : env.ENLIGHTEN_TRUST_PROXY }
     : {}),
-  ...(env.ENLIGHTEN_SETUP_CODE ? { setupCode: env.ENLIGHTEN_SETUP_CODE } : {}),
   ...(env.ENLIGHTEN_TRUSTED_ORIGINS
     ? {
         trustedOrigins: env.ENLIGHTEN_TRUSTED_ORIGINS.split(',')

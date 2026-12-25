@@ -11,6 +11,7 @@ import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 import { z } from 'zod';
 import {
   parseEntityId,
+  SetupSteps,
   slugify,
   WEBSOCKET_PATH,
   variableKey,
@@ -40,7 +41,7 @@ import { registerAuth } from './auth/http.ts';
 import { PairingManager } from './auth/pairing.ts';
 import { RateLimiter } from './auth/rate-limit.ts';
 import { actorOf, CLOSE_UNAUTHORIZED, ConnectionRegistry } from './auth/principal.ts';
-import { newCode, type ScryptCost } from './auth/secrets.ts';
+import type { ScryptCost } from './auth/secrets.ts';
 import { CommandRouter } from './commands/router.ts';
 import { ConfigExportSchema, ConfigStore } from './db/config-store.ts';
 import { LabelError, labelKey, type LabelPatch, type StoredLabel } from './db/entity-labels.ts';
@@ -86,11 +87,6 @@ export interface ServerOptions {
   dashboardsDir?: string;
   /** Add any missing simulator devices (one per profile), for demos and development. */
   seedSimulator?: boolean;
-  /**
-   * The code that creates the first admin account. When there are no accounts and this is not
-   * given, a random code is generated and written to the log.
-   */
-  setupCode?: string;
   /** How often connected browsers are checked; one that misses a whole round is dropped. */
   clientPingMs?: number;
   /** Origins besides the server's own allowed to send state-changing requests. */
@@ -150,6 +146,15 @@ const SettingsBody = z.strictObject({
   siteName: z.string().trim().min(1).max(200).optional(),
   roomName: z.string().trim().min(1).max(200).optional(),
 });
+
+const SetupSiteBody = z.strictObject({
+  siteName: z.string().trim().min(1).max(200),
+  roomName: z.string().trim().min(1).max(200),
+});
+/** null: finished, or skipped. */
+const SetupStepBody = z.strictObject({ step: z.enum(SetupSteps).nullable() });
+/** Where the first-run setup is (`config.getValue`); absent or "done" when there is none to do. */
+const SETUP_STEP_KEY = 'setup-step';
 
 const LabelBody = z.strictObject({
   name: z.string().max(200).nullable().optional(),
@@ -351,13 +356,13 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
   });
   const pairing = new PairingManager({ auth });
   const connections = new ConnectionRegistry(auth);
-  let setupCode: string | undefined;
   if (auth.userCount() === 0) {
-    setupCode = options.setupCode ?? newCode(3);
-    log.warn(
-      `No accounts yet. Open Enlighten in a browser and create the first admin with setup code ${setupCode}`,
-    );
+    log.warn('No accounts yet. Open Enlighten in a browser to set it up.');
   }
+  const setupStep = () => {
+    const stored = config.getValue(SETUP_STEP_KEY);
+    return SetupSteps.find((step) => step === stored);
+  };
   // Before the auth hooks: the plugin's own request hook must see an upgrade first, so that it
   // closes the socket when the auth hook refuses the upgrade.
   await app.register(fastifyWebsocket, { options: { maxPayload: 256 * 1024 } });
@@ -365,7 +370,13 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     auth,
     pairing,
     connections,
-    setupCode,
+    setupStep,
+    onFirstAdmin: () => {
+      // A server that already has rooms or devices (the demo's, or a restored database) has
+      // nothing to be walked through.
+      if (config.listDevices().length > 0 || config.rooms.list().length > 0) return;
+      config.setValue(SETUP_STEP_KEY, 'site');
+    },
     ...(options.trustedOrigins ? { trustedOrigins: options.trustedOrigins } : {}),
     placePanel: (id, roomId) => config.rooms.placePanel(id, roomId || null),
     log: log.child({ component: 'auth' }),
@@ -391,7 +402,64 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     const names: { siteName?: string; roomName?: string } = {};
     if (body.data.siteName !== undefined) names.siteName = body.data.siteName;
     if (body.data.roomName !== undefined) names.roomName = body.data.roomName;
-    return config.renameRoom(names);
+    const renamed = config.renameRoom(names);
+    namesChanged();
+    return renamed;
+  });
+
+  // --- first-run setup ----------------------------------------------------------------------
+
+  const namesChanged = () => {
+    const { site, room } = config.getSettings();
+    for (const session of sessions) session.push({ type: 'names-changed', site, room });
+  };
+
+  /**
+   * `{ siteName, roomName }`: names the site and makes its first room. Until there is a device
+   * (or anything else that would hold an entity id) this sets the ids too; going back to it
+   * later only renames.
+   */
+  app.post('/api/setup/site', async (request, reply) => {
+    const body = SetupSiteBody.safeParse(request.body);
+    if (!body.success) return badRequest(reply, body.error);
+    if (!setupStep()) return reply.code(409).send({ error: 'Setup is already finished' });
+    const names = body.data;
+    const [first, ...others] = config.rooms.list();
+    const unused =
+      config.listDevices().length === 0 &&
+      others.length === 0 &&
+      config.rooms.listZones().length === 0 &&
+      (dashboards?.list(request.principal!) ?? []).length === 0;
+    try {
+      let made: { id: string; name: string };
+      if (unused) {
+        if (first) config.rooms.remove(first.id);
+        made = config.rooms.create(names.roomName);
+        const { site, room } = config.nameSite(names);
+        state.setNamespace({ site: site.id, room: room.id });
+        automations?.devicesChanged();
+      } else {
+        made = first
+          ? config.rooms.update(first.id, { name: names.roomName })
+          : config.rooms.create(names.roomName);
+        config.renameRoom(names);
+      }
+      config.setValue(SETUP_STEP_KEY, 'devices');
+      roomsChanged();
+      namesChanged();
+      return { room: { id: made.id, name: made.name } };
+    } catch (error) {
+      return labelError(reply, error);
+    }
+  });
+
+  /** `{ step }`: remember where the setup is, so it can be left and resumed; null ends it. */
+  app.put('/api/setup/step', async (request, reply) => {
+    const body = SetupStepBody.safeParse(request.body);
+    if (!body.success) return badRequest(reply, body.error);
+    if (!setupStep()) return reply.code(409).send({ error: 'Setup is already finished' });
+    config.setValue(SETUP_STEP_KEY, body.data.step ?? 'done');
+    return reply.code(204).send();
   });
 
   // --- dashboards -------------------------------------------------------------------------
@@ -827,7 +895,7 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     const body = LabelBody.safeParse(request.body);
     if (!body.success) return badRequest(reply, body.error);
     const parts = parseEntityId(request.params.id);
-    if (!parts || parts.site !== site.id || parts.room !== room.id) {
+    if (!parts || parts.site !== state.namespace.site || parts.room !== state.namespace.room) {
       return reply.code(404).send({ error: `No entity "${request.params.id}" on this server` });
     }
     try {

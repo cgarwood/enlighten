@@ -46,7 +46,7 @@ Node 24 and pnpm 11. `pnpm install`, then:
 
 - `pnpm dev`: server on :3000 with simulated devices, web app on http://localhost:5173.
 - `pnpm check`: types, lint, formatting and tests. Run it before each commit.
-- The first start prints a setup code for creating the admin. Forgotten the password? See
+- The first visit creates the admin account. Forgotten the password? See
   "Locked out?" in the [README](README.md#signing-in-and-wall-panels).
 - The database is in `packages/server/data/` and may hold device passwords. With `pnpm dev` the
   dashboards, automations and scripts are in `packages/server/data/demo-dashboards/`, a copy of

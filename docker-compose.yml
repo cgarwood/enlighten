@@ -1,7 +1,6 @@
 # Runs Enlighten on http://localhost:3000.
 #
-# On first start, the log shows a setup code for creating the first admin:
-#   docker compose logs enlighten
+# Open it right after the first start: whoever does so first creates the admin account.
 #
 # The port is bound to 127.0.0.1. To reach it from tablets on the AV network, change the port
 # line to "3000:3000". Everything needs a sign-in or an adopted panel, but the traffic is plain
