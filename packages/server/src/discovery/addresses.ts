@@ -5,14 +5,20 @@ import { networkInterfaces } from 'node:os';
 export interface LocalNetwork {
   address: string;
   netmask: string;
+  /** Made by software such as WSL, Docker or a virtual machine: usually only inside this computer. */
+  virtual?: boolean;
 }
+
+const VIRTUAL_NAME = /^(vEthernet|docker|br-|veth|virbr|vmnet|vboxnet|VMware|VirtualBox)/i;
+export const isVirtual = (interfaceName: string) => VIRTUAL_NAME.test(interfaceName);
 
 /** This computer's IPv4 addresses on its networks. */
 export function localNetworks(): LocalNetwork[] {
-  return Object.values(networkInterfaces())
-    .flatMap((list) => list ?? [])
-    .filter((i) => i.family === 'IPv4' && !i.internal)
-    .map(({ address, netmask }) => ({ address, netmask }));
+  return Object.entries(networkInterfaces()).flatMap(([name, list]) =>
+    (list ?? [])
+      .filter((i) => i.family === 'IPv4' && !i.internal)
+      .map(({ address, netmask }) => ({ address, netmask, virtual: isVirtual(name) })),
+  );
 }
 
 const bits = (address: string) =>
@@ -32,16 +38,20 @@ export function onNetwork(address: string, { address: own, netmask }: LocalNetwo
 }
 
 /**
- * The usable ones, best first: on one of our own networks, then the one it sent from (a computer
- * also announces addresses only it can use, such as a virtual machine's network), then in order.
+ * The usable ones, best first: on one of our own networks (a virtual one only if there is no other),
+ * then the one it sent from (a computer also announces addresses only it can use, such as a virtual
+ * machine's network), then in order.
  */
 export function rankAddresses(
   addresses: Iterable<string>,
   sentFrom: ReadonlySet<string>,
   networks: LocalNetwork[],
 ): string[] {
-  const score = (a: string) =>
-    (networks.some((n) => onNetwork(a, n)) ? 0 : 2) + (sentFrom.has(a) ? 0 : 1);
+  const score = (a: string) => {
+    const on = networks.filter((n) => onNetwork(a, n));
+    const network = on.some((n) => !n.virtual) ? 0 : on.length > 0 ? 2 : 4;
+    return network + (sentFrom.has(a) ? 0 : 1);
+  };
   return [...new Set(addresses)]
     .filter(isUsable)
     .sort((a, b) => score(a) - score(b) || bits(a) - bits(b));

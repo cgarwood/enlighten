@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { onNetwork, rankAddresses } from './addresses.ts';
+import { isVirtual, onNetwork, rankAddresses } from './addresses.ts';
 import { decodeTxt, GONE_AFTER_MS, MdnsCache, type DnsRecord } from './mdns-cache.ts';
 import type { Sighting } from './sighting.ts';
 
@@ -155,5 +155,20 @@ describe('addresses', () => {
       '203.0.113.4',
       '172.19.16.1',
     ]);
+  });
+
+  it('prefers a real network to a virtual one, for a program on this computer', () => {
+    // ProPresenter on a PC with WSL announces both, each from its own adapter.
+    const both = ['172.19.16.1', '192.0.2.5'];
+    const networks = [
+      { address: '172.19.16.1', netmask: '255.255.240.0', virtual: true },
+      { address: '192.0.2.5', netmask: '255.255.255.0', virtual: false },
+    ];
+    expect(rankAddresses(both, new Set(both), networks)).toEqual(['192.0.2.5', '172.19.16.1']);
+    expect(rankAddresses(['172.19.16.1'], new Set(), networks)).toEqual(['172.19.16.1']);
+    expect(isVirtual('vEthernet (WSL (Hyper-V firewall))')).toBe(true);
+    expect(isVirtual('docker0')).toBe(true);
+    expect(isVirtual('Ethernet')).toBe(false);
+    expect(isVirtual('eth0')).toBe(false);
   });
 });

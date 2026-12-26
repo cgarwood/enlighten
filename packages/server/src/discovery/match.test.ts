@@ -65,7 +65,7 @@ describe('the drivers’ rules', () => {
     ],
     [
       'renewedvision-propresenter',
-      { service: 'pro7proremote.tcp', port: 50001 },
+      { service: 'proapiv1ws.tcp', port: 50001 },
       { config: { host: '192.0.2.9', port: 50001 } },
     ],
     [

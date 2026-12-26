@@ -165,8 +165,9 @@ message's timer and clock fields are sent back unchanged); video inputs; groups 
 
 ## Discovery
 
-The rule looks for `_pro7proremote._tcp` and `_pro7stagedsply._tcp` over mDNS. **It has not found a real
-ProPresenter yet.** Both names are in the network helper of ProPresenter 22.0.1 for Windows, which
-announces through Windows' own DNS service. With Network on (checked 2026-12-25), it announced neither;
-presumably ProPresenter Remote or the Stage app has to be turned on too. To check when it does
-announce: that the announced port is the API's, and whether the TXT record has a lasting id.
+The rule looks for `_proapiv1ws._tcp` over mDNS. Seen from ProPresenter 22.0.1 on Windows 11
+(2026-12-25): it is announced only while ProPresenter Remote is on in the network settings, not with
+Network alone. The port is the API's, and the TXT record holds only `path=/v1/ws`. The name is the
+computer's, and Windows may add "(1)" to it, so nothing announced is a lasting id: a ProPresenter
+whose address changes is offered as a new device. Not tried: ProPresenter on a Mac, or with only the
+Stage app on.
