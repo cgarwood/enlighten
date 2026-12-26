@@ -102,14 +102,18 @@ async function copy() {
             class="flex h-11 min-w-0 flex-1 items-center overflow-x-auto rounded-lg border border-ink-600 bg-ink-950 px-3 text-sm whitespace-nowrap select-all"
             >{{ redirectUri }}</code
           >
-          <button type="button" class="h-11 rounded-lg bg-ink-700 px-3 text-sm" @click="copy">
+          <button
+            type="button"
+            class="h-11 rounded-lg bg-ink-700 transition enabled:hover:bg-ink-600 px-3 text-sm"
+            @click="copy"
+          >
             Copy
           </button>
         </div>
       </div>
       <button
         type="button"
-        class="h-11 self-start rounded-lg bg-accent px-4 font-semibold text-ink-950"
+        class="h-11 self-start rounded-lg bg-accent transition enabled:hover:brightness-110 px-4 font-semibold text-ink-950"
         @click="begin"
       >
         {{ label }}
@@ -129,7 +133,7 @@ async function copy() {
           />
           <button
             type="submit"
-            class="h-11 rounded-lg bg-ink-700 px-4 font-semibold disabled:opacity-50"
+            class="h-11 rounded-lg bg-ink-700 transition enabled:hover:bg-ink-600 px-4 font-semibold disabled:opacity-50"
             :disabled="busy || !pasted.trim()"
           >
             Finish

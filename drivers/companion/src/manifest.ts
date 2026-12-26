@@ -5,6 +5,8 @@ export const manifest: DriverManifest = {
   name: 'Companion',
   version: '0.1.0',
   manufacturer: 'Bitfocus',
+  categories: ['control-systems'],
+  keywords: ['stream deck', 'buttons', 'satellite'],
   description:
     'Presses Companion buttons, shows them live on panels, and reads Companion variables and connection health.',
   // Companion 5 announces its satellite port; 5.2 shortened the type and still sends the old one.

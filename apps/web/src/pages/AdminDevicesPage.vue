@@ -108,11 +108,15 @@ const buttonClass = 'h-11 rounded-lg px-4 font-semibold';
       <div class="flex shrink-0 items-center gap-2">
         <RouterLink
           to="/admin/modules"
-          :class="[buttonClass, 'flex items-center text-ink-300 hover:bg-ink-700']"
+          :class="[buttonClass, 'flex items-center text-ink-300 transition hover:bg-ink-700']"
         >
           Companion modules
         </RouterLink>
-        <button type="button" :class="[buttonClass, 'bg-accent text-ink-950']" @click="startAdd()">
+        <button
+          type="button"
+          :class="[buttonClass, 'bg-accent text-ink-950 transition enabled:hover:brightness-110']"
+          @click="startAdd()"
+        >
           Add device
         </button>
       </div>
@@ -159,7 +163,7 @@ const buttonClass = 'h-11 rounded-lg px-4 font-semibold';
           </SwitchRoot>
           <button
             type="button"
-            class="h-11 rounded-lg px-3 text-sm text-ink-300 hover:bg-ink-700 hover:text-live"
+            class="h-11 rounded-lg px-3 text-sm text-ink-300 transition enabled:hover:bg-ink-700 enabled:hover:text-live"
             @click="startRemove(device)"
           >
             Remove
@@ -206,10 +210,12 @@ const buttonClass = 'h-11 rounded-lg px-4 font-semibold';
             </template>
           </div>
           <div class="mt-6 flex justify-end gap-2">
-            <DialogClose :class="[buttonClass, 'bg-ink-700']">Cancel</DialogClose>
+            <DialogClose :class="[buttonClass, 'bg-ink-700 transition enabled:hover:bg-ink-600']"
+              >Cancel</DialogClose
+            >
             <button
               type="button"
-              :class="[buttonClass, 'bg-live text-white']"
+              :class="[buttonClass, 'bg-live text-white transition enabled:hover:brightness-110']"
               @click="confirmRemove"
             >
               Remove

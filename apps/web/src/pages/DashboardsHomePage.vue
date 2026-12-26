@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
- * The start page: a wall panel, or anyone with a single dashboard, goes straight to it (a
+ * The start page: a wall panel, or a technician with a single dashboard, goes straight to it (a
  * panel to its home room's first, if it has one); a person with several picks one, room by
- * room.
+ * room. An admin always stays: this is the way from a dashboard to the admin pages.
  */
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
@@ -21,7 +21,7 @@ onMounted(async () => {
     const principal = auth.principal;
     const home = principal?.kind === 'panel' ? principal.panel.room : undefined;
     const first = list.find((d) => home !== undefined && d.room?.id === home) ?? list[0];
-    if (first && (list.length === 1 || auth.principal?.kind === 'panel')) {
+    if (first && (principal?.kind === 'panel' || (list.length === 1 && !isAdmin.value))) {
       await router.replace(`/d/${first.id}`);
       return;
     }

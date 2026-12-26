@@ -120,13 +120,13 @@ existed gets one room, named like this, holding its devices and zones.
 
 ### Finding devices
 
-**Admin › Devices** lists equipment that announces itself on the network: ATEM, Videohub, Shelly,
-Roku, Home Assistant, Companion 5, ProPresenter, and devices of installed Companion modules that say how to
-find theirs. Nothing is added until you choose **Add** and save. If a device you set up can't be reached
-and turns up at another address, the page offers to use the new one.
+**Admin › Devices** and the first-run setup list equipment that announces itself on the network: ATEM,
+Videohub, Shelly, Roku, Home Assistant, Companion 5, ProPresenter, and devices of installed Companion
+modules that say how to find theirs. Nothing is added until you choose **Add** and save. If a device you
+set up can't be reached and turns up at another address, the page offers to use the new one.
 
 The server sends a small multicast question every five minutes and never tries addresses. It can be
-turned off on that page, or for good with `ENLIGHTEN_DISCOVERY=false`.
+turned off on the Devices page, or for good with `ENLIGHTEN_DISCOVERY=false`.
 
 If something isn't found, add it by address. The usual reasons: it is on another network or VLAN, the
 server's firewall blocks Node.js, or the server runs in Docker without host networking.

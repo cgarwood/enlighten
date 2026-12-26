@@ -111,8 +111,8 @@ const skip = () => run(() => goToSetupStep(null));
     <header class="flex flex-col gap-2">
       <h1 class="text-2xl font-semibold">Make your first dashboard</h1>
       <p class="text-ink-300">
-        A dashboard is what people see on a tablet or in a browser to run the room. You can change
-        all of it later in the visual editor.
+        Dashboards are how people interact with your equipment. We'll create a basic starter
+        dashboard, or you can start from scratch in the visual editor.
       </p>
     </header>
 
@@ -123,7 +123,7 @@ const skip = () => run(() => goToSetupStep(null));
     <fieldset v-if="devices.length" class="flex flex-col gap-3">
       <legend class="mb-2 text-sm text-ink-300">Start with</legend>
       <label
-        class="flex cursor-pointer items-start gap-3 rounded-xl border bg-ink-850 px-4 py-3"
+        class="flex cursor-pointer items-start gap-3 rounded-xl border bg-ink-900 px-4 py-3"
         :class="start === 'starter' ? 'border-accent' : 'border-ink-700'"
       >
         <input
@@ -156,7 +156,7 @@ const skip = () => run(() => goToSetupStep(null));
         </li>
       </ul>
       <label
-        class="flex cursor-pointer items-start gap-3 rounded-xl border bg-ink-850 px-4 py-3"
+        class="flex cursor-pointer items-start gap-3 rounded-xl border bg-ink-900 px-4 py-3"
         :class="start === 'blank' ? 'border-accent' : 'border-ink-700'"
       >
         <input
@@ -176,11 +176,11 @@ const skip = () => run(() => goToSetupStep(null));
     </p>
 
     <footer
-      class="sticky bottom-0 -mx-6 flex items-center gap-3 border-t border-ink-800 bg-ink-950 px-6 py-4"
+      class="sticky bottom-0 -mx-6 -mb-6 flex items-center gap-3 rounded-b-2xl border-t border-ink-700 bg-ink-850 px-6 py-4 sm:-mx-8 sm:-mb-8 sm:px-8"
     >
       <button
         type="button"
-        class="h-11 rounded-lg px-4 font-semibold text-ink-300 hover:bg-ink-800"
+        class="-ml-4 h-11 rounded-lg px-4 font-semibold text-ink-300 transition enabled:hover:bg-ink-700"
         :disabled="busy"
         @click="run(() => goToSetupStep('devices'))"
       >
@@ -189,7 +189,7 @@ const skip = () => run(() => goToSetupStep(null));
       <p class="min-w-0 flex-1 text-sm text-live" role="alert">{{ error }}</p>
       <button
         type="button"
-        class="h-11 rounded-lg px-4 font-semibold text-ink-300 hover:bg-ink-800"
+        class="h-11 rounded-lg px-4 font-semibold text-ink-300 transition enabled:hover:bg-ink-700"
         :disabled="busy"
         @click="skip"
       >
@@ -197,7 +197,7 @@ const skip = () => run(() => goToSetupStep(null));
       </button>
       <button
         type="submit"
-        class="h-11 rounded-lg bg-accent px-6 font-semibold text-ink-950 disabled:opacity-50"
+        class="h-11 rounded-lg bg-accent transition enabled:hover:brightness-110 px-6 font-semibold text-ink-950 disabled:opacity-50"
         :disabled="busy || !entities || !title.trim() || !pages.length"
       >
         Create dashboard

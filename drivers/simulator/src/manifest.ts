@@ -5,6 +5,7 @@ export const manifest: DriverManifest = {
   name: 'Simulator',
   version: '0.2.0',
   manufacturer: 'Enlighten',
+  keywords: ['demo', 'test', 'fake'],
   description:
     'Fake devices for trying Enlighten and building dashboards without hardware: a basic mixer, switcher, projector and countdown, or a stand-in for a dLive, ONYX, ProPresenter, ATEM, Videohub, wireless mics, music players or Home Assistant power, with the same entities as the real driver.',
   configFields: [

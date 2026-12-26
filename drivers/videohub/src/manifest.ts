@@ -5,6 +5,8 @@ export const manifest: DriverManifest = {
   name: 'Blackmagic Videohub',
   version: '0.1.0',
   manufacturer: 'Blackmagic Design',
+  categories: ['video'],
+  keywords: ['router', 'matrix', 'sdi', 'routing'],
   description: 'Routes inputs to outputs on a Videohub router over its Ethernet protocol.',
   discovery: [
     {

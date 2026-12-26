@@ -5,6 +5,8 @@ export const manifest: DriverManifest = {
   name: 'Shelly relay or plug',
   version: '0.1.0',
   manufacturer: 'Shelly',
+  categories: ['power'],
+  keywords: ['outlet', 'switch', 'smart plug', 'energy'],
   description:
     'A Shelly Wi-Fi or Ethernet relay, switch or smart plug, over the local network: relays on and off, power use and wall-switch inputs. Works with Gen1 and with Plus, Pro, Gen3 and Gen4 devices.',
   // The announced name is the device's id ("shellyplus1pm-a8032ab12345"), not the name given to it.

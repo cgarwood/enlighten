@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * The form that adds a device or changes one. `preset` starts a new one off: its type, and
- * perhaps a name and settings already known, e.g. the address of one found on the network.
+ * The form that adds a device or changes one. A new one starts with choosing its type, unless
+ * `preset` says it, and perhaps a name and settings already known, e.g. the address of one found on the network.
  */
 import {
   defaultConfig,
@@ -19,11 +19,12 @@ import {
   DialogRoot,
   DialogTitle,
 } from 'reka-ui';
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { ApiError, api, type DeviceInfo } from '../../lib/api.ts';
 import { live } from '../../lib/live.ts';
 import { useRooms } from '../../lib/rooms.ts';
 import ConfigForm from './ConfigForm.vue';
+import DeviceTypePicker from './DeviceTypePicker.vue';
 import RoomZoneSelect from './RoomZoneSelect.vue';
 import SignInPanel from './SignInPanel.vue';
 
@@ -73,6 +74,16 @@ const renaming = computed(
 );
 
 const driver = computed(() => props.drivers.find((d) => d.id === driverId.value));
+/** Nothing is chosen yet: the list of types takes the place of the form. */
+const choosing = computed(() => !props.device && !driverId.value);
+
+const nameInput = ref<HTMLInputElement>();
+async function choose(id: string) {
+  driverId.value = id;
+  resetForm();
+  await nextTick();
+  nameInput.value?.focus();
+}
 
 /** The settings form; undefined while a driver that makes its own is being asked for it. */
 const fields = ref<ConfigField[]>();
@@ -108,7 +119,7 @@ async function loadFields() {
 /** Fill the form in each time it opens. */
 function start() {
   const { device, preset } = props;
-  driverId.value = device?.driverId ?? preset?.driverId ?? props.drivers[0]?.id ?? '';
+  driverId.value = device?.driverId ?? preset?.driverId ?? '';
   label.value = device?.label ?? preset?.label ?? '';
   place.value = device
     ? { room: device.room ?? null, zone: device.zone ?? null }
@@ -181,29 +192,22 @@ async function save() {
     <DialogPortal>
       <DialogOverlay class="fixed inset-0 z-40 bg-black/60" />
       <DialogContent
-        class="fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-[min(40rem,92vw)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-ink-700 bg-ink-850 p-6"
+        class="fixed left-1/2 top-1/2 z-50 max-h-[90vh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-ink-700 bg-ink-850 p-6"
+        :class="choosing ? 'w-[min(48rem,92vw)]' : 'w-[min(40rem,92vw)]'"
       >
         <DialogTitle class="text-xl font-semibold">
-          {{ device ? `Edit ${device.label}` : preset ? `Add ${driver?.name}` : 'Add device' }}
+          {{ device ? `Edit ${device.label}` : choosing ? 'Add a device' : `Add ${driver?.name}` }}
         </DialogTitle>
         <DialogDescription class="mb-5 text-sm text-ink-400">
-          {{ driver?.description }}
+          {{ choosing ? 'What do you want to control?' : driver?.description }}
         </DialogDescription>
 
-        <form class="flex flex-col gap-4" @submit.prevent="save">
-          <label v-if="!device && !preset" class="flex flex-col gap-1.5">
-            <span class="text-sm text-ink-300">Type</span>
-            <select
-              v-model="driverId"
-              class="h-11 rounded-lg border border-ink-600 bg-ink-900 px-3"
-              @change="resetForm"
-            >
-              <option v-for="d in drivers" :key="d.id" :value="d.id">{{ d.name }}</option>
-            </select>
-          </label>
+        <DeviceTypePicker v-if="choosing" :drivers="drivers" @choose="choose" />
+        <form v-else class="flex flex-col gap-4" @submit.prevent="save">
           <label class="flex flex-col gap-1.5">
             <span class="text-sm text-ink-300">Name</span>
             <input
+              ref="nameInput"
               v-model="label"
               type="text"
               :placeholder="driver?.name"
@@ -238,7 +242,11 @@ async function save() {
           />
           <div v-else-if="fieldsError" class="flex items-center gap-4">
             <p class="min-w-0 flex-1 text-sm text-live">{{ fieldsError }}</p>
-            <button type="button" :class="[buttonClass, 'bg-ink-700']" @click="loadFields">
+            <button
+              type="button"
+              :class="[buttonClass, 'bg-ink-700 transition enabled:hover:bg-ink-600']"
+              @click="loadFields"
+            >
               Try again
             </button>
           </div>
@@ -253,10 +261,26 @@ async function save() {
           />
           <p v-if="formError" class="text-sm text-live">{{ formError }}</p>
           <div class="mt-2 flex justify-end gap-2">
-            <DialogClose :class="[buttonClass, 'bg-ink-700']">Cancel</DialogClose>
+            <button
+              v-if="!device && !preset"
+              type="button"
+              :class="[
+                buttonClass,
+                '-ml-4 mr-auto text-ink-300 transition enabled:hover:bg-ink-700',
+              ]"
+              @click="driverId = ''"
+            >
+              Back
+            </button>
+            <DialogClose :class="[buttonClass, 'bg-ink-700 transition enabled:hover:bg-ink-600']"
+              >Cancel</DialogClose
+            >
             <button
               type="submit"
-              :class="[buttonClass, 'bg-accent text-ink-950 disabled:opacity-50']"
+              :class="[
+                buttonClass,
+                'bg-accent text-ink-950 transition enabled:hover:brightness-110 disabled:opacity-50',
+              ]"
               :disabled="saving || !driver || (!device && !fields)"
             >
               {{ device ? 'Save' : 'Add' }}

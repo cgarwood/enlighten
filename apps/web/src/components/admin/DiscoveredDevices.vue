@@ -17,6 +17,8 @@ import type { DevicePreset } from './DeviceDialog.vue';
 const props = defineProps<{
   /** The devices there are: adding or changing one changes what is new. */
   devices: DeviceInfo[];
+  /** In the first-run setup: search at once, and leave out what matters only later. */
+  setup?: boolean;
 }>();
 const emit = defineEmits<{ add: [preset: DevicePreset]; updated: [] }>();
 
@@ -50,7 +52,10 @@ async function load() {
     // The page itself says so when the server can't be reached.
   }
 }
-onMounted(load);
+onMounted(async () => {
+  await load();
+  if (props.setup && status.value?.available && status.value.enabled) await search();
+});
 watch([() => live.discoveryVersion, () => props.devices], load);
 watch(
   () => live.connection,
@@ -79,8 +84,10 @@ const update = (moved: MovedDevice) =>
     return api.discovery();
   });
 
-const quiet = 'h-11 rounded-lg px-3 text-sm text-ink-300 hover:bg-ink-700 disabled:opacity-50';
-const solid = 'h-11 rounded-lg bg-ink-700 px-4 font-semibold disabled:opacity-50';
+const quiet =
+  'h-11 rounded-lg px-3 text-sm text-ink-300 transition enabled:hover:bg-ink-700 disabled:opacity-50';
+const solid =
+  'h-11 rounded-lg bg-ink-700 transition enabled:hover:bg-ink-600 px-4 font-semibold disabled:opacity-50';
 </script>
 
 <template>
@@ -109,9 +116,10 @@ const solid = 'h-11 rounded-lg bg-ink-700 px-4 font-semibold disabled:opacity-50
       </h2>
       <template v-if="status.enabled">
         <button type="button" :class="quiet" :disabled="busy || searching" @click="search">
-          {{ searching ? 'Searching…' : 'Search now' }}
+          {{ searching ? 'Searching…' : setup ? 'Search again' : 'Search now' }}
         </button>
         <button
+          v-if="!setup"
           type="button"
           :class="quiet"
           :disabled="busy"
@@ -138,20 +146,25 @@ const solid = 'h-11 rounded-lg bg-ink-700 px-4 font-semibold disabled:opacity-50
 
     <ul
       v-if="status.found.length"
-      class="divide-y divide-ink-700 rounded-xl border border-ink-700 bg-ink-850"
+      class="grid gap-3"
+      :class="{ 'md:grid-cols-2': status.found.length > 1 }"
     >
-      <li v-for="f in status.found" :key="f.key" class="flex flex-wrap items-center gap-2 p-4">
-        <div class="min-w-48 flex-1">
-          <div class="truncate font-semibold">{{ f.name }}</div>
-          <div class="truncate text-sm text-ink-400">
-            {{ f.options[0]!.driverName }} · {{ f.address }}
-          </div>
+      <li
+        v-for="f in status.found"
+        :key="f.key"
+        class="flex flex-wrap items-center gap-2 rounded-xl border border-ink-700 p-4"
+        :class="setup ? 'bg-ink-900' : 'bg-ink-850'"
+      >
+        <div class="min-w-40 flex-1">
+          <div class="truncate font-semibold">{{ f.options[0]!.driverName }}</div>
+          <div class="text-sm text-ink-400 wrap-anywhere">{{ f.name }} · {{ f.address }}</div>
         </div>
         <button
+          v-if="!setup"
           type="button"
           :class="quiet"
           :disabled="busy"
-          :aria-label="`Ignore ${f.name}`"
+          :aria-label="`Ignore ${f.options[0]!.driverName}, ${f.name}`"
           @click="attempt(() => api.ignoreFound(f.key))"
         >
           Ignore
@@ -168,7 +181,7 @@ const solid = 'h-11 rounded-lg bg-ink-700 px-4 font-semibold disabled:opacity-50
         <button
           type="button"
           :class="solid"
-          :aria-label="`Add ${f.name}`"
+          :aria-label="`Add ${f.options[0]!.driverName}, ${f.name}`"
           @click="add(f, f.options[0]!)"
         >
           Add
@@ -176,14 +189,16 @@ const solid = 'h-11 rounded-lg bg-ink-700 px-4 font-semibold disabled:opacity-50
       </li>
     </ul>
     <p v-else class="text-sm text-ink-400">
-      <template v-if="status.enabled">
-        Nothing new. Not every device can be found this way, and only those on this server’s own
-        network are; the rest can be added by address.
+      <template v-if="status.enabled && searching">Looking for devices…</template>
+      <template v-else-if="status.enabled">
+        {{ setup && !devices.length ? 'Nothing found.' : 'Nothing new.' }} Not every device can be
+        found this way, and only those on this server’s own network are; the rest can be added by
+        address.
       </template>
       <template v-else>Off: Enlighten isn’t looking for devices.</template>
     </p>
 
-    <div v-if="status.ignored.length" class="text-sm text-ink-400">
+    <div v-if="!setup && status.ignored.length" class="text-sm text-ink-400">
       <button
         type="button"
         class="min-h-11 underline decoration-ink-600 underline-offset-2 hover:text-ink-100"

@@ -4,6 +4,8 @@ export const manifest: DriverManifest = {
   id: 'wake-on-lan',
   name: 'Wake-on-LAN computer',
   version: '0.1.0',
+  categories: ['power'],
+  keywords: ['wol', 'pc', 'mac', 'boot', 'turn on'],
   description:
     'Wakes a computer with a magic packet, and shows whether it is on by checking that it answers on the network.',
   configFields: [

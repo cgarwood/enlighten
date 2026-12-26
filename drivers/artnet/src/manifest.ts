@@ -4,6 +4,8 @@ export const manifest: DriverManifest = {
   id: 'generic-artnet',
   name: 'Art-Net',
   version: '0.1.0',
+  categories: ['lighting', 'protocols'],
+  keywords: ['dmx', 'lights', 'dimmer', 'fixture'],
   description:
     'Sends DMX over Art-Net (dmx.set, dmx.blackout) and lets automations react to DMX from a lighting console (trigger: dmx).',
   configFields: [

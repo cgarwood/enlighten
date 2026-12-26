@@ -5,6 +5,8 @@ export const manifest: DriverManifest = {
   name: 'Home Assistant',
   version: '0.1.0',
   manufacturer: 'Home Assistant',
+  categories: ['control-systems'],
+  keywords: ['hass', 'smart home', 'lights', 'thermostat', 'hvac', 'switch', 'sensor'],
   description:
     'Lights, switches, fans, thermostats, media players, sensors and helpers from a Home ' +
     'Assistant server, over its WebSocket API.',

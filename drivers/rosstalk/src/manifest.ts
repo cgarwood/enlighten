@@ -5,6 +5,8 @@ export const manifest: DriverManifest = {
   name: 'RossTalk',
   version: '0.1.0',
   manufacturer: 'Ross Video (protocol)',
+  categories: ['protocols'],
+  keywords: ['carbonite', 'xpression', 'gpi', 'switcher'],
   description:
     'Sends RossTalk commands (GPI, CC, MEM, …) to a Ross device, and receives RossTalk commands so automations can react to them.',
   configFields: [

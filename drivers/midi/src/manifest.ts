@@ -4,6 +4,8 @@ export const manifest: DriverManifest = {
   id: 'generic-midi',
   name: 'MIDI',
   version: '0.1.0',
+  categories: ['protocols'],
+  keywords: ['rtp-midi', 'notes', 'control change'],
   description:
     'Sends MIDI from automations and dashboard buttons, and lets automations react to incoming MIDI, over network MIDI (RTP-MIDI) or the computer’s MIDI ports.',
   configFields: [

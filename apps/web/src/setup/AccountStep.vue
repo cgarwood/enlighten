@@ -38,12 +38,12 @@ async function submit() {
 </script>
 
 <template>
-  <form class="flex max-w-md flex-col gap-6" @submit.prevent="submit">
+  <form class="flex flex-col gap-6" @submit.prevent="submit">
     <header class="flex flex-col gap-2">
       <h1 class="text-2xl font-semibold">Welcome to Enlighten</h1>
       <p class="text-ink-300">
-        Start with your own account. It’s an admin, so it can change everything; you can add other
-        people later.
+        First, create an initial administrator account. This account will have full access to manage
+        the system. Additional users can be added later.
       </p>
     </header>
     <div class="flex flex-col gap-4">
@@ -84,7 +84,7 @@ async function submit() {
     </div>
     <button
       type="submit"
-      class="h-11 rounded-lg bg-accent font-semibold text-ink-950 disabled:opacity-50"
+      class="h-11 rounded-lg bg-accent transition enabled:hover:brightness-110 font-semibold text-ink-950 disabled:opacity-50"
       :disabled="busy"
     >
       Create account

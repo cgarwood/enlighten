@@ -5,6 +5,8 @@ export const manifest: DriverManifest = {
   name: 'Blackmagic ATEM',
   version: '0.2.0',
   manufacturer: 'Blackmagic Design',
+  categories: ['video'],
+  keywords: ['switcher', 'vision mixer', 'constellation', 'television studio'],
   description:
     'Program and preview source, cut and auto, keyers, macros and the audio mixer of an ATEM switcher.',
   discovery: [

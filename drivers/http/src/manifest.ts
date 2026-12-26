@@ -4,6 +4,8 @@ export const manifest: DriverManifest = {
   id: 'generic-http',
   name: 'HTTP / REST',
   version: '0.1.0',
+  categories: ['protocols'],
+  keywords: ['web', 'api', 'webhook', 'url', 'json'],
   description:
     'Sends HTTP requests to a device or service with a web API. What to send is written in automations and on buttons (http.request).',
   configFields: [

@@ -5,6 +5,8 @@ export const manifest: DriverManifest = {
   name: 'Roku TV',
   version: '0.1.0',
   manufacturer: 'Roku',
+  categories: ['displays'],
+  keywords: ['television', 'streaming', 'tcl', 'hisense'],
   description:
     'A Roku TV (TCL, Hisense, Sharp, onn. and others) or Roku streaming player over Roku’s External Control Protocol: power, inputs, apps and remote keys.',
   discovery: [

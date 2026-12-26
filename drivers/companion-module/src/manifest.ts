@@ -15,6 +15,7 @@ const ModuleManifest = z.object({
   version: z.string().min(1),
   manufacturer: z.string().optional(),
   products: z.array(z.string()).optional(),
+  keywords: z.array(z.string()).optional().catch(undefined),
   // Read apart (`discoveryRules`): a mistake in it is no reason to refuse the module.
   bonjourQueries: z.unknown().optional(),
   runtime: z.object({
@@ -63,6 +64,8 @@ export interface CompanionModule {
   name: string;
   version: string;
   manufacturer?: string;
+  /** Words to find it by, besides its name. */
+  keywords: string[];
   apiVersion: string;
   /** 1.x modules run by themselves; 2.x ones need `runner-v2.ts`. */
   generation: 1 | 2;
@@ -109,6 +112,7 @@ export function readModule(folder: string): CompanionModule {
     name: [data.manufacturer, products].filter(Boolean).join(' ') || data.name,
     version: data.version,
     ...(data.manufacturer ? { manufacturer: data.manufacturer } : {}),
+    keywords: [data.name, ...(data.keywords ?? [])].filter(Boolean),
     apiVersion,
     generation: major as 1 | 2,
     dir,
@@ -127,6 +131,7 @@ export function driverManifest(module: CompanionModule): DriverManifest {
     name: `${module.name} (Companion module)`,
     version: module.version,
     ...(module.manufacturer ? { manufacturer: module.manufacturer } : {}),
+    keywords: module.keywords,
     description:
       `Runs version ${module.version} of the Bitfocus Companion module “${module.id}”. ` +
       'It has not been tested with Enlighten.',

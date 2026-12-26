@@ -62,12 +62,32 @@ export interface InstalledModule {
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
+/**
+ * What a driver's device is for, in the order an admin sees them. A fixed list, so that there is one
+ * word for each thing. A driver that names none is listed under "Other".
+ */
+export const DriverCategories = {
+  audio: 'Audio',
+  video: 'Video',
+  lighting: 'Lighting',
+  presentation: 'Presentation',
+  displays: 'TVs and displays',
+  power: 'Power',
+  'control-systems': 'Control systems',
+  protocols: 'Generic protocols',
+} as const;
+export type DriverCategory = keyof typeof DriverCategories;
+
 export interface DriverManifest {
   /** Stable id, e.g. "blackmagic-videohub". Stored with each device; never rename. */
   id: string;
   name: string;
   version: string;
   manufacturer?: string;
+  /** Where to list it when adding a device; more than one if people would look in both. */
+  categories?: DriverCategory[];
+  /** Other words people may search for: the kind of device, model names. Never shown. */
+  keywords?: string[];
   description?: string;
   /** The settings form. Leave empty with `dynamicConfig`. */
   configFields: ConfigField[];

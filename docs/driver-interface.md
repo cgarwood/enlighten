@@ -39,6 +39,8 @@ export default defineDriver({
     id: 'acme-amp', // stable: stored with every device, never rename it
     name: 'Acme amplifier',
     version: '0.1.0',
+    categories: ['audio'],
+    keywords: ['amp', 'power amplifier'],
     configFields: [
       { type: 'textinput', id: 'host', label: 'IP address', minLength: 1 },
       { type: 'number', id: 'port', label: 'Port', default: 4000, min: 1, max: 65535 },
@@ -71,6 +73,11 @@ export default defineDriver({
   },
 });
 ```
+
+`categories` says where the driver is listed when an admin adds a device; the choices are
+`DriverCategories` in `driver.ts`, and without one it is under "Other". `keywords` are never shown, only
+searched: put in what people call the device and its model names, where the name and description don't
+already say so.
 
 The package exports the driver as its default export, and the manifest separately under
 `./manifest`, so the server can list the driver without loading its code:

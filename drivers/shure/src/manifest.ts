@@ -7,6 +7,8 @@ export const manifest: DriverManifest = {
   name: 'Shure wireless receiver',
   version: '0.1.0',
   manufacturer: 'Shure',
+  categories: ['audio'],
+  keywords: ['microphone', 'mic', 'wireless', 'rf', 'ulxd', 'qlxd', 'slxd', 'axient'],
   description:
     'Battery, transmitter status, frequency, RF and audio levels of ULX-D, QLX-D, SLX-D and Axient Digital receivers, and channel mute where the receiver has one.',
   configFields: [

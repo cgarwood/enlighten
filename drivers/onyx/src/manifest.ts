@@ -5,6 +5,8 @@ export const manifest: DriverManifest = {
   name: 'Obsidian ONYX',
   version: '0.1.0',
   manufacturer: 'Obsidian Control Systems',
+  categories: ['lighting'],
+  keywords: ['lights', 'console', 'dmx', 'cuelist', 'martin', 'm-series', 'nx'],
   description:
     'Go, release, pause/back and level of ONYX cuelists over telnet. Connect to ONYX Manager to see which cuelists are active.',
   configFields: [

@@ -208,7 +208,11 @@ export class DiscoveryService extends EventEmitter<{ changed: [] }> {
         matches,
       });
     }
-    return [...found.values()].sort((a, b) => a.name.localeCompare(b.name));
+    // As the page shows them: by what they are, then by their own names.
+    const title = (f: Found) => f.options[0]!.driverName;
+    return [...found.values()].sort(
+      (a, b) => title(a).localeCompare(title(b)) || a.name.localeCompare(b.name),
+    );
   }
 
   /** Whether a device's settings point at what was heard. */

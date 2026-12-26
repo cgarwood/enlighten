@@ -37,17 +37,17 @@ async function submit() {
 </script>
 
 <template>
-  <form class="flex max-w-md flex-col gap-6" @submit.prevent="submit">
+  <form class="flex flex-col gap-6" @submit.prevent="submit">
     <header class="flex flex-col gap-2">
       <h1 class="text-2xl font-semibold">Name your site</h1>
-      <p class="text-ink-300">Panels show these names, so use what your team calls them.</p>
+      <p class="text-ink-300">Enlighten is organized around your site and its rooms.</p>
     </header>
     <div class="flex flex-col gap-4">
       <TextField
         v-model="siteName"
         label="Site"
         placeholder="Hope Chapel"
-        hint="Your church, school or venue"
+        hint="Your organization or venue"
         autocomplete="organization"
         required
         autofocus
@@ -64,7 +64,7 @@ async function submit() {
     </div>
     <button
       type="submit"
-      class="h-11 rounded-lg bg-accent font-semibold text-ink-950 disabled:opacity-50"
+      class="h-11 rounded-lg bg-accent transition enabled:hover:brightness-110 font-semibold text-ink-950 disabled:opacity-50"
       :disabled="busy || !siteName.trim() || !roomName.trim()"
     >
       Continue

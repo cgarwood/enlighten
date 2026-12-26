@@ -5,6 +5,8 @@ export const manifest: DriverManifest = {
   name: 'ProPresenter',
   version: '0.1.0',
   manufacturer: 'Renewed Vision',
+  categories: ['presentation'],
+  keywords: ['slides', 'lyrics', 'worship', 'graphics'],
   description:
     'Slides, timers, looks, screens, media and audio transport, clear layers and macros, over ' +
     "ProPresenter 7's network API.",

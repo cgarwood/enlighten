@@ -5,6 +5,8 @@ export const manifest: DriverManifest = {
   name: 'Spotify',
   version: '0.1.0',
   manufacturer: 'Spotify',
+  categories: ['audio'],
+  keywords: ['music', 'streaming', 'playlist'],
   description:
     'Spotify playback on whichever computer or speaker is playing, over the Spotify Web API: play, pause, skip, seek, shuffle, repeat, volume, playlists, search and the device it plays on. Needs the internet and Spotify Premium.',
   signIn: {

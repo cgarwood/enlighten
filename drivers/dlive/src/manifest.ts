@@ -5,6 +5,8 @@ export const manifest: DriverManifest = {
   name: 'Allen & Heath dLive',
   version: '0.1.0',
   manufacturer: 'Allen & Heath',
+  categories: ['audio'],
+  keywords: ['mixer', 'sound desk', 'console', 'mixrack', 'digital mixer'],
   description:
     'Faders, mutes and scene recall on a dLive MixRack over MIDI over TCP. Works with the Surface switched off.',
   configFields: [
