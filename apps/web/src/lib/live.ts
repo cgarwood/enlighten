@@ -79,6 +79,8 @@ interface LiveState {
   readOnly: Map<string, string>;
   /** Goes up each time an admin changes the variables' definitions. */
   variablesVersion: number;
+  /** Goes up each time devices are found on the network, or go. */
+  discoveryVersion: number;
 }
 
 const state = reactive<LiveState>({
@@ -94,6 +96,7 @@ const state = reactive<LiveState>({
   serviceLock: { locked: false, since: undefined },
   readOnly: new Map(),
   variablesVersion: 0,
+  discoveryVersion: 0,
 });
 
 /**
@@ -389,6 +392,9 @@ function receive(message: ServerMessage): void {
       return;
     case 'variables-changed':
       state.variablesVersion++;
+      return;
+    case 'discovery-changed':
+      state.discoveryVersion++;
       return;
     case 'error':
       // It may have refused a subscribe, so snapshots can't be matched to what's still due.

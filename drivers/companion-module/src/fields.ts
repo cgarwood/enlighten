@@ -32,6 +32,8 @@ export interface RawField {
   returnType?: string;
   isVisibleExpression?: string;
   isVisibleFn?: string;
+  /** Of a `bonjour-device`: an address unless it says otherwise. */
+  valueFormat?: string;
 }
 
 /** Our own settings, next to the module's. */
@@ -122,6 +124,19 @@ function translate(field: RawField): ConfigField | undefined {
         ...text,
         type: 'textinput',
         ...(compile(field.regex) ? { regex: field.regex! } : {}),
+      };
+    case 'bonjour-device':
+      if (field.valueFormat && field.valueFormat !== 'address') return undefined;
+      return {
+        ...base,
+        type: 'textinput',
+        default: '',
+        description: [
+          base.description,
+          'Filled in when the device was found on the network, as address:port. Can be left empty if there is another setting for the address.',
+        ]
+          .filter(Boolean)
+          .join(' '),
       };
     case 'number': {
       const min = number(field.min, Number.MIN_SAFE_INTEGER);
@@ -215,6 +230,9 @@ export function moduleSettings(
       target[field.id] = splitList(String(saved)).map((v) => choiceOf(field, v)?.id ?? v);
     } else if (field.type === 'dropdown') {
       target[field.id] = choiceOf(field, saved)?.id ?? saved;
+    } else if (field.type === 'bonjour-device') {
+      // As Companion says that none is chosen.
+      target[field.id] = saved || null;
     } else {
       target[field.id] = saved;
     }

@@ -51,6 +51,31 @@ describe('installing a module', () => {
     ]);
   });
 
+  it('reads how its device is found on the network, leaving out what makes no sense', async () => {
+    const modules = path.join(dir, 'modules');
+    const withQueries = await pack((folder) => {
+      const file = path.join(folder, 'companion', 'manifest.json');
+      const manifest = JSON.parse(readFileSync(file, 'utf8')) as object;
+      const bonjourQueries = {
+        lampHost: [
+          { type: 'Lamps', protocol: 'tcp', txt: { class: 'Lamp' } },
+          { type: 'lamp_ctrl', protocol: 'carrier-pigeon' },
+        ],
+        other: { type: 'lights', protocol: 'udp', port: 9 },
+        wrong: 7,
+      };
+      writeFileSync(file, JSON.stringify({ ...manifest, bonjourQueries }));
+    });
+    await installModule(withQueries, modules);
+    expect(moduleDrivers(modules).drivers[0]!.manifest.discovery).toEqual([
+      {
+        mdns: { type: 'lamps', protocol: 'tcp', txt: { class: 'Lamp' } },
+        config: { lampHost: '{address}:{port}' },
+      },
+      { mdns: { type: 'lights', protocol: 'udp', port: 9 }, config: { other: '{address}:{port}' } },
+    ]);
+  });
+
   it('refuses a second version, and files that are not modules, leaving nothing behind', async () => {
     const modules = path.join(dir, 'modules');
     const good = await pack();

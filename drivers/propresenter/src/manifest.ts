@@ -8,6 +8,12 @@ export const manifest: DriverManifest = {
   description:
     'Slides, timers, looks, screens, media and audio transport, clear layers and macros, over ' +
     "ProPresenter 7's network API.",
+  // Not seen announced yet: both names are in ProPresenter 22 for Windows, for its Remote and Stage
+  // apps. What is announced with them, and whether the port is the API's, is to be confirmed.
+  discovery: ['pro7proremote', 'pro7stagedsply'].map((type) => ({
+    mdns: { type },
+    config: { host: '{address}', port: '{port}' },
+  })),
   configFields: [
     {
       type: 'static-text',

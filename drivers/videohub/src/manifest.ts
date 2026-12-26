@@ -6,6 +6,14 @@ export const manifest: DriverManifest = {
   version: '0.1.0',
   manufacturer: 'Blackmagic Design',
   description: 'Routes inputs to outputs on a Videohub router over its Ethernet protocol.',
+  discovery: [
+    {
+      // As Companion's Videohub module has it. `unique id` hasn't been seen on a real one yet.
+      mdns: { type: 'blackmagic', txt: { class: 'Videohub' } },
+      id: '{txt.unique id}',
+      config: { host: '{address}' },
+    },
+  ],
   configFields: [
     {
       type: 'textinput',

@@ -7,6 +7,12 @@ export const manifest: DriverManifest = {
   manufacturer: 'Bitfocus',
   description:
     'Presses Companion buttons, shows them live on panels, and reads Companion variables and connection health.',
+  // Companion 5 announces its satellite port; 5.2 shortened the type and still sends the old one.
+  discovery: ['comp-sat-tcp', 'companion-satellite-tcp'].map((type) => ({
+    mdns: { type },
+    id: '{txt.id}',
+    config: { host: '{address}', satellitePort: '{port}' },
+  })),
   configFields: [
     {
       type: 'textinput',

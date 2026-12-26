@@ -7,6 +7,17 @@ export const manifest: DriverManifest = {
   manufacturer: 'Shelly',
   description:
     'A Shelly Wi-Fi or Ethernet relay, switch or smart plug, over the local network: relays on and off, power use and wall-switch inputs. Works with Gen1 and with Plus, Pro, Gen3 and Gen4 devices.',
+  // The announced name is the device's id ("shellyplus1pm-a8032ab12345"), not the name given to it.
+  discovery: [
+    // Gen2 and later.
+    { mdns: { type: 'shelly' }, id: '{name}', config: { host: '{address}', port: '{port}' } },
+    // Gen1, which only announces its web page.
+    {
+      mdns: { type: 'http', name: 'shelly*' },
+      id: '{name}',
+      config: { host: '{address}', port: '{port}' },
+    },
+  ],
   configFields: [
     {
       type: 'static-text',

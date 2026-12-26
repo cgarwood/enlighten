@@ -50,6 +50,8 @@ import { DashboardService } from './dashboards/service.ts';
 import type { HelpGuide } from '@enlighten/core/dashboard';
 import { DashboardEditor, DraftBody, EditorError } from './dashboards/editor.ts';
 import { readRaw, writeRaw } from './dashboards/raw.ts';
+import type { DiscoverySource, SourceEvents } from './discovery/process.ts';
+import { DiscoveryService } from './discovery/service.ts';
 import { AssetCache } from './drivers/assets.ts';
 import { DeviceError, DeviceManager } from './drivers/device-manager.ts';
 import {
@@ -100,6 +102,11 @@ export interface ServerOptions {
   scryptCost?: ScryptCost;
   /** Live video: server-wide limits (`limits`), and timings and a fake ffmpeg for tests. */
   video?: Partial<Omit<VideoRelayOptions, 'store' | 'sourceFor' | 'log'>>;
+  /**
+   * Look for devices on the network (off unless given): `true`, or a stand-in for the network in
+   * tests. An admin can still turn it off.
+   */
+  discovery?: true | ((events: SourceEvents) => DiscoverySource);
 }
 
 export interface EnlightenServer {
@@ -114,6 +121,7 @@ export interface EnlightenServer {
   lock: ServiceLock;
   variables: VariableService;
   video: VideoRelay;
+  discovery: DiscoveryService;
   /** Stops drivers, closes connections and the database. */
   close(): Promise<void>;
 }
@@ -146,6 +154,10 @@ const SettingsBody = z.strictObject({
   siteName: z.string().trim().min(1).max(200).optional(),
   roomName: z.string().trim().min(1).max(200).optional(),
 });
+
+const DiscoveryBody = z.strictObject({ enabled: z.boolean() });
+const DiscoveryKeyBody = z.strictObject({ key: z.string().min(1).max(1_000) });
+const DiscoveryUpdateBody = z.strictObject({ deviceId: z.string(), address: z.string() });
 
 const SetupSiteBody = z.strictObject({
   siteName: z.string().trim().min(1).max(200),
@@ -302,6 +314,15 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     log: log.child({ component: 'video' }),
   });
   const signIns = new SignInFlows(devices);
+  const discovery = new DiscoveryService({
+    drivers,
+    devices: () => devices.list(),
+    getValue: (key) => config.getValue(key),
+    setValue: (key, value) => config.setValue(key, value),
+    log: log.child({ component: 'discovery' }),
+    available: options.discovery !== undefined,
+    ...(typeof options.discovery === 'function' ? { source: options.discovery } : {}),
+  });
 
   // References name the Enlighten device like any other, as `enlighten/<key>`.
   const deviceList = () => [
@@ -807,7 +828,9 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
         return reply.code(415).send({ error: 'Send the package as application/octet-stream' });
       }
       try {
-        return await reply.code(201).send(await moduleManager.install(request.body));
+        const installed = await moduleManager.install(request.body);
+        discovery.driversChanged();
+        return await reply.code(201).send(installed);
       } catch (error) {
         return deviceError(reply, error);
       }
@@ -818,6 +841,7 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     try {
       if (!moduleManager) throw new DeviceError(404, 'This server takes no modules');
       moduleManager.remove(request.params.id);
+      discovery.driversChanged();
       return await reply.code(204).send();
     } catch (error) {
       return deviceError(reply, error);
@@ -1306,6 +1330,57 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     }
   });
 
+  // --- discovery ----------------------------------------------------------------------------
+  // Devices found on the network (see discovery/service.ts). Nothing is added from here: the
+  // page fills in the form of a new device, and an admin saves it.
+
+  app.get('/api/discovery', async () => discovery.status());
+
+  app.put('/api/discovery', async (request, reply) => {
+    const body = DiscoveryBody.safeParse(request.body);
+    if (!body.success) return badRequest(reply, body.error);
+    discovery.setEnabled(body.data.enabled);
+    return discovery.status();
+  });
+
+  app.post('/api/discovery/search', async (_request, reply) => {
+    if (!discovery.enabled) return reply.code(409).send({ error: 'Discovery is turned off' });
+    discovery.search();
+    return reply.code(204).send();
+  });
+
+  app.post('/api/discovery/ignore', async (request, reply) => {
+    const body = DiscoveryKeyBody.safeParse(request.body);
+    if (!body.success) return badRequest(reply, body.error);
+    if (!discovery.ignore(body.data.key)) {
+      return reply.code(404).send({ error: 'It is no longer on the network' });
+    }
+    return discovery.status();
+  });
+
+  app.post('/api/discovery/unignore', async (request, reply) => {
+    const body = DiscoveryKeyBody.safeParse(request.body);
+    if (!body.success) return badRequest(reply, body.error);
+    discovery.unignore(body.data.key);
+    return discovery.status();
+  });
+
+  /** Point a device that moved at its new address: the one the admin was shown, or not at all. */
+  app.post('/api/discovery/update', async (request, reply) => {
+    const body = DiscoveryUpdateBody.safeParse(request.body);
+    if (!body.success) return badRequest(reply, body.error);
+    const { deviceId, address } = body.data;
+    const moved = discovery.status().moved.find((m) => m.deviceId === deviceId);
+    if (moved?.address !== address) {
+      return reply.code(409).send({ error: 'That is out of date. Look at the list again' });
+    }
+    try {
+      return await devices.update(deviceId, { config: moved.config });
+    } catch (error) {
+      return deviceError(reply, error);
+    }
+  });
+
   // --- WebSocket ------------------------------------------------------------------------------
 
   const sessions = new Set<ClientSession>();
@@ -1334,6 +1409,9 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
   variables.on('changed', () => {
     if (started) automations?.reload();
     for (const session of sessions) session.push({ type: 'variables-changed' });
+  });
+  discovery.on('changed', () => {
+    for (const session of sessions) session.push({ type: 'discovery-changed' });
   });
   variables.on('access', () => {
     for (const session of sessions) session.refreshReadOnly();
@@ -1507,6 +1585,7 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
   started = true;
   automations?.start();
   dashboards?.start();
+  discovery.start();
 
   return {
     app,
@@ -1520,7 +1599,9 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     lock,
     variables,
     video,
+    discovery,
     async close() {
+      discovery.stop();
       clearInterval(revalidateTimer);
       clearInterval(pingTimer);
       video.close();

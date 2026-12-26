@@ -44,7 +44,7 @@ describe('the settings form', () => {
   it('shows what it can, and leaves out what it cannot', () => {
     expect(field('info')).toMatchObject({ value: 'See this page' });
     expect(form.filter((f) => f.label === 'Info')).toHaveLength(2);
-    expect(field('bonjour')).toBeUndefined();
+    expect(field('bonjour')).toMatchObject({ type: 'textinput', default: '' });
     expect(field('color')).toBeUndefined();
     expect(field('host')).toMatchObject({ minLength: 1, regex: '/^[0-9.]+$/' });
     // Companion would hide this one, so nobody can be made to fill it in.
@@ -66,6 +66,7 @@ describe('the settings form', () => {
     if (!saved.ok) throw new Error(JSON.stringify(saved.errors));
     expect(moduleSettings(FIELDS, saved.value.config, saved.value.secrets)).toEqual({
       config: {
+        bonjour: null,
         host: '10.0.0.1',
         other: '',
         odd: '',
@@ -103,7 +104,7 @@ describe('settings a module saves by itself', () => {
     };
     const changes = changedSettings(FIELDS, given, known);
     expect(changes).toEqual({
-      config: { port: 9990, inputs: '1, pp' },
+      config: { port: 9990, inputs: '1, pp', bonjour: 'hub' },
       secrets: { pass: 'new', [KEPT_FIELD]: expect.stringContaining('abc') as string },
       refused: [],
     });

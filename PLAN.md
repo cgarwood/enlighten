@@ -102,6 +102,12 @@ Clients never talk to equipment directly: every command passes through the serve
 - A **generic device** driver lets an admin define simple TCP, UDP, HTTP, OSC or MIDI commands in the UI for gear with no driver.
 - A **Home Assistant bridge** imports HA entities (lights, climate, switches, plugs) over HA’s WebSocket API. It connects by URL and access token, so HA can run on the same host or on a separate one.
 
+**Discovery**
+
+- A driver’s manifest says how its device announces itself (mDNS or SSDP). One central listener matches announcements against every driver’s rules, much like Home Assistant, and offers what it finds to an admin. It never scans addresses, and never adds or changes a device by itself.
+- A known device that can’t be reached and is seen at another address gets a one-click update.
+- Protocols of single makers (Shure, dLive) can be added as further listeners.
+
 **Storage, backup and export**
 
 - Configuration lives in SQLite and is edited through the UI.

@@ -116,7 +116,12 @@ that. It also has the settings and passwords you enter for its device.
 - Modules that need files, other programs or native add-ons: that part fails.
 - Companion variables such as `$(internal:time)` in options: they are sent as written.
 - Presets, and feedbacks that only describe how a button looks.
-- Settings for picking a discovered device (type the address) and for colours: the module's default holds.
+- Settings for colours: the module's default holds.
+
+A module that says how to find its device (`bonjourQueries` in its manifest) has it offered under
+**Admin › Devices**, with the module's "found device" setting filled in as `address:port`. A native
+driver for the same device is offered first.
+
 - Modules for surfaces (Stream Decks and the like), and those for a module API above 2.2.
 
 ## How it works

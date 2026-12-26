@@ -5,7 +5,7 @@
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import type { DriverManifest } from '@enlighten/core';
+import type { DiscoveryRule, DriverManifest } from '@enlighten/core';
 
 const ModuleManifest = z.object({
   /** Absent in API 1.x; `surface` modules (Stream Decks and the like) are something else. */
@@ -15,6 +15,8 @@ const ModuleManifest = z.object({
   version: z.string().min(1),
   manufacturer: z.string().optional(),
   products: z.array(z.string()).optional(),
+  // Read apart (`discoveryRules`): a mistake in it is no reason to refuse the module.
+  bonjourQueries: z.unknown().optional(),
   runtime: z.object({
     api: z.literal('nodejs-ipc'),
     apiVersion: z.string(),
@@ -22,6 +24,39 @@ const ModuleManifest = z.object({
     permissions: z.record(z.string(), z.unknown()).optional(),
   }),
 });
+
+const BonjourQuery = z.object({
+  type: z.string().regex(/^[a-z0-9_-]{1,63}$/i),
+  protocol: z.enum(['tcp', 'udp']),
+  port: z.number().optional(),
+  txt: z.record(z.string(), z.string()).optional(),
+});
+
+/**
+ * How the module's device is found on the network. Each query belongs to the `bonjour-device`
+ * setting of the same name, which takes "address:port".
+ */
+function discoveryRules(queries: unknown): DiscoveryRule[] {
+  if (typeof queries !== 'object' || queries === null) return [];
+  return Object.entries(queries).flatMap(([field, value]) =>
+    [value].flat().flatMap((query): DiscoveryRule[] => {
+      const { data } = BonjourQuery.safeParse(query);
+      if (!data) return [];
+      const { type, protocol, port, txt } = data;
+      return [
+        {
+          mdns: {
+            type: type.toLowerCase(),
+            protocol,
+            ...(port === undefined ? {} : { port }),
+            ...(txt ? { txt } : {}),
+          },
+          config: { [field]: '{address}:{port}' },
+        },
+      ];
+    }),
+  );
+}
 
 export interface CompanionModule {
   id: string;
@@ -36,6 +71,8 @@ export interface CompanionModule {
   entry: string;
   /** What the module asks to be allowed besides the network and its own files. */
   permissions: string[];
+  /** How its device announces itself on the network, if the module says. */
+  discovery: DiscoveryRule[];
 }
 
 /** Read the module in a folder. Throws an error an admin can read. */
@@ -79,6 +116,7 @@ export function readModule(folder: string): CompanionModule {
     permissions: Object.entries(data.runtime.permissions ?? {})
       .filter(([, wanted]) => wanted === true)
       .map(([name]) => name),
+    discovery: discoveryRules(data.bonjourQueries),
   };
 }
 
@@ -93,6 +131,7 @@ export function driverManifest(module: CompanionModule): DriverManifest {
       `Runs version ${module.version} of the Bitfocus Companion module “${module.id}”. ` +
       'It has not been tested with Enlighten.',
     configFields: [],
+    ...(module.discovery.length > 0 ? { discovery: module.discovery } : {}),
     dynamicConfig: true,
     managesConnection: true,
   };

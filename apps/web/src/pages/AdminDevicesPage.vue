@@ -16,8 +16,9 @@ import {
   SwitchThumb,
 } from 'reka-ui';
 import { computed, ref } from 'vue';
-import DeviceDialog from '../components/admin/DeviceDialog.vue';
+import DeviceDialog, { type DevicePreset } from '../components/admin/DeviceDialog.vue';
 import DeviceStatusChip from '../components/admin/DeviceStatusChip.vue';
+import DiscoveredDevices from '../components/admin/DiscoveredDevices.vue';
 import { api, type DeviceInfo } from '../lib/api.ts';
 import { useDevices } from '../lib/devices.ts';
 import { live } from '../lib/live.ts';
@@ -29,9 +30,12 @@ const { drivers, devices, loadError, load, statusOf } = useDevices();
 
 const open = ref(false);
 const editing = ref<DeviceInfo>();
+/** What is known of a new device that was found on the network. */
+const preset = ref<DevicePreset>();
 
-function startAdd() {
+function startAdd(found?: DevicePreset) {
   editing.value = undefined;
+  preset.value = found;
   open.value = true;
 }
 
@@ -108,13 +112,15 @@ const buttonClass = 'h-11 rounded-lg px-4 font-semibold';
         >
           Companion modules
         </RouterLink>
-        <button type="button" :class="[buttonClass, 'bg-accent text-ink-950']" @click="startAdd">
+        <button type="button" :class="[buttonClass, 'bg-accent text-ink-950']" @click="startAdd()">
           Add device
         </button>
       </div>
     </header>
 
     <p v-if="loadError" class="text-live">{{ loadError }}</p>
+
+    <DiscoveredDevices :devices="devices" @add="startAdd" @updated="load" />
 
     <section v-for="group in groups" :key="group.id ?? ''" class="flex flex-col gap-2">
       <h2 v-if="group.title" class="text-sm font-medium text-ink-300">
@@ -162,7 +168,13 @@ const buttonClass = 'h-11 rounded-lg px-4 font-semibold';
       </ul>
     </section>
 
-    <DeviceDialog v-model:open="open" :drivers="drivers" :device="editing" @saved="load" />
+    <DeviceDialog
+      v-model:open="open"
+      :drivers="drivers"
+      :device="editing"
+      :preset="preset"
+      @saved="load"
+    />
 
     <!-- Remove -->
     <DialogRoot

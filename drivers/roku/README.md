@@ -76,3 +76,8 @@ details are in [TESTING.md](TESTING.md#findings). Still to check:
 - whether every repeated volume press counts (the Roku reports no volume).
 
 See [TESTING.md](TESTING.md) for the plan to check these.
+
+## Discovery
+
+Roku is found over SSDP (`roku:ecp`), as in Home Assistant.
+**Not yet seen from a real device** (rule written 2026-12-25).

@@ -1,0 +1,48 @@
+/** Which of a device's addresses to use. */
+import { BlockList, isIPv4 } from 'node:net';
+import { networkInterfaces } from 'node:os';
+
+export interface LocalNetwork {
+  address: string;
+  netmask: string;
+}
+
+/** This computer's IPv4 addresses on its networks. */
+export function localNetworks(): LocalNetwork[] {
+  return Object.values(networkInterfaces())
+    .flatMap((list) => list ?? [])
+    .filter((i) => i.family === 'IPv4' && !i.internal)
+    .map(({ address, netmask }) => ({ address, netmask }));
+}
+
+const bits = (address: string) =>
+  address.split('.').reduce((sum, part) => sum * 256 + Number(part), 0);
+
+const special = new BlockList();
+special.addSubnet('0.0.0.0', 8);
+special.addSubnet('127.0.0.0', 8);
+special.addSubnet('224.0.0.0', 3);
+
+/** An address a device can have: not this computer's loopback, multicast or broadcast. */
+export const isUsable = (address: string) => isIPv4(address) && !special.check(address);
+
+export function onNetwork(address: string, { address: own, netmask }: LocalNetwork): boolean {
+  const size = 2 ** 32 - bits(netmask);
+  return Math.floor(bits(address) / size) === Math.floor(bits(own) / size);
+}
+
+/**
+ * The usable ones, best first: on one of our own networks, then the one it sent from (a computer
+ * also announces addresses only it can use, such as a virtual machine's network), then in order.
+ */
+export function rankAddresses(
+  addresses: Iterable<string>,
+  sentFrom: ReadonlySet<string>,
+  networks: LocalNetwork[],
+): string[] {
+  const score = (a: string) =>
+    (networks.some((n) => onNetwork(a, n)) ? 0 : 2) + (sentFrom.has(a) ? 0 : 1);
+  return [...new Set(addresses)]
+    .filter(isUsable)
+    .sort((a, b) => score(a) - score(b) || bits(a) - bits(b));
+}

@@ -129,6 +129,8 @@ export type ServerMessage =
   | { type: 'names-changed'; site: NamedId; room: NamedId }
   /** An admin changed the variables' definitions: pages that list them refetch. */
   | { type: 'variables-changed' }
+  /** Devices were found on the network, or went: Admin › Devices refetches. */
+  | { type: 'discovery-changed' }
   | { type: 'error'; code: 'bad_message' | 'unsupported_protocol'; message: string };
 
 export type ServerMessageType = ServerMessage['type'];

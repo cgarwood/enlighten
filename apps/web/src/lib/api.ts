@@ -5,6 +5,7 @@ import type {
   DeviceConfig,
   DeviceStatus,
   DeviceUse,
+  DiscoveryStatus,
   DriverManifest,
   EntityListing,
   InstalledModule,
@@ -173,6 +174,18 @@ export const api = {
   finishSignIn: (id: string, url: string) =>
     request<void>('POST', `/api/devices/${id}/sign-in/finish`, { url }),
   deviceUsage: (id: string) => request<DeviceUse[]>('GET', `/api/devices/${id}/usage`),
+  /** Devices found on the network. */
+  discovery: () => request<DiscoveryStatus>('GET', '/api/discovery'),
+  setDiscovery: (enabled: boolean) =>
+    request<DiscoveryStatus>('PUT', '/api/discovery', { enabled }),
+  /** Ask the network now; what answers comes with `discovery-changed`. */
+  searchDevices: () => request<void>('POST', '/api/discovery/search'),
+  ignoreFound: (key: string) => request<DiscoveryStatus>('POST', '/api/discovery/ignore', { key }),
+  unignoreFound: (key: string) =>
+    request<DiscoveryStatus>('POST', '/api/discovery/unignore', { key }),
+  /** Point a device that moved at the address it was seen at. */
+  updateMoved: (deviceId: string, address: string) =>
+    request<DeviceInfo>('POST', '/api/discovery/update', { deviceId, address }),
   deleteDevice: (id: string) => request<void>('DELETE', `/api/devices/${id}`),
 
   /** Every entity with its friendly name, room and zone, and the rooms and zones in order. */

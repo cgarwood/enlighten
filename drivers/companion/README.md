@@ -80,3 +80,8 @@ triggers:
 `src/lists.test.ts` covers the settings; `test/driver.test.ts` runs the driver against a fake
 written from the source of Companion 5.1.5. It has not been tried with a real Companion: see
 [TESTING.md](TESTING.md).
+
+## Discovery
+
+Companion is found over mDNS from version 5 (`_comp-sat-tcp._tcp`), as in Companion's source. Only the address and satellite port are announced, so check the web port.
+**Not yet seen from a real device** (rule written 2026-12-25).

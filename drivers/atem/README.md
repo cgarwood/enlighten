@@ -27,3 +27,8 @@ unmuted even while its input isn't on program.
 
 There are no audio meters. See [TESTING.md](TESTING.md) for what was tried on a real switcher:
 keyers, macros and audio are not verified yet.
+
+## Discovery
+
+ATEM is found over mDNS (`_blackmagic._tcp`, class `AtemSwitcher`), as in Companion's module.
+**Not yet seen from a real device** (rule written 2026-12-25).

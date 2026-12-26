@@ -378,6 +378,43 @@ frame per entity every 16 ms, and the server sends each client at most what it a
 a second by default), skipping frames when a client falls behind. A `meter` frame is one number
 per channel listed in the entity's `meter` metadata, in its `unit`.
 
+## Discovery
+
+If the device announces itself on the network, say how in the manifest, and **Admin › Devices** offers
+it with its settings filled in. Rules are plain data: your driver isn't run to find anything.
+
+```ts
+discovery: [
+  {
+    mdns: { type: 'blackmagic', txt: { class: 'AtemSwitcher' } }, // _blackmagic._tcp
+    id: '{txt.unique id}',
+    config: { host: '{address}' },
+  },
+  // or: { ssdp: { st: 'roku:ecp' }, id: '{usn}', config: { host: '{address}', port: '{port}' } }
+],
+```
+
+- **What to match.** `mdns` takes the service `type` without underscores, `protocol` (default `tcp`)
+  and optionally `name`, `port` and `txt` values, where `*` stands for anything. `ssdp` takes a search
+  target. Any rule that matches will do. Match narrowly: a wrong offer is worse than none.
+- **What to fill in.** `config` holds settings by id. Texts may use `{address}`, `{port}`, `{host}`,
+  `{name}`, `{usn}` and `{txt.<key>}`; a list gives alternatives, and the first whose values were all
+  announced is used. A setting that is just `{port}` is a number.
+- **`id`** is what stays the same when the address or name changes, such as a serial number. With it,
+  Enlighten can offer the new address when a device that worked can't be reached any more. Without
+  one, leave it out: the device is then recognised by its address only.
+- **`name`** is what to call the device. The default is the announced name.
+
+The server ([`discovery/`](../packages/server/src/discovery/service.ts)) listens in a process of its own
+and asks by multicast every five minutes; it never tries addresses. It adds and changes nothing
+without an admin. Announcements come from anyone on the network, so treat them as hints: the driver
+must still check what it connects to.
+
+To see what a device announces, use `dns-sd -B _services._dns-sd._udp` on a Mac, or
+`avahi-browse -art` on Linux. Test a rule in
+[`match.test.ts`](../packages/server/src/discovery/match.test.ts), and say in the driver's README whether
+it has been seen from a real device.
+
 ## Config fields
 
 `manifest.configFields` is a subset of Bitfocus Companion's config fields

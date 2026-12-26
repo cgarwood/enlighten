@@ -21,6 +21,7 @@ import type {
 import type { EventSubscription } from './events.ts';
 import type { CommandErrorCode, LocalCommand } from './commands.ts';
 import type { ConfigField, DeviceConfig, DeviceSecrets } from './config.ts';
+import type { DiscoveryRule } from './discovery.ts';
 import type { VideoSource } from './video.ts';
 
 /** Companion's `InstanceStatus` values, plus `disabled`, which only the server sets. */
@@ -92,6 +93,11 @@ export interface DriverManifest {
     /** What to set up first, shown beside the button. */
     help?: string;
   };
+  /**
+   * How the device announces itself on the network, so the server can offer to add it. Any rule
+   * that matches will do; put the one that tells most first.
+   */
+  discovery?: DiscoveryRule[];
 }
 
 /** Starting a sign-in: where the account's site sends the browser back to, and the check. */

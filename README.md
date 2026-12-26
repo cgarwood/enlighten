@@ -106,6 +106,7 @@ what each role can do.
 | `ENLIGHTEN_ROOM_NAME`       | `Main Room`                 | Room name, used when the database is created.                                                                                              |
 | `ENLIGHTEN_WEB_DIR`         | `apps/web/dist`             | Built web app to serve.                                                                                                                    |
 | `ENLIGHTEN_DEMO`            | off (`--demo` also sets it) | `true` adds any missing simulated devices (one per simulator profile).                                                                     |
+| `ENLIGHTEN_DISCOVERY`       | on                          | `false` to never look for devices on the network.                                                                                          |
 | `ENLIGHTEN_TRUSTED_ORIGINS` | none                        | Comma-separated extra origins allowed to send changes, e.g. the proxy's `https://…` address if it differs from the `Host` the server sees. |
 | `ENLIGHTEN_TRUST_PROXY`     | off                         | `true`, or the proxy's address, to trust `X-Forwarded-*` headers.                                                                          |
 | `TZ`                        | the system's                | Time zone automations run in, e.g. `America/New_York`. A container is on UTC unless this is set.                                           |
@@ -116,6 +117,19 @@ the names themselves can be changed with `PUT /api/settings`. First-run setup as
 the two variables only matter for filling them in beforehand. Here "room" names the server; the
 rooms under Admin › Rooms are separate and can change freely. A database from before rooms
 existed gets one room, named like this, holding its devices and zones.
+
+### Finding devices
+
+**Admin › Devices** lists equipment that announces itself on the network: ATEM, Videohub, Shelly,
+Roku, Home Assistant, Companion 5, ProPresenter, and devices of installed Companion modules that say how to
+find theirs. Nothing is added until you choose **Add** and save. If a device you set up can't be reached
+and turns up at another address, the page offers to use the new one.
+
+The server sends a small multicast question every five minutes and never tries addresses. It can be
+turned off on that page, or for good with `ENLIGHTEN_DISCOVERY=false`.
+
+If something isn't found, add it by address. The usual reasons: it is on another network or VLAN, the
+server's firewall blocks Node.js, or the server runs in Docker without host networking.
 
 ### Live video
 

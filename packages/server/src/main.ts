@@ -22,6 +22,8 @@
  *   ENLIGHTEN_FFMPEG      ffmpeg for live video (default: ffmpeg on the PATH)
  *   ENLIGHTEN_VIDEO_MAX_STREAMS  Video sources encoding at once, server-wide (default 4)
  *   ENLIGHTEN_VIDEO_MAX_VIEWERS  Panels watching video at once, server-wide (default 24)
+ *   ENLIGHTEN_DISCOVERY   "false" to never look for devices on the network (default: look, unless
+ *                         an admin turns it off)
  *   TZ                    Time zone automations run in, e.g. America/New_York (default: the
  *                         system's, which in a container is UTC)
  *   LOG_LEVEL             pino log level (default info)
@@ -67,6 +69,7 @@ const server = await createServer({
     env.ENLIGHTEN_DASHBOARDS ?? (demo ? demoDashboards() : path.join(dataDir, 'dashboards')),
   modulesDir: env.ENLIGHTEN_MODULES ?? path.join(dataDir, 'companion-modules'),
   seedSimulator: demo,
+  ...(env.ENLIGHTEN_DISCOVERY === 'false' ? {} : { discovery: true as const }),
   video: {
     limits: {
       ...(maxStreams ? { maxStreams } : {}),

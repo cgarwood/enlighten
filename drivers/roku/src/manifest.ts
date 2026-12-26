@@ -7,6 +7,14 @@ export const manifest: DriverManifest = {
   manufacturer: 'Roku',
   description:
     'A Roku TV (TCL, Hisense, Sharp, onn. and others) or Roku streaming player over Roku’s External Control Protocol: power, inputs, apps and remote keys.',
+  discovery: [
+    {
+      ssdp: { st: 'roku:ecp' },
+      // "uuid:roku:ecp:" and the serial number.
+      id: '{usn}',
+      config: { host: '{address}', port: '{port}' },
+    },
+  ],
   configFields: [
     {
       type: 'static-text',

@@ -49,8 +49,9 @@ describe.each(['lamps-v1', 'lamps-v2'])('a hosted module: %s', (id) => {
   it('gives its settings form without connecting', async () => {
     const fields = await driver.getConfigFields!();
     // The 2.x library drops the second heading itself, as it repeats an id.
-    expect(fields.map((f) => f.id).filter((f) => f !== 'info#3')).toEqual([
+    expect(fields.map((f) => f.id).filter((f) => f !== 'info#4')).toEqual([
       'info',
+      'bonjour',
       'host',
       'port',
       'enlighten-variables',

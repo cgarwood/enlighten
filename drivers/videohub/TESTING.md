@@ -64,6 +64,9 @@ Below, `CMD` stands for `node packages/server/scripts/command.ts`, and the devic
 
 ## Findings
 
+**Discovery**: not yet seen from a real router. The rule (mDNS `_blackmagic._tcp`, class `Videohub`) is as
+in Companion's module. When it is found, check that its TXT record has `unique id`.
+
 2026-12-22, Smart Videohub 20 x 20, protocol 2.7 (steps 1 to 3, in part):
 
 - Device, both label blocks, locks and routing all arrive within 60 ms, then `CONFIGURATION`

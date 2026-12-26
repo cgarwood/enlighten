@@ -8,6 +8,14 @@ export const manifest: DriverManifest = {
   description:
     'Lights, switches, fans, thermostats, media players, sensors and helpers from a Home ' +
     'Assistant server, over its WebSocket API.',
+  discovery: [
+    {
+      mdns: { type: 'home-assistant' },
+      id: '{txt.uuid}',
+      name: ['{txt.location_name}', '{name}'],
+      config: { url: ['{txt.internal_url}', 'http://{address}:{port}'] },
+    },
+  ],
   configFields: [
     {
       type: 'static-text',

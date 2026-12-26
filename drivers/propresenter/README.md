@@ -162,3 +162,11 @@ recording); and message text fields, as no message on the test machine had any.
 Editing presentations, playlists or messages; timer and message fields other than text (a
 message's timer and clock fields are sent back unchanged); video inputs; groups as triggers
 (`presentation/active/group/{id}/trigger`).
+
+## Discovery
+
+The rule looks for `_pro7proremote._tcp` and `_pro7stagedsply._tcp` over mDNS. **It has not found a real
+ProPresenter yet.** Both names are in the network helper of ProPresenter 22.0.1 for Windows, which
+announces through Windows' own DNS service. With Network on (checked 2026-12-25), it announced neither;
+presumably ProPresenter Remote or the Stage app has to be turned on too. To check when it does
+announce: that the announced port is the API's, and whether the TXT record has a lasting id.

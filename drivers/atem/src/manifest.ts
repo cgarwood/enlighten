@@ -7,6 +7,14 @@ export const manifest: DriverManifest = {
   manufacturer: 'Blackmagic Design',
   description:
     'Program and preview source, cut and auto, keyers, macros and the audio mixer of an ATEM switcher.',
+  discovery: [
+    {
+      // As Companion's ATEM module has it. `unique id` hasn't been seen on a real one yet.
+      mdns: { type: 'blackmagic', txt: { class: 'AtemSwitcher' } },
+      id: '{txt.unique id}',
+      config: { host: '{address}' },
+    },
+  ],
   configFields: [
     {
       type: 'textinput',

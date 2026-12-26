@@ -80,3 +80,8 @@ driver pings Home Assistant after 20 seconds of silence and reconnects if no ans
   through for 60 seconds. Commands have only been tested against the fake server, and no
   media player was playing, so the playhead clock is unverified. To repeat the check, see
   [scripts/live-check.ts](scripts/live-check.ts).
+
+## Discovery
+
+Found over mDNS (`_home-assistant._tcp`), with the URL Home Assistant announces as its internal one, or
+else its address. The access token is yours to add. Seen from a real Home Assistant 2026.12.2 on 2026-12-25.
