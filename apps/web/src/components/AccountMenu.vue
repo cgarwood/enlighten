@@ -15,6 +15,8 @@ import { currentUser, isPanel, signOut } from '../lib/auth.ts';
 import AppDialog from './ui/AppDialog.vue';
 import TextField from './ui/TextField.vue';
 
+withDefaults(defineProps<{ narrow?: boolean; side?: 'top' | 'bottom' }>(), { side: 'bottom' });
+
 const router = useRouter();
 
 async function doSignOut() {
@@ -66,14 +68,20 @@ const itemClass =
 <template>
   <DropdownMenuRoot v-if="currentUser">
     <DropdownMenuTrigger
-      class="flex h-9 items-center gap-2 rounded-md px-3 text-ink-300 hover:text-ink-100"
+      class="flex h-9 min-w-0 items-center gap-2 rounded-md px-3 text-sm text-ink-300 hover:bg-ink-700 hover:text-ink-100"
+      :aria-label="narrow ? `Account: ${currentUser.displayName}` : undefined"
     >
-      {{ currentUser.displayName }}
-      <span aria-hidden="true" class="text-xs">▾</span>
+      <span class="truncate">
+        {{ narrow ? currentUser.displayName.slice(0, 1).toUpperCase() : currentUser.displayName }}
+      </span>
+      <span v-if="!narrow" aria-hidden="true" class="text-xs">{{
+        side === 'top' ? '▴' : '▾'
+      }}</span>
     </DropdownMenuTrigger>
     <DropdownMenuPortal>
       <DropdownMenuContent
-        align="end"
+        :side="side"
+        :align="side === 'top' ? 'start' : 'end'"
         :side-offset="6"
         class="z-50 min-w-48 rounded-xl border border-ink-700 bg-ink-850 p-1 text-sm shadow-xl"
       >

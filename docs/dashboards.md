@@ -73,7 +73,8 @@ another room's equipment. A server with no rooms works as before.
 - A dashboard can say which room it is for, with `room: kids-room` (the room's id, as Admin ›
   Rooms shows it). The dashboard list groups dashboards by room, the title bar shows the room's
   name, and a panel whose home room is set (Admin › Panels) opens that room's dashboard first.
-- The **building overview** (`/overview`, the Overview link in the menu) has a card per room: its
+- The **building overview** (`/overview`, the Overview link in a technician's menu; an admin's home
+  page has the same cards) has a card per room: its
   devices' health, what is on, scripts running, checklist progress, whether the service lock
   holds its panels, and the room's quick actions (chosen under Admin › Rooms). Tapping a card opens
   the room: its entities by zone and device, with power and switch toggles. Things that are in no

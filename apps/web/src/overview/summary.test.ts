@@ -28,13 +28,18 @@ describe('the building overview', () => {
         { id: 'b', status: 'ok' as const },
         { id: 'c', status: 'disabled' as const },
         { id: 'd', status: 'connecting' as const },
+        { id: 'e', status: 'connection_failure' as const, condition: 'off' as const },
+        { id: 'f', status: 'connecting' as const, condition: 'problem' as const },
+        { id: 'g', status: 'connecting' as const, condition: 'starting' as const },
       ],
     };
     const live = new Map([['b', { status: 'connection_failure' as const }]]);
     expect(healthCounts(room as never, live)).toEqual({
       online: 1,
       warning: 1,
-      offline: 1,
+      starting: 1,
+      offline: 2,
+      off: 1,
       disabled: 1,
     });
   });

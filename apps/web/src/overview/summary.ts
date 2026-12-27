@@ -2,33 +2,42 @@
  * What the building overview says about a room, from its devices' statuses and its entities'
  * live state. Kept apart from the page so it can be tested.
  */
-import type { DeviceStatus, EntitySnapshot, OverviewRoom } from '@enlighten/core';
+import type { DeviceCondition, DeviceStatus, EntitySnapshot, OverviewRoom } from '@enlighten/core';
 
-export type Health = 'online' | 'warning' | 'offline' | 'disabled';
+export type Health = 'online' | 'warning' | 'starting' | 'offline' | 'off' | 'disabled';
 
-/** How a device status counts on the overview. */
-export function healthOf(status: DeviceStatus): Health {
+/** How a device counts on the overview: `offline` is a problem, `off` isn't. */
+export function healthOf(status: DeviceStatus, condition?: DeviceCondition): Health {
+  if (condition === 'off' || condition === 'maybe-off') return 'off';
+  if (condition === 'starting') return 'starting';
+  // Trying again after a failure isn't recovery.
+  if (condition === 'problem') return 'offline';
+  // Lost a moment ago: what powers it may be about to say it is off.
+  if (condition === 'connecting') return 'warning';
   if (status === 'ok') return 'online';
   if (status === 'disabled') return 'disabled';
   if (status === 'connecting' || status === 'unknown_warning') return 'warning';
   return 'offline';
 }
 
-export interface HealthCounts {
-  online: number;
-  warning: number;
-  offline: number;
-  disabled: number;
-}
+export type HealthCounts = Record<Health, number>;
 
 /** A room's devices by health, with live statuses where the connection has them. */
 export function healthCounts(
   room: Pick<OverviewRoom, 'devices'>,
-  live: ReadonlyMap<string, { status: DeviceStatus }>,
+  live: ReadonlyMap<string, { status: DeviceStatus; condition?: DeviceCondition }>,
 ): HealthCounts {
-  const counts: HealthCounts = { online: 0, warning: 0, offline: 0, disabled: 0 };
+  const counts: HealthCounts = {
+    online: 0,
+    warning: 0,
+    starting: 0,
+    offline: 0,
+    off: 0,
+    disabled: 0,
+  };
   for (const device of room.devices) {
-    counts[healthOf(live.get(device.id)?.status ?? device.status)]++;
+    const { status, condition } = live.get(device.id) ?? device;
+    counts[healthOf(status, condition)]++;
   }
   return counts;
 }

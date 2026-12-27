@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router';
 import AccountMenu from './components/AccountMenu.vue';
+import AdminSidebar from './components/AdminSidebar.vue';
 import { auth, isAdmin } from './lib/auth.ts';
 import { connect, disconnect, live, reconnectNow } from './lib/live.ts';
 
@@ -32,31 +33,29 @@ watch(identity, (now, before) => {
   else void router.replace({ path: '/login', query: { next: route.fullPath } });
 });
 
-const links = computed(() => [
+/** For panels and technicians; admins have a menu of their own. */
+const LINKS = [
   { to: '/', label: 'Dashboards' },
   { to: '/overview', label: 'Overview' },
-  ...(isAdmin.value
-    ? [
-        { to: '/admin/dashboards', label: 'Dashboard config' },
-        { to: '/admin/automations', label: 'Automations' },
-        { to: '/admin/devices', label: 'Devices' },
-        { to: '/admin/rooms', label: 'Rooms' },
-        { to: '/admin/entities', label: 'Entities' },
-        { to: '/admin/variables', label: 'Variables' },
-        { to: '/admin/panels', label: 'Panels' },
-        { to: '/admin/users', label: 'Users' },
-      ]
-    : []),
-]);
+];
 
 const bare = computed(() => route.meta.bare === true);
+const sidebar = computed(() => !bare.value && isAdmin.value);
+// Beside the menu the page scrolls by itself, so the browser doesn't start a new one at the top.
+const page = ref<HTMLElement>();
+watch(
+  () => route.path,
+  () => page.value?.scrollTo(0, 0),
+  { flush: 'post' },
+);
 const offline = computed(() => !bare.value && live.connection === 'disconnected');
 </script>
 
 <template>
-  <div class="flex h-full flex-col">
+  <div class="flex h-full flex-col" :class="sidebar ? 'lg:flex-row' : ''">
+    <AdminSidebar v-if="sidebar" />
     <nav
-      v-if="!bare"
+      v-else-if="!bare"
       class="flex h-12 shrink-0 items-center gap-1 border-b border-ink-800 px-4 text-sm"
     >
       <span class="mr-3 shrink-0 font-semibold tracking-wide whitespace-nowrap">
@@ -64,19 +63,17 @@ const offline = computed(() => !bare.value && live.connection === 'disconnected'
           · {{ live.room.name }}</span
         >
       </span>
-      <template v-if="links.length > 1">
-        <RouterLink
-          v-for="link in links"
-          :key="link.to"
-          :to="link.to"
-          class="rounded-md px-2.5 py-1.5 whitespace-nowrap"
-          :class="
-            route.path === link.to ? 'bg-ink-800 text-ink-100' : 'text-ink-400 hover:text-ink-100'
-          "
-        >
-          {{ link.label }}
-        </RouterLink>
-      </template>
+      <RouterLink
+        v-for="link in LINKS"
+        :key="link.to"
+        :to="link.to"
+        class="rounded-md px-2.5 py-1.5 whitespace-nowrap"
+        :class="
+          route.path === link.to ? 'bg-ink-800 text-ink-100' : 'text-ink-400 hover:text-ink-100'
+        "
+      >
+        {{ link.label }}
+      </RouterLink>
       <span
         class="ml-auto flex shrink-0 items-center gap-2 pl-2 text-xs"
         :class="live.connection === 'connected' ? 'text-ink-400' : 'text-pending'"
@@ -95,7 +92,7 @@ const offline = computed(() => !bare.value && live.connection === 'disconnected'
         </RouterLink>
       </template>
     </nav>
-    <div class="min-h-0 flex-1">
+    <div ref="page" class="min-h-0 min-w-0 flex-1" :class="sidebar ? 'overflow-y-auto' : ''">
       <RouterView />
     </div>
 

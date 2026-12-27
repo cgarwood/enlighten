@@ -18,6 +18,7 @@ import type {
   Room,
   RoomInfo,
   SetupStep,
+  SystemInfo,
   UserRole,
   VariableDefinitionInput,
   VariableInfo,
@@ -109,6 +110,7 @@ export const api = {
     request<{ room: { id: string; name: string } }>('POST', '/api/setup/site', body),
   /** Remember the first-run setup's step; null finishes it. */
   setSetupStep: (step: SetupStep | null) => request<void>('PUT', '/api/setup/step', { step }),
+  system: () => request<SystemInfo>('GET', '/api/system'),
   settings: () =>
     request<{ site: { id: string; name: string }; room: { id: string; name: string } }>(
       'GET',

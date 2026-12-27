@@ -72,6 +72,7 @@ import { ModuleManager } from './drivers/modules.ts';
 import { builtInDrivers, DriverRegistry, moduleDrivers } from './drivers/registry.ts';
 import type { Logger } from './logger.ts';
 import { StateStore } from './state/store.ts';
+import { systemInfo } from './system-info.ts';
 import { VideoRelay, type VideoRelayOptions } from './video/relay.ts';
 import { registerVideoRoutes } from './video/routes.ts';
 import { ClientSession } from './ws/session.ts';
@@ -445,6 +446,8 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
   // Routes are admin-only unless their config says otherwise (see auth/http.ts).
 
   app.get('/api/health', { config: { access: 'public' } }, async () => ({ ok: true }));
+
+  app.get('/api/system', async () => systemInfo(options.dbPath));
 
   app.get('/api/settings', { config: { access: 'signed-in' } }, async () => config.getSettings());
 

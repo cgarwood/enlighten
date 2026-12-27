@@ -17,6 +17,11 @@ const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/', component: () => import('./pages/DashboardsHomePage.vue') },
+    {
+      path: '/admin',
+      component: () => import('./pages/AdminHomePage.vue'),
+      meta: { access: 'admin' },
+    },
     { path: '/classic', component: () => import('./pages/PanelPage.vue') },
     {
       path: '/d/:dashboard/:page?',
@@ -114,6 +119,9 @@ router.beforeEach(async (to) => {
   // An admin who left the first-run setup halfway comes back to it from the start page.
   if (to.path === '/setup') return auth.setupStep ? true : '/';
   if (to.path === '/' && auth.setupStep) return { path: '/setup', replace: true };
+
+  // An admin's start page is the state of the whole system.
+  if (to.path === '/' && isAdmin.value) return { path: '/admin', replace: true };
 
   const access = to.meta.access ?? 'signed-in';
   if (access === 'public') {

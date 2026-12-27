@@ -453,7 +453,7 @@ const button =
 </script>
 
 <template>
-  <main class="flex h-[calc(100dvh-3.25rem)] flex-col gap-3 p-4">
+  <main class="flex h-full flex-col gap-3 p-4">
     <div class="flex flex-wrap items-center gap-2">
       <RouterLink to="/admin/automations" :class="button">‹ Automations</RouterLink>
       <h1 class="ml-1 min-w-0 truncate font-mono text-sm font-semibold">{{ file }}</h1>
