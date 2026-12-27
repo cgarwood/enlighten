@@ -1,7 +1,7 @@
 /**
  * Rooms as the REST API gives them, and the building overview. See docs/protocol.md.
  */
-import type { DeviceStatus } from './driver.ts';
+import type { DeviceHealth, DeviceStatus } from './driver.ts';
 import type { NamedRef, Room } from './entity.ts';
 import type { EntityId } from './ids.ts';
 
@@ -17,13 +17,13 @@ export interface OverviewRoom {
   id: string | null;
   name: string;
   zones: NamedRef[];
-  devices: {
+  devices: ({
     id: string;
     label: string;
     status: DeviceStatus;
     statusMessage?: string;
     zone?: string;
-  }[];
+  } & DeviceHealth)[];
   /** Its equipment: entities of its devices and those placed in it themselves. */
   entities: EntityId[];
   /** Scripts and automations whose files put them in this room. */

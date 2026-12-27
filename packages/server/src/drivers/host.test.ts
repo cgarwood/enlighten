@@ -117,6 +117,36 @@ describe('DriverHost', () => {
     expect(statuses()).toEqual(['connecting', 'unknown_warning: Firmware is old']);
   });
 
+  it('connects at once when its power comes on, then tries often, and logs less while off', async () => {
+    host = new DriverHost({
+      send: (m) => sent.push(m),
+      load: async () => ({
+        manifest: { id: 'f', name: 'F', version: '1', configFields: [] },
+        create: (ctx) => {
+          driver ??= new ScriptedDriver(ctx);
+          driver.failInit = new Error('ECONNREFUSED');
+          return driver;
+        },
+      }),
+      backoff: { initialMs: 20_000, maxMs: 20_000, jitter: 0 },
+    });
+    driver = undefined as unknown as ScriptedDriver;
+    await start();
+    await host.handle({ t: 'power', on: false });
+    sent = [];
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(driver.initCalls).toBe(2);
+    expect(sent.flatMap((m) => (m.t === 'log' ? [m.level] : []))).toEqual(['debug', 'debug']);
+
+    await host.handle({ t: 'power', on: true, startupMs: 10_000 });
+    expect(driver.initCalls).toBe(3);
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(driver.initCalls).toBe(5);
+    driver.failInit = undefined;
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(host.phase).toBe('connected');
+  });
+
   it('retries a failing connection with growing backoff, then connects', async () => {
     host = new DriverHost({
       send: (m) => sent.push(m),

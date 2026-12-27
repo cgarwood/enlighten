@@ -9,6 +9,7 @@ import {
   validateSavedConfig,
   type ConfigField,
   type ConfigWithSecrets,
+  type DeviceHealth,
   type DeviceConfig,
   type DeviceSecrets,
   type DeviceStatus,
@@ -25,6 +26,12 @@ import {
   type DeviceRecord,
 } from '../db/config-store.ts';
 import type { Logger } from '../logger.ts';
+import {
+  PowerMonitor,
+  powerLoop,
+  type PowerHint,
+  type PowerSettings,
+} from '../state/power-monitor.ts';
 import type { StateStore } from '../state/store.ts';
 import { askConfigFields } from './config-fields.ts';
 import { DeviceProcess, type DeviceProcessOptions } from './device-process.ts';
@@ -32,7 +39,7 @@ import type { DriverRegistry, RegisteredDriver } from './registry.ts';
 import type { SignInReply, SignInTarget } from './sign-in.ts';
 
 /** A device as the admin API shows it. Secret values are never included. */
-export interface DeviceInfo {
+export interface DeviceInfo extends DeviceHealth, PowerSettings {
   id: string;
   driverId: string;
   driverName: string;
@@ -62,6 +69,7 @@ export interface DeviceInput {
   enabled?: boolean;
   config?: unknown;
   secrets?: unknown;
+  power?: Partial<PowerSettings>;
 }
 
 export interface DevicePatch {
@@ -73,6 +81,8 @@ export interface DevicePatch {
    */
   config?: Record<string, unknown>;
   secrets?: Record<string, string>;
+  /** Changing what powers it doesn't restart it. */
+  power?: Partial<PowerSettings>;
 }
 
 export class DeviceError extends Error {
@@ -102,6 +112,9 @@ export class DeviceManager implements SignInTarget {
   readonly #log: Logger;
   readonly #processOptions: Partial<DeviceProcessOptions>;
   readonly #running = new Map<string, DeviceProcess>();
+  readonly #power: PowerMonitor;
+  /** The last word on each device's power, for a process started later. */
+  readonly #powerHints = new Map<string, PowerHint>();
 
   constructor(options: DeviceManagerOptions) {
     this.#config = options.config;
@@ -109,10 +122,55 @@ export class DeviceManager implements SignInTarget {
     this.#drivers = options.drivers;
     this.#log = options.log;
     this.#processOptions = options.processOptions ?? {};
+    this.#power = new PowerMonitor({
+      store: this.#state,
+      onPower: (id, hint) => {
+        this.#powerHints.set(id, hint);
+        this.#running.get(id)?.setPower(hint);
+      },
+    });
+  }
+
+  #configurePower(): void {
+    this.#power.configure(new Map(this.#config.listDevices().map((d) => [d.id, d])));
+  }
+
+  /** Refuse power sources that don't exist or can't be, for the device `id` (new without one). */
+  #checkPower(poweredBy: readonly string[], id?: string): void {
+    const refuse = (message: string): never => {
+      throw new DeviceError(400, message, { poweredBy: message });
+    };
+    for (const ref of poweredBy) {
+      const [deviceId, key] = ref.split('/') as [string, string];
+      if (deviceId === id) refuse('A device can’t power itself');
+      if (!this.#config.getDevice(deviceId)) refuse(`No device "${deviceId}" to power it`);
+      // An entity that isn't known now may be back when its device is.
+      const entity = this.#state.get(this.#state.entityId(deviceId, key));
+      const capabilities = entity?.definition.capabilities;
+      if (capabilities && !('power' in capabilities) && !('switch' in capabilities)) {
+        refuse(`"${entity.definition.name}" can’t be on or off`);
+      }
+    }
+    if (id === undefined) return;
+    const sources = new Map(this.#config.listDevices().map((d) => [d.id, d.poweredBy]));
+    const loop = powerLoop(sources.set(id, [...poweredBy]));
+    if (loop) {
+      const names = loop.map((d) => this.#config.getDevice(d)?.label ?? d);
+      refuse(`These would power each other: ${names.join(', ')}`);
+    }
+  }
+
+  /** Labels of the devices this one powers. */
+  poweredFrom(id: string): string[] {
+    return this.#config
+      .listDevices()
+      .filter((d) => d.poweredBy.some((ref) => ref.startsWith(`${id}/`)))
+      .map((d) => d.label);
   }
 
   /** Start every enabled device that isn't running. */
   startAll(): void {
+    this.#configurePower();
     for (const device of this.#config.listDevices()) {
       if (this.#running.has(device.id)) continue;
       if (device.enabled) this.#start(device);
@@ -130,6 +188,7 @@ export class DeviceManager implements SignInTarget {
   }
 
   async stopAll(): Promise<void> {
+    this.#power.close();
     await Promise.all([...this.#running.values()].map((p) => p.stop()));
     this.#running.clear();
   }
@@ -218,6 +277,8 @@ export class DeviceManager implements SignInTarget {
     const checked = validateConfig(fields, input.config ?? {}, input.secrets ?? {});
     if (!checked.ok) throw new DeviceError(400, 'The configuration is not valid', checked.errors);
 
+    this.#checkPower(input.power?.poweredBy ?? []);
+
     const label = input.label.trim();
     if (label) this.#checkName(label);
     const device = this.#config.createDevice({
@@ -226,7 +287,9 @@ export class DeviceManager implements SignInTarget {
       enabled: input.enabled ?? true,
       config: checked.value.config,
       secrets: checked.value.secrets,
+      ...(input.power ? { power: input.power } : {}),
     });
+    this.#configurePower();
     this.#log.info(`Added device ${device.id} (${device.label}, ${device.driverId})`);
     if (device.enabled) this.#start(device);
     else this.#state.setDeviceStatus(device.id, 'disabled');
@@ -244,6 +307,8 @@ export class DeviceManager implements SignInTarget {
     const label = patch.label?.trim() || device.label;
     if (slugify(label) !== slugify(device.label)) this.#checkName(label, id);
 
+    if (patch.power?.poweredBy) this.#checkPower(patch.power.poweredBy, id);
+
     let config = device.config;
     let secrets: DeviceSecrets | undefined;
     if (fields) {
@@ -259,8 +324,10 @@ export class DeviceManager implements SignInTarget {
       label,
       enabled,
       config,
+      ...patch.power,
       ...(secrets ? { secrets } : {}),
     })!;
+    if (patch.power) this.#configurePower();
 
     const configChanged = secrets !== undefined;
     if (device.enabled && !enabled) {
@@ -280,6 +347,8 @@ export class DeviceManager implements SignInTarget {
     if (!this.#config.getDevice(id)) throw new DeviceError(404, `No device "${id}"`);
     await this.#stop(id);
     this.#config.deleteDevice(id);
+    this.#configurePower();
+    this.#powerHints.delete(id);
     this.#log.info(`Removed device ${id}`);
   }
 
@@ -339,6 +408,16 @@ export class DeviceManager implements SignInTarget {
         problems.push(`${device.label || device.id}: "${field}" ${error}`);
       }
     }
+    for (const device of data.devices) {
+      for (const ref of device.poweredBy ?? []) {
+        if (seen.has(ref.split('/')[0]!)) continue;
+        problems.push(
+          `device "${device.label || device.id}" is powered by "${ref}", not in the file`,
+        );
+      }
+    }
+    const loop = powerLoop(new Map(data.devices.map((d) => [d.id, d.poweredBy ?? []])));
+    if (loop) problems.push(`these devices power each other: ${loop.join(', ')}`);
     const roomIds = new Set<string>();
     const roomNames = new Set<string>();
     for (const room of data.rooms ?? []) {
@@ -447,6 +526,8 @@ export class DeviceManager implements SignInTarget {
     this.#running.set(device.id, process);
     this.#state.setDeviceStatus(device.id, 'connecting');
     process.start();
+    const hint = this.#powerHints.get(device.id);
+    if (hint?.on === false) process.setPower(hint);
   }
 
   /** Settings a driver changed by itself. */
@@ -486,6 +567,12 @@ export class DeviceManager implements SignInTarget {
       config: device.config,
       secretsSet: secretsWithValue(this.#config.getSecrets(device.id)),
       status: status?.status ?? (device.enabled ? 'connecting' : 'disabled'),
+      ...(this.#state.deviceHealth(device.id) ?? {
+        condition: device.enabled ? 'connecting' : 'disabled',
+      }),
+      poweredBy: device.poweredBy,
+      startupSeconds: device.startupSeconds,
+      mayBeOff: device.mayBeOff,
       ...(status?.message === undefined ? {} : { statusMessage: status.message }),
       entityCount: this.#state.snapshot('*').filter((s) => s.definition.deviceId === device.id)
         .length,

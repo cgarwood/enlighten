@@ -22,13 +22,14 @@ import {
   type VariableValue,
   type Zone,
 } from '@enlighten/core';
+import type { PowerSettings } from '../state/power-monitor.ts';
 import { ChecklistTickStore } from './checklist-ticks.ts';
 import { EntityLabelStore } from './entity-labels.ts';
 import { MAX_NAME_LENGTH, MAX_QUICK_ACTIONS, RoomStore, type RoomRecord } from './rooms.ts';
 import { VariableStore } from './variables.ts';
 import { MIGRATIONS, deviceSecrets, devices, settings } from './schema.ts';
 
-export interface DeviceRecord {
+export interface DeviceRecord extends PowerSettings {
   id: string;
   driverId: string;
   label: string;
@@ -59,6 +60,7 @@ export interface NewDevice {
   enabled: boolean;
   config: DeviceConfig;
   secrets: DeviceSecrets;
+  power?: Partial<PowerSettings>;
 }
 
 const ROOM_SETTINGS_KEY = 'room';
@@ -103,6 +105,13 @@ const VariableExportSchema = z
     return { ...parsed.data, ...extras.data };
   });
 
+/** `<device id>/<entity key>`: without site and room, so it holds in another server too. */
+export const PowerSourceRef = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/, 'must be "<device id>/<entity key>"');
+export const MAX_POWER_SOURCES = 10;
+export const StartupSeconds = z.number().int().min(0).max(3_600);
+
 /** The JSON file an admin exports and imports. */
 export const ConfigExportSchema = z.strictObject({
   format: z.literal('enlighten-config'),
@@ -123,6 +132,10 @@ export const ConfigExportSchema = z.strictObject({
       /** Its room and zone, by id. */
       room: z.string().regex(SEGMENT_PATTERN).optional(),
       zone: z.string().regex(SEGMENT_PATTERN).optional(),
+      /** What powers it (`<device id>/<entity key>`), its start-up time and "may be off". */
+      poweredBy: z.array(PowerSourceRef).max(MAX_POWER_SOURCES).optional(),
+      startupSeconds: StartupSeconds.optional(),
+      mayBeOff: z.boolean().optional(),
     }),
   ),
   /**
@@ -306,6 +319,9 @@ export class ConfigStore {
       updatedAt: now,
       roomId: null,
       zoneId: null,
+      poweredBy: input.power?.poweredBy ?? [],
+      startupSeconds: input.power?.startupSeconds ?? null,
+      mayBeOff: input.power?.mayBeOff ?? false,
     };
     this.#db.transaction((tx) => {
       this.#takeNames(id, [slugify(input.label)]);
@@ -318,7 +334,7 @@ export class ConfigStore {
   /** A new label's old name is remembered, so references by that name keep working. */
   updateDevice(
     id: string,
-    patch: Partial<Pick<DeviceRecord, 'label' | 'enabled' | 'config'>> & {
+    patch: Partial<Pick<DeviceRecord, 'label' | 'enabled' | 'config' | keyof PowerSettings>> & {
       secrets?: DeviceSecrets;
     },
   ): DeviceRecord | undefined {
@@ -347,8 +363,16 @@ export class ConfigStore {
     return this.getDevice(id);
   }
 
+  /** Devices it powered are no longer powered by anything it had. */
   deleteDevice(id: string): boolean {
-    return this.#db.delete(devices).where(eq(devices.id, id)).run().changes > 0;
+    return this.#db.transaction((tx) => {
+      for (const other of this.listDevices()) {
+        const kept = other.poweredBy.filter((ref) => !ref.startsWith(`${id}/`));
+        if (kept.length === other.poweredBy.length) continue;
+        tx.update(devices).set({ poweredBy: kept }).where(eq(devices.id, other.id)).run();
+      }
+      return tx.delete(devices).where(eq(devices.id, id)).run().changes > 0;
+    });
   }
 
   /** A name means the device that had it last: other devices no longer answer to it. */
@@ -381,6 +405,9 @@ export class ConfigStore {
           ...(options.includeSecrets ? { secrets } : secretsSet.length > 0 ? { secretsSet } : {}),
           ...(device.roomId ? { room: device.roomId } : {}),
           ...(device.zoneId ? { zone: device.zoneId } : {}),
+          ...(device.poweredBy.length > 0 ? { poweredBy: device.poweredBy } : {}),
+          ...(device.startupSeconds !== null ? { startupSeconds: device.startupSeconds } : {}),
+          ...(device.mayBeOff ? { mayBeOff: true } : {}),
         };
       }),
       rooms: this.rooms.list(),
@@ -446,6 +473,9 @@ export class ConfigStore {
             createdAt: now,
             updatedAt: now,
             ...placeOf(device, roomIds, zoneRooms, oldFile ? fileRooms[0]?.id : undefined),
+            poweredBy: device.poweredBy ?? [],
+            startupSeconds: device.startupSeconds ?? null,
+            mayBeOff: device.mayBeOff ?? false,
           })
           .run();
         tx.insert(deviceSecrets)

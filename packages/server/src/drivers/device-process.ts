@@ -21,6 +21,7 @@ import type {
 } from '@enlighten/core';
 import type { AssetReply, BrowseReply, CommandTarget } from '../commands/router.ts';
 import type { Logger } from '../logger.ts';
+import type { PowerHint } from '../state/power-monitor.ts';
 import type { StateStore } from '../state/store.ts';
 import { Backoff, type BackoffOptions } from './backoff.ts';
 import { forkDriverHost } from './fork.ts';
@@ -87,6 +88,7 @@ export class DeviceProcess implements CommandTarget {
   #pending = new Map<number, PendingRequest>();
   #exited: Promise<void> = Promise.resolve();
   #unwatch: (() => void) | undefined;
+  #power: PowerHint | undefined;
 
   constructor(options: DeviceProcessOptions) {
     this.deviceId = options.deviceId;
@@ -140,6 +142,12 @@ export class DeviceProcess implements CommandTarget {
     this.#config = config;
     this.#secrets = secrets;
     this.#post({ t: 'config', config, secrets });
+  }
+
+  /** Its power came on or went off (see state/power-monitor.ts). */
+  setPower(hint: PowerHint): void {
+    this.#power = hint;
+    this.#post({ t: 'power', ...hint });
   }
 
   sendCommand(command: LocalCommand): Promise<CommandResult> {
@@ -219,6 +227,7 @@ export class DeviceProcess implements CommandTarget {
       secrets: this.#secrets,
     });
     this.#postSubscriptions();
+    if (this.#power?.on === false) this.#post({ t: 'power', on: false });
     this.#startHeartbeat();
   }
 

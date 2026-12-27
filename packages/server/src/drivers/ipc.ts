@@ -45,6 +45,9 @@ export type ParentMessage =
   | { t: 'config-fields'; id: number; load?: { deviceId: string; driverEntry: string } }
   /** What automations watch this device's entities for; replaces the previous list. */
   | { t: 'subscriptions'; subscriptions: EventSubscription[] }
+  /** Its power came on: try to connect now, and often for a while. Or went off: expect failures. */
+  | { t: 'power'; on: true; startupMs: number }
+  | { t: 'power'; on: false }
   | { t: 'ping' }
   | { t: 'stop' };
 

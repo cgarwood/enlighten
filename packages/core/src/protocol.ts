@@ -9,7 +9,7 @@ import { z } from 'zod';
 import type { BrowseResult } from './browse.ts';
 import type { CapabilityType, TelemetryCapabilityType } from './capabilities.ts';
 import type { CommandError } from './commands.ts';
-import type { DeviceStatus } from './driver.ts';
+import type { DeviceHealth, DeviceStatus } from './driver.ts';
 import type { Availability, EntitySnapshot } from './entity.ts';
 import type { EntityId } from './ids.ts';
 
@@ -100,8 +100,13 @@ export type ServerMessage =
   | { type: 'availability'; entities: Record<EntityId, Availability> }
   /** One batch of telemetry. Frames may be dropped under load; only the latest matters. */
   | { type: 'telemetry'; frames: TelemetryFrame[] }
-  /** Sent to every client when a device's status changes. */
-  | { type: 'device-status'; deviceId: string; status: DeviceStatus; message?: string }
+  /** Sent to every client when a device's status changes, or what that means. */
+  | ({
+      type: 'device-status';
+      deviceId: string;
+      status: DeviceStatus;
+      message?: string;
+    } & DeviceHealth)
   | { type: 'command-result'; id: string; ok: true }
   | { type: 'command-result'; id: string; ok: false; error: CommandError }
   | { type: 'browse-result'; id: string; ok: true; result: BrowseResult }

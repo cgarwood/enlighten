@@ -1,6 +1,6 @@
 /** The device types and the devices, kept current while a page shows them. */
 import { onMounted, ref, watch } from 'vue';
-import type { DeviceStatus, DriverManifest } from '@enlighten/core';
+import type { DeviceHealth, DeviceStatus, DriverManifest } from '@enlighten/core';
 import { api, type DeviceInfo } from './api.ts';
 import { live } from './live.ts';
 
@@ -19,7 +19,10 @@ export function useDevices() {
   }
   onMounted(load);
   // Refresh entity counts whenever any device's status changes.
-  watch(() => [...live.devices.entries()].map(([id, s]) => `${id}:${s.status}`).join(), load);
+  watch(
+    () => [...live.devices.entries()].map(([id, s]) => `${id}:${s.status}:${s.condition}`).join(),
+    load,
+  );
   // Statuses may have changed while the connection was lost.
   watch(
     () => live.connection,
@@ -29,12 +32,17 @@ export function useDevices() {
   );
 
   /** Live status from the WebSocket, falling back to what the list loaded with. */
-  function statusOf(device: DeviceInfo): { status: DeviceStatus; message?: string } {
+  function statusOf(device: DeviceInfo): { status: DeviceStatus; message?: string } & DeviceHealth {
     const current = live.devices.get(device.id);
     if (current) return current;
-    return device.statusMessage === undefined
-      ? { status: device.status }
-      : { status: device.status, message: device.statusMessage };
+    const { status, statusMessage, condition, conditionReason, behind } = device;
+    return {
+      status,
+      condition,
+      ...(statusMessage === undefined ? {} : { message: statusMessage }),
+      ...(conditionReason === undefined ? {} : { conditionReason }),
+      ...(behind === undefined ? {} : { behind }),
+    };
   }
 
   return { drivers, devices, loadError, load, statusOf };

@@ -200,13 +200,13 @@ export const TemplateTrigger = z.strictObject({
 /** When the server starts (Home Assistant's `homeassistant` trigger with `event: start`). */
 export const StartupTrigger = z.strictObject({ trigger: z.literal('startup'), ...triggerBase });
 
-/** When a device connects or disconnects. */
+/** When a device connects or disconnects, or has a problem: offline though it should be on. */
 export const DeviceTrigger = z.strictObject({
   trigger: z.literal('device'),
   ...triggerBase,
   /** The device's id or the slug of its label, as in `device/key` references. */
   device: z.string().min(1),
-  to: z.enum(['connected', 'disconnected']),
+  to: z.enum(['connected', 'disconnected', 'problem']),
   for: Duration.optional(),
 });
 

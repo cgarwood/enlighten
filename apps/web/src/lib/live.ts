@@ -20,6 +20,7 @@ import {
   type ClientMessage,
   type Command,
   type CommandError,
+  type DeviceHealth,
   type DeviceStatus,
   type EntitySnapshot,
   type NamedId,
@@ -66,7 +67,7 @@ interface LiveState {
   site: NamedId | undefined;
   room: NamedId | undefined;
   entities: Map<string, EntitySnapshot>;
-  devices: Map<string, { status: DeviceStatus; message?: string }>;
+  devices: Map<string, { status: DeviceStatus; message?: string } & DeviceHealth>;
   pending: Map<string, Pending>;
   failures: Map<string, CommandFailure>;
   /** Goes up each time the server says dashboard config changed. */
@@ -340,14 +341,11 @@ function receive(message: ServerMessage): void {
         if (entity) entity.availability = availability;
       }
       return;
-    case 'device-status':
-      state.devices.set(
-        message.deviceId,
-        message.message === undefined
-          ? { status: message.status }
-          : { status: message.status, message: message.message },
-      );
+    case 'device-status': {
+      const { type: _type, deviceId, ...device } = message;
+      state.devices.set(deviceId, device);
       return;
+    }
     case 'telemetry':
       for (const frame of message.frames) telemetry.set(frame.entityId, frame.values);
       return;

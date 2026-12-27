@@ -15,6 +15,11 @@ export const devices = sqliteTable('devices', {
   roomId: text('room_id').references(() => rooms.id, { onDelete: 'set null' }),
   /** Its zone within that room. */
   zoneId: text('zone_id').references(() => zones.id, { onDelete: 'set null' }),
+  /** What powers it, as `<device id>/<entity key>`; see state/power-monitor.ts. */
+  poweredBy: text('powered_by', { mode: 'json' }).$type<string[]>().notNull(),
+  /** How long it may take to start; null for the default. */
+  startupSeconds: integer('startup_seconds'),
+  mayBeOff: integer('may_be_off', { mode: 'boolean' }).notNull(),
 });
 
 /** Kept apart from `devices` so exports and logs never include them by accident. */
@@ -284,4 +289,8 @@ export const MIGRATIONS: string[] = [
    ALTER TABLE devices ADD COLUMN zone_id TEXT REFERENCES zones(id) ON DELETE SET NULL;
    UPDATE devices SET room_id = (SELECT id FROM rooms LIMIT 1);
    ALTER TABLE panels ADD COLUMN room_id TEXT REFERENCES rooms(id) ON DELETE SET NULL;`,
+  // What powers a device, to tell one that is off from one with a problem.
+  `ALTER TABLE devices ADD COLUMN powered_by TEXT NOT NULL DEFAULT '[]';
+   ALTER TABLE devices ADD COLUMN startup_seconds INTEGER;
+   ALTER TABLE devices ADD COLUMN may_be_off INTEGER NOT NULL DEFAULT 0;`,
 ];

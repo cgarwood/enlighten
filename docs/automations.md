@@ -177,7 +177,7 @@ as in dashboards: an alias, `device/key`, or a full id; most triggers take one o
 | `numeric_state` | `entity`, `value`, `above`, `below`, `for`                                              | The value goes into the range.                                         |
 | `time`          | `at` (`HH:MM[:SS]`, one or a list), `weekday`                                           | The server's clock reaches `at`, on `weekday`s (`sun`…`sat`) if given. |
 | `template`      | `value_template`, `for`                                                                 | The template turns true.                                               |
-| `device`        | `device` (id or label slug), `to: connected/disconnected`, `for`                        | The device connects or disconnects.                                    |
+| `device`        | `device` (id or label slug), `to: connected/disconnected/problem`, `for`                | The device connects or disconnects, or has a problem (see below).      |
 | `startup`       |                                                                                         | The server has started.                                                |
 | `midi`          | `entity`, `type`, `channel`, `note`, `controller`, `program`, `value`, `above`, `below` | A matching MIDI message arrives (see below).                           |
 | `dmx`           | `entity`, `channel` (required), `universe`, `value`, `above`, `below`                   | A watched DMX channel changes.                                         |
@@ -194,6 +194,11 @@ unless `TZ` is set, as [docker-compose.yml](../docker-compose.yml) does.
 A state trigger doesn't fire for an entity's first value after the server starts or the
 device connects: that is where the entity starts, not a change. Going offline doesn't change
 an entity's value either.
+
+A device `disconnected` also when it is switched off. For an alert use `to: problem`: it leaves out
+a device whose power source is off, one that is starting up, and one marked "May be off"
+(**Admin › Devices**). It fires once, not at every attempt to connect, and also after the server
+starts if the device can't be reached.
 
 ### MIDI, DMX and RossTalk
 

@@ -63,6 +63,7 @@ const USE_KINDS: Record<DeviceUse['kind'], string> = {
   scene: 'scene',
   checklist: 'checklist',
   'service-lock': 'rules',
+  device: 'device it powers',
 };
 
 async function startRemove(device: DeviceInfo) {
@@ -147,10 +148,15 @@ const buttonClass = 'h-11 rounded-lg px-4 font-semibold';
               >
                 {{ device.entityCount }} entities
               </RouterLink>
-              <template v-if="statusOf(device).message"> · {{ statusOf(device).message }}</template>
+              <template v-if="statusOf(device).conditionReason ?? statusOf(device).message">
+                · {{ statusOf(device).conditionReason ?? statusOf(device).message }}</template
+              >
             </span>
           </div>
-          <DeviceStatusChip :status="statusOf(device).status" />
+          <DeviceStatusChip
+            :status="statusOf(device).status"
+            :condition="statusOf(device).condition"
+          />
           <SwitchRoot
             :model-value="device.enabled"
             class="relative h-7 w-12 rounded-full bg-ink-600 transition-colors data-[state=checked]:bg-cue"

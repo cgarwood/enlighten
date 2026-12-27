@@ -380,6 +380,7 @@ const USE_KINDS: Record<DeviceUse['kind'], string> = {
   scene: 'scene',
   checklist: 'checklist',
   'service-lock': 'rules',
+  device: 'device',
 };
 
 async function startRemove(v: VariableInfo) {

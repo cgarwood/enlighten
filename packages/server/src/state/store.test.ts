@@ -29,7 +29,7 @@ describe('StateStore', () => {
     events.length = 0;
     store.setDeviceStatus('mixer', 'ok');
     expect(events).toEqual([
-      { type: 'device-status', deviceId: 'mixer', status: 'ok' },
+      { type: 'device-status', deviceId: 'mixer', status: 'ok', condition: 'online' },
       { type: 'availability', changes: { [CH1]: { online: true } } },
     ]);
   });

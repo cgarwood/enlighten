@@ -52,6 +52,9 @@ export interface DriverHostOptions {
   now?: () => number;
 }
 
+/** The longest wait between attempts while a device is starting up. */
+const EAGER_RETRY_MS = 4_000;
+
 type Phase = 'idle' | 'connecting' | 'connected' | 'waiting' | 'stopping' | 'failed';
 
 export class DriverHost {
@@ -74,6 +77,10 @@ export class DriverHost {
   #generation = 0;
   #connectedAt = 0;
   #retryTimer: NodeJS.Timeout | undefined;
+  /** Its power is off, so failing to connect is not worth a warning in the log. */
+  #powerOff = false;
+  /** Until then the device is probably starting up: try often. */
+  #eagerUntil = 0;
   /** The last status the driver itself reported during the current attempt. */
   #driverStatus: DriverStatus | undefined;
   /** A warning reported while connecting, sent once connected: a warned device counts as usable. */
@@ -142,6 +149,10 @@ export class DriverHost {
       case 'subscriptions':
         this.#subscriptions = Array.isArray(message.subscriptions) ? message.subscriptions : [];
         if (this.#phase === 'connected') this.#notifySubscriptions();
+        return;
+      case 'power':
+        this.#powerOff = !message.on;
+        if (message.on) await this.#powerCameOn(message.startupMs);
         return;
       case 'ping':
         this.#send({ t: 'pong' });
@@ -248,7 +259,7 @@ export class DriverHost {
     } catch (error) {
       if (generation !== this.#generation || this.#phase !== 'connecting') return;
       const message = describeError(error);
-      this.#log('warn', `Connecting failed: ${message}`);
+      this.#log(this.#powerOff ? 'debug' : 'warn', `Connecting failed: ${message}`);
       const status = isFailureStatus(this.#driverStatus)
         ? this.#driverStatus
         : 'connection_failure';
@@ -311,11 +322,23 @@ export class DriverHost {
     this.#scheduleRetry(generation);
   }
 
+  async #powerCameOn(startupMs: number): Promise<void> {
+    this.#eagerUntil = this.#now() + startupMs;
+    this.#backoff.reset();
+    if (this.#phase !== 'waiting' || this.#retryTimer === undefined) return;
+    this.#cancelRetry();
+    await this.#connect();
+  }
+
   #scheduleRetry(generation: number): void {
     if (generation !== this.#generation || this.#phase === 'stopping') return;
     this.#phase = 'waiting';
-    const delay = this.#backoff.next();
-    this.#log('info', `Reconnecting in ${Math.round(delay / 100) / 10} s`);
+    const next = this.#backoff.next();
+    const delay = this.#now() < this.#eagerUntil ? Math.min(next, EAGER_RETRY_MS) : next;
+    this.#log(
+      this.#powerOff ? 'debug' : 'info',
+      `Reconnecting in ${Math.round(delay / 100) / 10} s`,
+    );
     this.#retryTimer = setTimeout(() => {
       this.#retryTimer = undefined;
       if (generation === this.#generation && this.#phase === 'waiting') void this.#connect();

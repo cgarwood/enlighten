@@ -258,6 +258,7 @@ const FIELD_KEYS = [
               :options="[
                 ['connected', 'Connects'],
                 ['disconnected', 'Disconnects'],
+                ['problem', 'Has a problem'],
               ]"
               @update:model-value="set('to', $event)"
             />

@@ -43,7 +43,13 @@ import { RateLimiter } from './auth/rate-limit.ts';
 import { actorOf, CLOSE_UNAUTHORIZED, ConnectionRegistry } from './auth/principal.ts';
 import type { ScryptCost } from './auth/secrets.ts';
 import { CommandRouter } from './commands/router.ts';
-import { ConfigExportSchema, ConfigStore } from './db/config-store.ts';
+import {
+  ConfigExportSchema,
+  ConfigStore,
+  MAX_POWER_SOURCES,
+  PowerSourceRef,
+  StartupSeconds,
+} from './db/config-store.ts';
 import { LabelError, labelKey, type LabelPatch, type StoredLabel } from './db/entity-labels.ts';
 import type { PlacementPatch } from './db/rooms.ts';
 import { DashboardService } from './dashboards/service.ts';
@@ -53,6 +59,7 @@ import { readRaw, writeRaw } from './dashboards/raw.ts';
 import type { DiscoverySource, SourceEvents } from './discovery/process.ts';
 import { DiscoveryService } from './discovery/service.ts';
 import { AssetCache } from './drivers/assets.ts';
+import type { PowerSettings } from './state/power-monitor.ts';
 import { DeviceError, DeviceManager } from './drivers/device-manager.ts';
 import {
   SIGN_IN_CALLBACK_PATH,
@@ -126,6 +133,15 @@ export interface EnlightenServer {
   close(): Promise<void>;
 }
 
+/** See state/power-monitor.ts. */
+const PowerBody = {
+  /** `<device id>/<entity key>` of each. */
+  poweredBy: z.array(PowerSourceRef).max(MAX_POWER_SOURCES).optional(),
+  /** null for the default. */
+  startupSeconds: StartupSeconds.nullable().optional(),
+  mayBeOff: z.boolean().optional(),
+};
+
 const DeviceCreateBody = z.strictObject({
   driverId: z.string().min(1),
   label: z.string().max(200).default(''),
@@ -134,6 +150,7 @@ const DeviceCreateBody = z.strictObject({
   secrets: z.record(z.string(), z.unknown()).optional(),
   room: z.string().nullable().optional(),
   zone: z.string().nullable().optional(),
+  ...PowerBody,
 });
 
 const SignInFinishBody = z.strictObject({ url: z.string().min(1).max(4_000) });
@@ -148,6 +165,7 @@ const DevicePatchBody = z.strictObject({
   /** Its room's id and its zone's; null (or "") for none. A zone implies its room. */
   room: z.string().nullable().optional(),
   zone: z.string().nullable().optional(),
+  ...PowerBody,
 });
 
 const SettingsBody = z.strictObject({
@@ -209,6 +227,19 @@ function placementPatch(
     ...(room !== undefined ? { room: room || null } : {}),
     ...(zone !== undefined ? { zone: zone || null } : {}),
   };
+}
+
+/** The power settings a request gave; undefined if none. */
+function powerPatch(body: {
+  [K in keyof PowerSettings]?: PowerSettings[K] | undefined;
+}): Partial<PowerSettings> | undefined {
+  const { poweredBy, startupSeconds, mayBeOff } = body;
+  const patch = {
+    ...(poweredBy === undefined ? {} : { poweredBy: [...new Set(poweredBy)] }),
+    ...(startupSeconds === undefined ? {} : { startupSeconds }),
+    ...(mayBeOff === undefined ? {} : { mayBeOff }),
+  };
+  return Object.keys(patch).length > 0 ? patch : undefined;
 }
 
 function deviceError(reply: FastifyReply, error: unknown) {
@@ -1039,6 +1070,9 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
             label: d.label,
             status: d.status,
             ...(d.statusMessage ? { statusMessage: d.statusMessage } : {}),
+            condition: d.condition,
+            ...(d.conditionReason ? { conditionReason: d.conditionReason } : {}),
+            ...(d.behind ? { behind: d.behind } : {}),
             ...(d.zone ? { zone: d.zone } : {}),
           })),
         entities: inRoom
@@ -1178,6 +1212,7 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     const uses: DeviceUse[] = [
       ...(dashboards?.usesOf(id) ?? []).map((d) => ({ kind: 'dashboard' as const, name: d.title })),
       ...(automations?.usesOf(id) ?? []),
+      ...devices.poweredFrom(id).map((name) => ({ kind: 'device' as const, name })),
     ];
     return uses;
   });
@@ -1185,7 +1220,9 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
   app.post('/api/devices', async (request, reply) => {
     const body = DeviceCreateBody.safeParse(request.body);
     if (!body.success) return badRequest(reply, body.error);
-    const { enabled, config: deviceConfig, secrets, room: roomId, zone, ...rest } = body.data;
+    const { driverId, label, enabled, config: deviceConfig, secrets } = body.data;
+    const { room: roomId, zone } = body.data;
+    const power = powerPatch(body.data);
     // Checked first, so a wrong room doesn't leave a device behind.
     try {
       config.rooms.resolvePlacement({}, placementPatch(roomId, zone));
@@ -1194,7 +1231,9 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     }
     try {
       const device = await devices.create({
-        ...rest,
+        driverId,
+        label,
+        ...(power ? { power } : {}),
         ...(enabled === undefined ? {} : { enabled }),
         ...(deviceConfig === undefined ? {} : { config: deviceConfig }),
         ...(secrets === undefined ? {} : { secrets }),
@@ -1212,7 +1251,8 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
   app.put<{ Params: { id: string } }>('/api/devices/:id', async (request, reply) => {
     const body = DevicePatchBody.safeParse(request.body);
     if (!body.success) return badRequest(reply, body.error);
-    const { room: roomId, zone, ...rest } = body.data;
+    const { room: roomId, zone, label, enabled, config: deviceConfig, secrets } = body.data;
+    const power = powerPatch(body.data);
     if (roomId !== undefined || zone !== undefined) {
       try {
         config.rooms.placeDevice(request.params.id, placementPatch(roomId, zone));
@@ -1223,7 +1263,9 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     }
     try {
       const patch = Object.fromEntries(
-        Object.entries(rest).filter(([, value]) => value !== undefined),
+        Object.entries({ label, enabled, config: deviceConfig, secrets, power }).filter(
+          ([, value]) => value !== undefined,
+        ),
       );
       // Moving a device to another room doesn't restart it.
       if (Object.keys(patch).length === 0) {

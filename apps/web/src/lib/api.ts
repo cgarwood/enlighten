@@ -3,6 +3,7 @@ import type {
   AuthStatus,
   ConfigField,
   DeviceConfig,
+  DeviceHealth,
   DeviceStatus,
   DeviceUse,
   DiscoveryStatus,
@@ -24,7 +25,17 @@ import type {
 } from '@enlighten/core';
 import type { HelpGuide, Issue, ResolvedDashboard } from '@enlighten/core/dashboard';
 
-export interface DeviceInfo {
+/** What powers a device, to tell one that is off from one with a problem. */
+export interface DevicePowerSettings {
+  /** `<device id>/<entity key>` of each. */
+  poweredBy: string[];
+  /** How long it may take to connect after power comes on; null for the default (120). */
+  startupSeconds: number | null;
+  /** Not reaching it is normal. */
+  mayBeOff: boolean;
+}
+
+export interface DeviceInfo extends DeviceHealth, DevicePowerSettings {
   id: string;
   driverId: string;
   driverName: string;
@@ -146,15 +157,17 @@ export const api = {
   installModule: (file: File) => request<InstalledModule>('POST', '/api/modules', file),
   removeModule: (id: string) => request<void>('DELETE', `/api/modules/${encodeURIComponent(id)}`),
   devices: () => request<DeviceInfo[]>('GET', '/api/devices'),
-  createDevice: (body: {
-    driverId: string;
-    label: string;
-    enabled: boolean;
-    config: DeviceConfig;
-    secrets: Record<string, string>;
-    room?: string | null;
-    zone?: string | null;
-  }) => request<DeviceInfo>('POST', '/api/devices', body),
+  createDevice: (
+    body: {
+      driverId: string;
+      label: string;
+      enabled: boolean;
+      config: DeviceConfig;
+      secrets: Record<string, string>;
+      room?: string | null;
+      zone?: string | null;
+    } & Partial<DevicePowerSettings>,
+  ) => request<DeviceInfo>('POST', '/api/devices', body),
   updateDevice: (
     id: string,
     body: {
@@ -165,7 +178,7 @@ export const api = {
       /** Moving a device doesn't restart it. A zone implies its room; null clears. */
       room?: string | null;
       zone?: string | null;
-    },
+    } & Partial<DevicePowerSettings>,
   ) => request<DeviceInfo>('PUT', `/api/devices/${id}`, body),
   /** Signing a device in to its online account (drivers with `signIn`, e.g. Spotify). */
   signInInfo: (id: string) => request<{ redirectUri: string }>('GET', `/api/devices/${id}/sign-in`),

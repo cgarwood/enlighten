@@ -310,14 +310,18 @@ export function armTrigger(ctx: EngineContext, trigger: Trigger, fire: Fire): Di
         return () => {};
       }
       const holds = new Holds(trigger.for === undefined ? undefined : durationToMs(trigger.for));
-      const wanted = trigger.to === 'connected';
-      let last = isConnectedStatus(ctx.store.deviceStatus(deviceId)?.status);
+      const holdsNow = () =>
+        trigger.to === 'problem'
+          ? ctx.store.deviceHealth(deviceId)?.condition === 'problem'
+          : isConnectedStatus(ctx.store.deviceStatus(deviceId)?.status) ===
+            (trigger.to === 'connected');
+      let last = holdsNow();
       const unsubscribe = ctx.store.subscribe((event) => {
         if (event.type !== 'device-status' || event.deviceId !== deviceId) return;
-        const now = isConnectedStatus(event.status);
+        const now = holdsNow();
         if (now === last) return;
         last = now;
-        if (now === wanted) {
+        if (now) {
           holds.start('d', () =>
             fire(`${trigger.device} ${trigger.to}`, {
               trigger: 'device',

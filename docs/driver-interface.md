@@ -127,6 +127,10 @@ commands. Report `ok` once the problem is gone, or the warning stays. If the dev
 say `disconnected` or one of the failure statuses instead. A warning reported during `init` is
 shown once `init` resolves, and dropped if it rejects.
 
+**Off or broken?** Not the driver's question: report that the device can't be reached, and the server
+works out whether that is a problem from what powers it (an outlet, set in Admin › Devices). When
+its power comes on, the host calls `init` at once and then every few seconds.
+
 ## The context
 
 | Call                                        | Purpose                                                                                                                   |

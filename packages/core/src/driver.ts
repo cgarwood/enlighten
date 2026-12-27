@@ -39,9 +39,25 @@ export const DeviceStatuses = [
 ] as const;
 export type DeviceStatus = (typeof DeviceStatuses)[number];
 
+/**
+ * What a device's status means, given what powers it. The server works this out; drivers only
+ * report a status. `off`: what powers it is off. `maybe-off`: it can't be reached, which is normal
+ * for it. `starting`: its power came on a moment ago.
+ */
+export type DeviceCondition =
+  'online' | 'connecting' | 'starting' | 'off' | 'maybe-off' | 'problem' | 'disabled';
+
+export interface DeviceHealth {
+  condition: DeviceCondition;
+  /** For people: "Off: Rack power". Absent when the status and its message say it all. */
+  conditionReason?: string;
+  /** The device whose problem this one's is part of: what powers it can't be reached. */
+  behind?: string;
+}
+
 /** Something in the config that refers to a device, shown before the device is removed. */
 export interface DeviceUse {
-  kind: 'dashboard' | 'automation' | 'script' | 'scene' | 'checklist' | 'service-lock';
+  kind: 'dashboard' | 'automation' | 'script' | 'scene' | 'checklist' | 'service-lock' | 'device';
   name: string;
 }
 

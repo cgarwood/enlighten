@@ -20,10 +20,11 @@ import {
   DialogTitle,
 } from 'reka-ui';
 import { computed, nextTick, ref, watch } from 'vue';
-import { ApiError, api, type DeviceInfo } from '../../lib/api.ts';
+import { ApiError, api, type DeviceInfo, type DevicePowerSettings } from '../../lib/api.ts';
 import { live } from '../../lib/live.ts';
 import { useRooms } from '../../lib/rooms.ts';
 import ConfigForm from './ConfigForm.vue';
+import DevicePower from './DevicePower.vue';
 import DeviceTypePicker from './DeviceTypePicker.vue';
 import RoomZoneSelect from './RoomZoneSelect.vue';
 import SignInPanel from './SignInPanel.vue';
@@ -62,6 +63,7 @@ const config = ref<DeviceConfig>({});
 const secrets = ref<Record<string, string>>({});
 /** The room and zone picked in the form. */
 const place = ref<{ room: string | null; zone: string | null }>({ room: null, zone: null });
+const power = ref<DevicePowerSettings>(powerOf(undefined));
 const errors = ref<Record<string, string>>({});
 const formError = ref<string>();
 const saving = ref(false);
@@ -116,6 +118,14 @@ async function loadFields() {
   }
 }
 
+function powerOf(device: DeviceInfo | undefined): DevicePowerSettings {
+  return {
+    poweredBy: [...(device?.poweredBy ?? [])],
+    startupSeconds: device?.startupSeconds ?? null,
+    mayBeOff: device?.mayBeOff ?? false,
+  };
+}
+
 /** Fill the form in each time it opens. */
 function start() {
   const { device, preset } = props;
@@ -125,6 +135,7 @@ function start() {
     ? { room: device.room ?? null, zone: device.zone ?? null }
     : // With one room, a new device is surely in it.
       { room: rooms.list.length === 1 ? rooms.list[0]!.id : null, zone: null };
+  power.value = powerOf(device);
   resetForm();
   if (device) config.value = { ...device.config };
 }
@@ -159,6 +170,9 @@ async function save() {
       await api.updateDevice(props.device.id, {
         label: label.value,
         ...(moved ? place.value : {}),
+        ...(JSON.stringify(power.value) === JSON.stringify(powerOf(props.device))
+          ? {}
+          : power.value),
         // Without its form, only the name can have changed.
         ...(fields.value ? { config: changed, secrets: typedSecrets } : {}),
       });
@@ -170,6 +184,7 @@ async function save() {
         config: config.value,
         secrets: typedSecrets,
         ...place.value,
+        ...power.value,
       });
     }
     open.value = false;
@@ -259,6 +274,7 @@ async function save() {
             :status="status"
             @signed-in="emit('saved')"
           />
+          <DevicePower v-model="power" :device-id="device?.id" :error="errors.poweredBy" />
           <p v-if="formError" class="text-sm text-live">{{ formError }}</p>
           <div class="mt-2 flex justify-end gap-2">
             <button

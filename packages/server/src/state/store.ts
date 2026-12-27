@@ -21,6 +21,7 @@ import {
   validateMeterFrame,
   type Availability,
   type CapabilityType,
+  type DeviceHealth,
   type DeviceStatus,
   type EntityDefinition,
   type EntityId,
@@ -38,7 +39,12 @@ export type StoreEvent =
   | { type: 'entities'; upsert: EntitySnapshot[]; remove: EntityId[] }
   | { type: 'state'; entityId: EntityId; capability: CapabilityType; state: unknown }
   | { type: 'availability'; changes: Record<EntityId, Availability> }
-  | { type: 'device-status'; deviceId: string; status: DeviceStatus; message?: string }
+  | ({
+      type: 'device-status';
+      deviceId: string;
+      status: DeviceStatus;
+      message?: string;
+    } & DeviceHealth)
   | {
       type: 'telemetry';
       entityId: EntityId;
@@ -77,6 +83,9 @@ interface Watch {
 interface DeviceRecord {
   status: DeviceStatus;
   message: string | undefined;
+  /** The last failure since it was connected, so that trying again doesn't look like recovery. */
+  failure: DeviceStatus | undefined;
+  health: DeviceHealth;
   entityIds: Set<EntityId>;
 }
 
@@ -109,6 +118,9 @@ export class StateStore {
   readonly #watchesChanged = new Set<string>();
   /** Friendly names, rooms and zones, by device id and entity key. */
   #labels: (deviceId: string, key: string) => EntityLabel | undefined = () => undefined;
+  #judge: (deviceId: string, status: DeviceStatus) => DeviceHealth = (_id, status) => ({
+    condition: plainCondition(status),
+  });
 
   constructor(namespace: Namespace, log: Logger = silentLogger) {
     this.#namespace = namespace;
@@ -202,16 +214,47 @@ export class StateStore {
       : { status: device.status, message: device.message };
   }
 
+  /** What the device's status means: whether it is off, starting or has a problem. */
+  deviceHealth(deviceId: string): DeviceHealth | undefined {
+    return this.#devices.get(deviceId)?.health;
+  }
+
+  /** Replace how a status is judged (see PowerMonitor). */
+  setJudge(judge: (deviceId: string, status: DeviceStatus) => DeviceHealth): void {
+    this.#judge = judge;
+  }
+
+  /** Judge a device again: what powers it changed, or it has had long enough to start. */
+  refreshDevice(deviceId: string): void {
+    const device = this.#devices.get(deviceId);
+    if (device) this.setDeviceStatus(deviceId, device.status, device.message);
+  }
+
   setDeviceStatus(deviceId: string, status: DeviceStatus, message?: string): void {
     const device = this.#device(deviceId);
-    if (device.status === status && device.message === message) return;
+    if (isConnectedStatus(status) || status === 'disabled') device.failure = undefined;
+    else if (status !== 'connecting') device.failure = status;
+    const health = this.#judge(
+      deviceId,
+      status === 'connecting' ? (device.failure ?? status) : status,
+    );
+    if (
+      device.status === status &&
+      device.message === message &&
+      isDeepStrictEqual(device.health, health)
+    ) {
+      return;
+    }
     device.status = status;
     device.message = message;
-    this.#emit(
-      message === undefined
-        ? { type: 'device-status', deviceId, status }
-        : { type: 'device-status', deviceId, status, message },
-    );
+    device.health = health;
+    this.#emit({
+      type: 'device-status',
+      deviceId,
+      status,
+      ...(message === undefined ? {} : { message }),
+      ...health,
+    });
     this.#refreshAvailability(device.entityIds);
   }
 
@@ -396,7 +439,13 @@ export class StateStore {
   #device(deviceId: string): DeviceRecord {
     let device = this.#devices.get(deviceId);
     if (!device) {
-      device = { status: 'connecting', message: undefined, entityIds: new Set() };
+      device = {
+        status: 'connecting',
+        message: undefined,
+        failure: undefined,
+        health: { condition: 'connecting' },
+        entityIds: new Set(),
+      };
       this.#devices.set(deviceId, device);
     }
     return device;
@@ -463,9 +512,17 @@ export function isConnectedStatus(status: DeviceStatus | undefined): boolean {
   return status === 'ok' || status === 'unknown_warning';
 }
 
+function plainCondition(status: DeviceStatus): DeviceHealth['condition'] {
+  if (isConnectedStatus(status)) return 'online';
+  return status === 'connecting' || status === 'disabled' ? status : 'problem';
+}
+
 function availabilityFor(device: DeviceRecord, override: Availability | undefined): Availability {
   if (!isConnectedStatus(device.status)) {
-    return { online: false, reason: device.message ?? STATUS_REASONS[device.status] };
+    return {
+      online: false,
+      reason: device.health.conditionReason ?? device.message ?? STATUS_REASONS[device.status],
+    };
   }
   return override ?? { online: true };
 }

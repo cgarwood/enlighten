@@ -440,6 +440,7 @@ const USE_LABEL: Record<DeviceUse['kind'], string> = {
   scene: 'Scene',
   checklist: 'Checklist',
   'service-lock': '',
+  device: 'Device',
 };
 const status = computed(() => {
   if (save.value === 'waiting') return 'Saving…';

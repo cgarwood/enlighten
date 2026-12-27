@@ -107,7 +107,10 @@ const addSimulated = () =>
               {{ statusOf(device).message ?? device.driverName }}
             </div>
           </div>
-          <DeviceStatusChip :status="statusOf(device).status" />
+          <DeviceStatusChip
+            :status="statusOf(device).status"
+            :condition="statusOf(device).condition"
+          />
           <button
             type="button"
             class="h-11 rounded-lg px-3 text-sm text-ink-300 transition enabled:hover:bg-ink-700"

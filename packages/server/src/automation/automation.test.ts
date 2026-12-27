@@ -548,6 +548,29 @@ describe('automations', () => {
   });
 });
 
+describe('the device trigger', () => {
+  it('tells a problem from a device that is only off', async () => {
+    write(
+      'automations/alert.yaml',
+      lines(
+        'triggers: { trigger: device, device: mixer, to: problem }',
+        'mode: queued',
+        'actions: { action: switch.set, target: { entity: service-lock }, data: { on: true } }',
+      ),
+    );
+    setup();
+    let condition: 'off' | 'problem' = 'off';
+    store.setJudge((_id, status) => ({ condition: status === 'ok' ? 'online' : condition }));
+    store.setDeviceStatus('mixer', 'disconnected');
+    await settle();
+    expect(lock.isOn).toBe(false);
+    condition = 'problem';
+    store.refreshDevice('mixer');
+    await settle();
+    expect(lock.isOn).toBe(true);
+  });
+});
+
 describe('event triggers', () => {
   const cc = (controller: number, value: number, previous?: number) =>
     store.publishEvent('midi', 'midi', 'midi', {

@@ -236,16 +236,7 @@ export class ClientSession {
         return;
       }
       case 'device-status':
-        this.#send(
-          event.message === undefined
-            ? { type: 'device-status', deviceId: event.deviceId, status: event.status }
-            : {
-                type: 'device-status',
-                deviceId: event.deviceId,
-                status: event.status,
-                message: event.message,
-              },
-        );
+        this.#send(event);
         return;
       case 'telemetry':
         if (!has(this.#telemetry, event.entityId)) return;
