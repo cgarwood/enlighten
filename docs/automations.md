@@ -666,8 +666,8 @@ References to variables that don't exist are reported like any unknown entity. I
 
 ## Locking panels
 
-What locks a panel is the panel's own setting, whatever dashboard it shows: **Admin › Panels ›
-Lock settings**. Choose **Never** (for a panel only the crew can reach), or a variable and the state it
+What locks a panel is the panel's own setting, whatever dashboard it shows: open it under **Admin ›
+Panels** and see **Lock**. Choose **Never** (for a panel only the crew can reach), or a variable and the state it
 locks in, such as "Stage panels locked is on". Any switch, anything with power, and any choice
 (a variable or an input, with one of its options) will do. Panels that go by the same variable
 lock together; use a second variable for panels that should lock separately. A panel has to be

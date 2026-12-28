@@ -1,4 +1,4 @@
-import { variableKey, type VariableInfo } from '@enlighten/core';
+import { variableKey, type PanelInfo, type VariableInfo } from '@enlighten/core';
 import { api } from './api.ts';
 
 /** The built-in device variables belong to. */
@@ -55,3 +55,12 @@ export async function loadLockSources(): Promise<LockSource[]> {
 
 export const findLockSource = (sources: LockSource[], ref: string) =>
   sources.find((s) => s.ref === ref) ?? sources.find((s) => s.formerRefs.includes(ref));
+
+/** What locks a panel, in words. */
+export function lockedBy(panel: PanelInfo, sources: LockSource[]): string {
+  if (!panel.lock) return 'Lock not set';
+  if (!panel.lock.when) return 'Never locks';
+  const { entity, is } = panel.lock.when;
+  const name = findLockSource(sources, entity)?.name ?? entity;
+  return `Locks when ${name} is ${typeof is === 'string' ? is : is ? 'on' : 'off'}`;
+}

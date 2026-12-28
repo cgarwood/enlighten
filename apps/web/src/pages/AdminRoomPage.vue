@@ -226,7 +226,14 @@ const cardClass = 'flex flex-col gap-3 rounded-xl border border-ink-700 bg-ink-8
             <RouterLink to="/admin/panels" class="text-sm text-accent">Manage</RouterLink>
           </div>
           <ul v-if="panels.length" class="flex flex-col gap-1">
-            <li v-for="p in panels" :key="p.id" class="truncate text-ink-300">{{ p.name }}</li>
+            <li v-for="p in panels" :key="p.id" class="truncate">
+              <RouterLink
+                :to="`/admin/panels/${encodeURIComponent(p.id)}`"
+                class="text-ink-300 hover:text-ink-100"
+              >
+                {{ p.name }}
+              </RouterLink>
+            </li>
           </ul>
           <p v-else-if="loaded" class="text-sm text-ink-400">
             None yet. A panel with this home room opens its dashboard first.

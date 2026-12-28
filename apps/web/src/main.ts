@@ -104,6 +104,11 @@ const router = createRouter({
       meta: { access: 'admin' },
     },
     {
+      path: '/admin/panels/:id',
+      component: () => import('./pages/AdminPanelPage.vue'),
+      meta: { access: 'admin' },
+    },
+    {
       path: '/admin/users',
       component: () => import('./pages/AdminUsersPage.vue'),
       meta: { access: 'admin' },
