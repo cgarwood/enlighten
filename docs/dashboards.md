@@ -75,8 +75,9 @@ another room's equipment. A server with no rooms works as before.
   name, and a panel whose home room is set (Admin › Panels) opens that room's dashboard first.
 - The **building overview** (`/overview`, the Overview link in a technician's menu; an admin's home
   page has the same cards) has a card per room: its
-  devices' health, what is on, scripts running, checklist progress, whether the service lock
-  holds its panels, and the room's quick actions (chosen under Admin › Rooms). Tapping a card opens
+  devices' health, what is on, scripts running, checklists under way, whether the service lock
+  holds its panels, and the room's quick actions (chosen under Admin › Rooms; with more than
+  four, the card shows the first three). Tapping a card opens
   the room: its entities by zone and device, with power and switch toggles. Things that are in no
   room have a card of their own.
 - A button reaches it with `tap: { action: overview }`, or `{ action: overview, room: kids-room }`

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EntityId, EntitySnapshot, EntityState } from '@enlighten/core';
-import { healthCounts, onNow, pressOf, running, stateText } from './summary.ts';
+import { healthCounts, onNow, pressOf, running, stateText, underway } from './summary.ts';
 
 const snap = (
   key: string,
@@ -60,6 +60,18 @@ describe('the building overview', () => {
       'projector',
     ]);
     expect(running({ routines: ids }, entities).map((s) => s.definition.key)).toEqual(['script']);
+  });
+
+  it('lists only checklists being worked through', () => {
+    const entities = new Map(
+      [
+        snap('untouched', { checklist: { done: 0, total: 7, complete: false } } as never),
+        snap('started', { checklist: { done: 3, total: 7, complete: false } } as never),
+        snap('finished', { checklist: { done: 7, total: 7, complete: true } } as never),
+      ].map((s) => [s.definition.id, s]),
+    );
+    const checklists = [...entities.keys()];
+    expect(underway({ checklists }, entities).map((s) => s.definition.key)).toEqual(['started']);
   });
 
   it('knows what a quick action sends and says states plainly', () => {

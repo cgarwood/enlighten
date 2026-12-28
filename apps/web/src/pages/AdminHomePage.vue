@@ -11,6 +11,7 @@ import { api, type DashboardSummary } from '../lib/api.ts';
 import { useDevices } from '../lib/devices.ts';
 import { live } from '../lib/live.ts';
 import { attention, type Severity } from '../overview/attention.ts';
+import DashboardMenu from '../overview/DashboardMenu.vue';
 import RoomCard from '../overview/RoomCard.vue';
 import { useOverview } from '../overview/use-overview.ts';
 
@@ -142,9 +143,6 @@ const facts = computed(() => {
       : []),
   ];
 });
-
-const chip =
-  'rounded-lg border border-ink-600 px-3 py-2 text-sm transition hover:border-accent hover:bg-ink-800';
 </script>
 
 <template>
@@ -205,28 +203,11 @@ const chip =
           :room="room"
           @open="openRoom(room)"
         >
-          <div v-if="dashboardsOf(room).length">
-            <h3 class="mb-1.5 text-xs font-semibold uppercase tracking-wide text-ink-400">
-              Dashboards
-            </h3>
-            <div class="flex flex-wrap gap-2">
-              <RouterLink
-                v-for="d in dashboardsOf(room)"
-                :key="d.id"
-                :to="`/d/${d.id}`"
-                :class="chip"
-              >
-                {{ d.title }}
-              </RouterLink>
-            </div>
-          </div>
+          <DashboardMenu :dashboards="dashboardsOf(room)" label="Dashboards" />
         </RoomCard>
       </div>
-      <div v-if="otherDashboards.length" class="mt-2 flex flex-wrap items-center gap-2">
-        <span class="mr-1 text-sm text-ink-400">Dashboards for no room:</span>
-        <RouterLink v-for="d in otherDashboards" :key="d.id" :to="`/d/${d.id}`" :class="chip">
-          {{ d.title }}
-        </RouterLink>
+      <div v-if="otherDashboards.length" class="w-full max-w-sm">
+        <DashboardMenu :dashboards="otherDashboards" label="Dashboards for no room" />
       </div>
     </section>
 

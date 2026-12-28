@@ -71,6 +71,19 @@ export function running(
     .filter((s): s is EntitySnapshot => s?.state.run?.state === 'running');
 }
 
+/** The room's checklists someone has started and not finished. */
+export function underway(
+  room: Pick<OverviewRoom, 'checklists'>,
+  entities: ReadonlyMap<string, EntitySnapshot>,
+): EntitySnapshot[] {
+  return room.checklists
+    .map((id) => entities.get(id))
+    .filter((s): s is EntitySnapshot => {
+      const list = s?.state.checklist;
+      return list !== undefined && list.done > 0 && !list.complete;
+    });
+}
+
 /** What pressing a quick action sends, by what its entity can do; undefined if nothing. */
 export function pressOf(
   snapshot: EntitySnapshot | undefined,

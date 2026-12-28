@@ -1,142 +1,140 @@
 <script setup lang="ts">
 /**
- * A room at a glance: its devices' health, what is on, what is running, its checklists, the
- * service lock and its quick actions. The slot is for more, above the quick actions.
+ * A room at a glance: its devices' health, what is on, what is running, the checklists being
+ * worked through, the service lock and its quick actions. A line each, so the card stays small
+ * however much the room has; the room's page has the rest. The slot is for more, above the quick
+ * actions.
  */
 import { computed } from 'vue';
 import type { EntitySnapshot, OverviewRoom } from '@enlighten/core';
 import { live } from '../lib/live.ts';
 import { HEALTH, LOCK } from './labels.ts';
 import { busy, failed, press } from './press.ts';
-import { healthCounts, onNow, pressOf, running } from './summary.ts';
+import { healthCounts, onNow, pressOf, running, underway } from './summary.ts';
 
-defineProps<{ room: OverviewRoom }>();
+const props = defineProps<{ room: OverviewRoom }>();
 const emit = defineEmits<{ open: [] }>();
 
 const entities = computed(() => live.entities as ReadonlyMap<string, EntitySnapshot>);
 const snapshot = (id: string) => entities.value.get(id);
+const names = (list: EntitySnapshot[]) => list.map((s) => s.definition.name).join(', ');
 
-const MAX_ON = 6;
+const health = computed(() =>
+  Object.entries(healthCounts(props.room, live.devices))
+    .filter(([, count]) => count > 0)
+    .map(([kind, count]) => ({ count, ...HEALTH[kind as keyof typeof HEALTH] })),
+);
+const lines = computed(() => {
+  const on = onNow(props.room, entities.value);
+  const busyNow = running(props.room, entities.value);
+  const lists = underway(props.room, entities.value);
+  return [
+    {
+      label: 'On',
+      count: on.length,
+      text: on.length ? names(on) : 'Nothing',
+      tone: on.length ? 'text-cue' : 'text-ink-400',
+    },
+    ...(busyNow.length
+      ? [{ label: 'Running', count: busyNow.length, text: names(busyNow), tone: 'text-pending' }]
+      : []),
+    ...(lists.length
+      ? [
+          {
+            label: lists.length === 1 ? 'Checklist' : 'Checklists',
+            count: lists.length,
+            text: lists
+              .map((s) => {
+                const { done, total } = s.state.checklist!;
+                return `${s.definition.name}, ${done} of ${total}`;
+              })
+              .join(' · '),
+            tone: 'text-accent',
+          },
+        ]
+      : []),
+  ];
+});
+
+const MAX_ACTIONS = 4;
+/** With more than fit, the last place is for the way to the others. */
+const actions = computed(() => {
+  const all = props.room.quickActions;
+  return all.length > MAX_ACTIONS ? all.slice(0, MAX_ACTIONS - 1) : all;
+});
 </script>
 
 <template>
   <article class="flex flex-col gap-3 rounded-2xl border border-ink-700 bg-ink-850 p-4">
     <button
       type="button"
-      class="-m-2 flex items-start gap-3 rounded-xl p-2 text-left hover:bg-ink-800"
+      class="-m-2 flex flex-col gap-3 rounded-xl p-2 text-left transition hover:bg-ink-800"
       :aria-label="`Open ${room.name}`"
+      :aria-describedby="`room-${room.id ?? 'elsewhere'}`"
       @click="emit('open')"
     >
-      <span class="min-w-0 flex-1">
-        <span class="block truncate text-lg font-semibold">{{ room.name }}</span>
-        <span class="block truncate text-sm text-ink-400">
-          {{ room.devices.length }} {{ room.devices.length === 1 ? 'device' : 'devices' }}
-          <template v-if="room.zones.length">
-            · {{ room.zones.map((z) => z.name).join(', ') }}
-          </template>
-          <template v-if="room.panels">
-            · {{ room.panels }} {{ room.panels === 1 ? 'panel' : 'panels' }}
-          </template>
+      <span class="flex w-full items-center gap-3">
+        <span class="min-w-0 flex-1 truncate text-lg font-semibold">{{ room.name }}</span>
+        <span
+          v-if="room.lock !== 'off'"
+          class="shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold"
+          :class="LOCK[room.lock].tone"
+        >
+          {{ LOCK[room.lock].text }}
+        </span>
+        <span class="text-2xl leading-none text-ink-400" aria-hidden="true">›</span>
+      </span>
+
+      <span :id="`room-${room.id ?? 'elsewhere'}`" class="flex w-full flex-col gap-3">
+        <span class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+          <span v-for="h in health" :key="h.label" class="flex items-center gap-1.5">
+            <span class="h-2.5 w-2.5 rounded-full" :class="h.dot" />
+            {{ h.count }} {{ h.label.toLowerCase() }}
+          </span>
+          <span v-if="health.length === 0" class="text-ink-400">No devices</span>
+        </span>
+
+        <span class="flex w-full flex-col gap-1.5 text-sm">
+          <span v-for="line in lines" :key="line.label" class="flex w-full items-baseline gap-2">
+            <span class="w-20 shrink-0 text-ink-400">{{ line.label }}</span>
+            <span v-if="line.count > 1" class="shrink-0 font-semibold" :class="line.tone">
+              {{ line.count }}
+            </span>
+            <span class="min-w-0 flex-1 truncate" :class="line.count > 1 ? '' : line.tone">
+              {{ line.text }}
+            </span>
+          </span>
         </span>
       </span>
-      <span class="text-2xl leading-none text-ink-400" aria-hidden="true">›</span>
     </button>
 
-    <!-- Health -->
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-      <template v-for="(count, kind) in healthCounts(room, live.devices)" :key="kind">
-        <span v-if="count > 0 || kind === 'online'" class="flex items-center gap-1.5">
-          <span class="h-2.5 w-2.5 rounded-full" :class="HEALTH[kind].dot" />
-          {{ count }} {{ HEALTH[kind].label.toLowerCase() }}
-        </span>
-      </template>
-      <span
-        class="ml-auto rounded-full px-2.5 py-1 text-xs font-semibold"
-        :class="LOCK[room.lock].tone"
-      >
-        {{ LOCK[room.lock].text }}
-      </span>
-    </div>
-
-    <!-- On now -->
-    <div>
-      <h3 class="mb-1 text-xs font-semibold uppercase tracking-wide text-ink-400">On now</h3>
-      <p v-if="onNow(room, entities).length === 0" class="text-sm text-ink-400">Nothing is on.</p>
-      <ul v-else class="flex flex-wrap gap-1.5">
-        <li
-          v-for="s in onNow(room, entities).slice(0, MAX_ON)"
-          :key="s.definition.id"
-          class="rounded-lg bg-cue/15 px-2 py-1 text-sm text-cue"
+    <div v-if="$slots.default || actions.length" class="mt-auto flex flex-col gap-2 pt-1">
+      <slot />
+      <div v-if="actions.length" class="grid grid-cols-2 gap-2">
+        <button
+          v-for="a in actions"
+          :key="a.entityId"
+          type="button"
+          class="h-12 min-w-0 truncate rounded-xl bg-ink-700 px-3 font-semibold only:col-span-2 hover:bg-ink-600 disabled:opacity-60"
+          :class="busy(a.entityId) ? 'pending-ring' : ''"
+          :disabled="
+            !pressOf(snapshot(a.entityId)) || snapshot(a.entityId)?.availability.online === false
+          "
+          :title="failed(a.entityId)"
+          @click="press(a.entityId)"
         >
-          {{ s.definition.name }}
-        </li>
-        <li
-          v-if="onNow(room, entities).length > MAX_ON"
-          class="rounded-lg bg-ink-800 px-2 py-1 text-sm text-ink-300"
+          {{ snapshot(a.entityId)?.definition.name ?? a.name }}
+        </button>
+        <button
+          v-if="actions.length < room.quickActions.length"
+          type="button"
+          class="h-12 rounded-xl border border-ink-600 px-3 text-ink-300 hover:bg-ink-800"
+          :aria-label="`More actions in ${room.name}`"
+          @click="emit('open')"
         >
-          and {{ onNow(room, entities).length - MAX_ON }} more
-        </li>
-      </ul>
-    </div>
-
-    <!-- Running -->
-    <div v-if="running(room, entities).length">
-      <h3 class="mb-1 text-xs font-semibold uppercase tracking-wide text-ink-400">Running</h3>
-      <ul class="flex flex-col gap-1 text-sm">
-        <li
-          v-for="s in running(room, entities)"
-          :key="s.definition.id"
-          class="flex items-center gap-2"
-        >
-          <span class="h-2 w-2 animate-pulse rounded-full bg-pending" />
-          {{ s.definition.name }}
-        </li>
-      </ul>
-    </div>
-
-    <!-- Checklists -->
-    <div v-for="id in room.checklists" :key="id">
-      <template v-if="snapshot(id)?.state.checklist">
-        <div class="mb-1 flex items-baseline justify-between gap-2 text-sm">
-          <span class="truncate">{{ snapshot(id)!.definition.name }}</span>
-          <span class="shrink-0 text-ink-400">
-            {{ snapshot(id)!.state.checklist!.done }} of
-            {{ snapshot(id)!.state.checklist!.total }}
-          </span>
-        </div>
-        <div class="h-2 overflow-hidden rounded-full bg-ink-800">
-          <div
-            class="h-full rounded-full"
-            :class="snapshot(id)!.state.checklist!.complete ? 'bg-cue' : 'bg-accent'"
-            :style="{
-              width: `${
-                (100 * snapshot(id)!.state.checklist!.done) /
-                Math.max(1, snapshot(id)!.state.checklist!.total)
-              }%`,
-            }"
-          />
-        </div>
-      </template>
-    </div>
-
-    <slot />
-
-    <!-- Quick actions -->
-    <div v-if="room.quickActions.length" class="mt-auto flex flex-wrap gap-2 pt-1">
-      <button
-        v-for="a in room.quickActions"
-        :key="a.entityId"
-        type="button"
-        class="h-12 min-w-24 flex-1 rounded-xl bg-ink-700 px-4 font-semibold hover:bg-ink-600 disabled:opacity-60"
-        :class="busy(a.entityId) ? 'pending-ring' : ''"
-        :disabled="
-          !pressOf(snapshot(a.entityId)) || snapshot(a.entityId)?.availability.online === false
-        "
-        :title="failed(a.entityId)"
-        @click="press(a.entityId)"
-      >
-        {{ snapshot(a.entityId)?.definition.name ?? a.name }}
-      </button>
+          {{ room.quickActions.length - actions.length }} more
+        </button>
+      </div>
     </div>
   </article>
 </template>
