@@ -298,7 +298,6 @@ microphones. `room` takes one id or a list, and can go with `entity`; an entity 
 the command once. Only devices' entities are reached, not Enlighten's own scripts and switches.
 What is in a room is looked up when the step runs, so moving a device changes what it reaches. A
 room the server doesn't have is a warning when the file loads and fails the step when it runs.
-Rooms can't be split by zone here.
 
 **Sending to generic devices.** The generic drivers have one entity each, named after what it
 sends, and what to send goes in `data`, as with Home Assistant's `rest_command` or MIDI

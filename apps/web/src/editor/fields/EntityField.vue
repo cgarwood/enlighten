@@ -21,33 +21,26 @@ const listId = useId();
 
 const refs = computed(() => editor.dashboard.value?.refs);
 
-/** Where an entity is, `Room › Zone`, or empty. */
-const placeOf = (entity: EntityInfo) =>
-  [entity.room?.name, entity.zone?.name].filter(Boolean).join(' › ');
-
 /**
- * How an entity reads in the suggestions: its room and zone first, so they sort into groups,
+ * How an entity reads in the suggestions: its room first, so they sort into groups,
  * then the name panels show and where it comes from. Browsers match what is typed against this
- * text too, so friendly names, rooms, zones and driver names can all be searched.
+ * text too, so friendly names, rooms and driver names can all be searched.
  */
 function describe(entity: EntityInfo): string {
   const source = [entity.deviceLabel, entity.driverName].filter(Boolean).join(' · ');
-  const place = placeOf(entity);
+  const place = entity.room?.name;
   return `${place ? `${place} › ` : ''}${entity.name} (${source})`;
 }
 
-/**
- * Room by room, zone by zone, in the admin's order (the server lists them so; no room last),
- * then by name.
- */
+/** Room by room, in the admin's order (the server lists them so; no room last), then by name. */
 const sorted = computed(() => {
   const order = new Map<string, number>();
   for (const e of editor.entities.value) {
-    const place = placeOf(e);
+    const place = e.room?.id;
     if (place && !order.has(place)) order.set(place, order.size);
   }
   const rank = (e: EntityInfo) => {
-    const place = placeOf(e);
+    const place = e.room?.id;
     return place ? order.get(place)! : order.size;
   };
   return [...editor.entities.value].sort(

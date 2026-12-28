@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Rooms and the zones inside them, in order, and what the building overview offers for each
+ * Rooms, in order, and what the building overview offers for each
  * room. Rooms organise, as Home Assistant's areas do: a device is in a room (Admin › Devices),
  * its entities with it unless Admin › Entities says otherwise, and any panel or automation may
  * still control any room's equipment.
@@ -79,43 +79,8 @@ async function removeRoom(room: RoomInfo) {
   const count = devicesIn(room).length;
   const what =
     count === 0 ? '' : ` ${count === 1 ? '1 device is' : `${count} devices are`} then in no room.`;
-  if (!window.confirm(`Remove “${room.name}” and its zones?${what}`)) return;
+  if (!window.confirm(`Remove “${room.name}”?${what}`)) return;
   if (await call(() => api.removeRoom(room.id))) await loadOthers();
-}
-
-// --- zones ------------------------------------------------------------------------------------
-
-const newZone = ref<Record<string, string>>({});
-async function addZone(room: RoomInfo) {
-  const name = (newZone.value[room.id] ?? '').trim();
-  if (name && (await call(() => api.createZone(room.id, name)))) {
-    newZone.value = { ...newZone.value, [room.id]: '' };
-  }
-}
-
-function renameZone(zone: { id: string; name: string }, event: Event) {
-  const input = event.target as HTMLInputElement;
-  const name = input.value.trim();
-  if (name === zone.name) return;
-  if (!name) {
-    input.value = zone.name;
-    return;
-  }
-  void call(() => api.renameZone(zone.id, name)).then((ok) => {
-    if (!ok) input.value = zone.name;
-  });
-}
-
-function moveZone(room: RoomInfo, index: number, by: -1 | 1) {
-  const ids = room.zones.map((z) => z.id);
-  const [moved] = ids.splice(index, 1);
-  ids.splice(index + by, 0, moved!);
-  void call(() => api.orderZones(room.id, ids));
-}
-
-async function removeZone(zone: { id: string; name: string }) {
-  if (!window.confirm(`Remove the zone “${zone.name}”? What was in it stays in the room.`)) return;
-  await call(() => api.removeZone(zone.id));
 }
 
 // --- quick actions ----------------------------------------------------------------------------
@@ -237,71 +202,7 @@ const iconButton = 'h-10 w-9 shrink-0 rounded-lg text-ink-300 hover:bg-ink-700 d
         </button>
       </div>
 
-      <div class="grid grid-cols-1 gap-4 md:grid-cols-3 [&>section]:min-w-0">
-        <!-- Zones -->
-        <section class="flex flex-col gap-2">
-          <h2 class="text-sm font-semibold text-ink-300">Zones</h2>
-          <p v-if="room.zones.length === 0" class="text-sm text-ink-400">
-            Optional: areas such as Stage or Booth.
-          </p>
-          <ul class="flex flex-col gap-1.5">
-            <li v-for="(zone, z) in room.zones" :key="zone.id" class="flex items-center gap-1">
-              <input
-                :value="zone.name"
-                type="text"
-                maxlength="200"
-                :aria-label="`Name of ${zone.name}`"
-                :class="[inputClass, 'h-10 min-w-0 flex-1']"
-                @change="renameZone(zone, $event)"
-                @keydown.enter="($event.target as HTMLInputElement).blur()"
-              />
-              <button
-                type="button"
-                :class="iconButton"
-                :disabled="z === 0"
-                :aria-label="`Move ${zone.name} up`"
-                @click="moveZone(room, z, -1)"
-              >
-                ↑
-              </button>
-              <button
-                type="button"
-                :class="iconButton"
-                :disabled="z === room.zones.length - 1"
-                :aria-label="`Move ${zone.name} down`"
-                @click="moveZone(room, z, 1)"
-              >
-                ↓
-              </button>
-              <button
-                type="button"
-                :class="[iconButton, 'hover:text-live']"
-                :aria-label="`Remove ${zone.name}`"
-                @click="removeZone(zone)"
-              >
-                ✕
-              </button>
-            </li>
-          </ul>
-          <form class="flex gap-1.5" @submit.prevent="addZone(room)">
-            <input
-              v-model="newZone[room.id]"
-              type="text"
-              maxlength="200"
-              placeholder="New zone"
-              :aria-label="`New zone in ${room.name}`"
-              :class="[inputClass, 'h-10 min-w-0 flex-1']"
-            />
-            <button
-              type="submit"
-              class="h-10 rounded-lg bg-ink-700 px-3 font-semibold hover:bg-ink-600 disabled:opacity-50"
-              :disabled="!(newZone[room.id] ?? '').trim()"
-            >
-              Add
-            </button>
-          </form>
-        </section>
-
+      <div class="grid grid-cols-1 gap-4 md:grid-cols-2 [&>section]:min-w-0">
         <!-- Quick actions -->
         <section class="flex flex-col gap-2">
           <h2 class="text-sm font-semibold text-ink-300">Quick actions on the overview</h2>

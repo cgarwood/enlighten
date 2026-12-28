@@ -6,7 +6,7 @@
 import type { PanelInfo, PendingPairing } from '@enlighten/core';
 import { onMounted, onUnmounted, ref, watch } from 'vue';
 import PanelLock from '../components/admin/PanelLock.vue';
-import RoomZoneSelect from '../components/admin/RoomZoneSelect.vue';
+import RoomSelect from '../components/admin/RoomSelect.vue';
 import AppDialog from '../components/ui/AppDialog.vue';
 import TextField from '../components/ui/TextField.vue';
 import { ApiError, api, type PanelLockInput } from '../lib/api.ts';
@@ -264,15 +264,14 @@ async function remove() {
         >
           {{ panel.connected ? 'Online' : 'Offline' }}
         </span>
-        <RoomZoneSelect
+        <RoomSelect
           v-if="rooms.list.length"
           :rooms="rooms.list"
           :room="panel.room"
-          rooms-only
           none="No home room"
           :label="`Home room of ${panel.name}`"
           class="w-40 shrink-0"
-          @change="setRoom(panel, $event.room)"
+          @change="setRoom(panel, $event)"
         />
         <button
           type="button"

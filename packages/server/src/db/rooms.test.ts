@@ -34,14 +34,14 @@ afterEach(() => {
   folders.splice(0).forEach((f) => rmSync(f, { recursive: true, force: true }));
 });
 
-/** A database as the server left it before rooms existed (the first seven migrations). */
-function databaseBeforeRooms(fill: (db: Database.Database) => void): string {
+/** A database as the server left it after its first `version` migrations. */
+function oldDatabase(version: number, fill: (db: Database.Database) => void): string {
   const folder = mkdtempSync(path.join(tmpdir(), 'enlighten-rooms-'));
   folders.push(folder);
   const file = path.join(folder, 'config.db');
   const db = new Database(file);
   db.pragma('foreign_keys = ON');
-  MIGRATIONS.slice(0, 7).forEach((sql, i) => {
+  MIGRATIONS.slice(0, version).forEach((sql, i) => {
     db.exec(sql);
     db.pragma(`user_version = ${i + 1}`);
   });
@@ -57,9 +57,13 @@ function databaseBeforeRooms(fill: (db: Database.Database) => void): string {
   return file;
 }
 
+/** Before rooms existed, and before zones were removed. */
+const BEFORE_ROOMS = 7;
+const WITH_ZONES = 10;
+
 describe('migrating to rooms', () => {
-  it('makes one room from the settings, holding the zones, devices and zoned entities', () => {
-    const file = databaseBeforeRooms((db) => {
+  it('makes one room from the settings, holding the devices', () => {
+    const file = oldDatabase(BEFORE_ROOMS, (db) => {
       const now = Date.now();
       db.prepare(
         `INSERT INTO devices (id, driver_id, label, enabled, config, created_at, updated_at)
@@ -73,33 +77,42 @@ describe('migrating to rooms', () => {
     });
     const store = open(file);
     expect(store.rooms.list()).toEqual([{ id: 'sanctuary', name: 'Sanctuary', quickActions: [] }]);
-    expect(store.rooms.listZones()).toEqual([
-      { id: 'z-stage', name: 'Stage', room: 'sanctuary' },
-      { id: 'z-booth', name: 'Booth', room: 'sanctuary' },
-    ]);
-    expect(store.getDevice('dlive1')).toMatchObject({ roomId: 'sanctuary', zoneId: null });
+    expect(store.getDevice('dlive1')).toMatchObject({ roomId: 'sanctuary' });
     expect(store.labels.list()).toEqual([
-      { deviceId: 'dlive1', key: 'ip-1', name: 'Pastor mic', room: 'sanctuary', zone: 'z-stage' },
+      { deviceId: 'dlive1', key: 'ip-1', name: 'Pastor mic' },
       { deviceId: 'dlive1', key: 'ip-2', name: 'Choir' },
     ]);
     // The settings stay as they were: they name the server, and every entity id contains them.
     expect(store.getSettings().room).toEqual({ id: 'sanctuary', name: 'Sanctuary' });
-    // A zone's name is now unique within its room only.
-    const kids = store.rooms.create('Kids room');
-    expect(store.rooms.createZone(kids.id, 'Stage').name).toBe('Stage');
-    // Removing a zone still leaves the entity's name and room.
-    store.rooms.removeZone('z-stage');
-    expect(store.labels.list()[0]).toEqual({
-      deviceId: 'dlive1',
-      key: 'ip-1',
-      name: 'Pastor mic',
-      room: 'sanctuary',
-    });
   });
 
-  it('makes no room for a database with neither devices nor zones', () => {
-    const store = open(databaseBeforeRooms(() => {}));
+  it('makes no room for a database with no devices', () => {
+    const store = open(oldDatabase(BEFORE_ROOMS, () => {}));
     expect(store.rooms.list()).toEqual([]);
+  });
+
+  it('drops zones, leaving what was in them in its room', () => {
+    const file = oldDatabase(WITH_ZONES, (db) => {
+      db.exec(`INSERT INTO rooms (id, name, position) VALUES ('main', 'Main', 0), ('kids', 'Kids', 1);
+        INSERT INTO zones (id, room_id, name, position) VALUES ('stage', 'main', 'Stage', 0), ('door', 'kids', 'Door', 0);
+        INSERT INTO devices (id, driver_id, label, enabled, config, created_at, updated_at, room_id, zone_id)
+          VALUES ('dlive1', 'simulator', 'dLive', 1, '{}', 0, 0, 'main', 'stage');
+        INSERT INTO device_secrets (device_id, secrets) VALUES ('dlive1', '{"password":"x"}');
+        INSERT INTO entity_labels (device_id, entity_key, name, room_id, zone_id) VALUES
+          ('dlive1', 'ip-1', 'Pastor mic', 'main', 'stage'),
+          ('dlive1', 'ip-2', NULL, 'main', 'stage'),
+          ('dlive1', 'ip-3', NULL, 'kids', 'door'),
+          ('dlive1', 'ip-4', NULL, 'main', NULL);`);
+    });
+    const store = open(file);
+    expect(store.getDevice('dlive1')).toMatchObject({ roomId: 'main' });
+    expect(store.getSecrets('dlive1')).toEqual({ password: 'x' });
+    // In a zone of its device's room, an entity just follows its device now.
+    expect(store.labels.list()).toEqual([
+      { deviceId: 'dlive1', key: 'ip-1', name: 'Pastor mic' },
+      { deviceId: 'dlive1', key: 'ip-3', room: 'kids' },
+      { deviceId: 'dlive1', key: 'ip-4', room: 'main' },
+    ]);
   });
 
   it('starts a new database with no rooms: one room needs none', () => {
@@ -129,47 +142,37 @@ describe('RoomStore', () => {
     ).toEqual(['a/b/c/d']);
   });
 
-  it('places devices, where a zone implies its room, and forgets them with the room', () => {
+  it('places devices, and forgets them with the room', () => {
     const store = open();
     const main = store.rooms.create('Main room');
     const kids = store.rooms.create('Kids room');
-    const booth = store.rooms.createZone(main.id, 'Booth');
     const id = device(store, 'dLive');
-    expect(store.rooms.placeDevice(id, { zone: booth.id })).toEqual({
-      room: main.id,
-      zone: booth.id,
-    });
-    expect(() => store.rooms.placeDevice(id, { room: kids.id, zone: booth.id })).toThrow(
-      "isn't in room",
-    );
-    expect(store.rooms.placeDevice(id, { room: kids.id })).toEqual({ room: kids.id });
+    store.rooms.placeDevice(id, kids.id);
+    expect(store.rooms.devicePlacements()).toEqual(new Map([[id, kids.id]]));
     store.labels.set(id, 'ip-1', { room: main.id });
     store.rooms.remove(kids.id);
-    expect(store.getDevice(id)).toMatchObject({ roomId: null, zoneId: null });
+    expect(store.getDevice(id)).toMatchObject({ roomId: null });
     store.rooms.remove(main.id);
     // A label that only placed the entity says nothing any more.
     expect(store.labels.list()).toEqual([]);
-    expect(() => store.rooms.placeDevice('nope', { room: null })).toThrow('No device');
+    expect(() => store.rooms.placeDevice(id, 'nope')).toThrow('No room');
+    expect(() => store.rooms.placeDevice('nope', null)).toThrow('No device');
   });
 
   it('gives entities their device’s room unless they set their own', () => {
     const store = open();
     const main = store.rooms.create('Main room');
     const kids = store.rooms.create('Kids room');
-    const stage = store.rooms.createZone(main.id, 'Stage');
     const id = device(store, 'Power');
-    store.rooms.placeDevice(id, { zone: stage.id });
+    store.rooms.placeDevice(id, main.id);
     store.labels.set(id, 'projector', { room: kids.id });
     store.labels.set(id, 'amp', { name: 'Amplifiers' });
-    const lookup = store.labels.lookup(
-      new Map([[labelKey('enlighten', 'script.x'), { room: kids.id }]]),
-    );
+    const lookup = store.labels.lookup(new Map([[labelKey('enlighten', 'script.x'), kids.id]]));
     const mainRef = { id: main.id, name: 'Main room' };
-    expect(lookup(id, 'lights')).toEqual({ room: mainRef, zone: { id: stage.id, name: 'Stage' } });
+    expect(lookup(id, 'lights')).toEqual({ room: mainRef });
     expect(lookup(id, 'amp')).toEqual({
       name: 'Amplifiers',
       room: mainRef,
-      zone: { id: stage.id, name: 'Stage' },
     });
     expect(lookup(id, 'projector')).toEqual({ room: { id: kids.id, name: 'Kids room' } });
     expect(lookup('enlighten', 'script.x')).toEqual({ room: { id: kids.id, name: 'Kids room' } });
@@ -192,23 +195,19 @@ describe('RoomStore', () => {
 });
 
 describe('rooms in the config export', () => {
-  it('round-trips rooms, zones, quick actions and devices’ places', () => {
+  it('round-trips rooms, quick actions and devices’ places', () => {
     const store = open();
     const main = store.rooms.create('Main room');
     const kids = store.rooms.create('Kids room');
-    const booth = store.rooms.createZone(main.id, 'Booth');
     store.rooms.update(kids.id, { quickActions: ['example-church/main-room/enlighten/script.x'] });
     const a = device(store, 'dLive');
     const b = device(store, 'Kids power');
-    store.rooms.placeDevice(a, { zone: booth.id });
-    store.rooms.placeDevice(b, { room: kids.id });
+    store.rooms.placeDevice(a, main.id);
+    store.rooms.placeDevice(b, kids.id);
     const file = ConfigExportSchema.parse(
       JSON.parse(JSON.stringify(store.exportConfig({ includeSecrets: false }))),
     );
-    expect(file.devices.map((d) => [d.room, d.zone])).toEqual([
-      [main.id, booth.id],
-      [kids.id, undefined],
-    ]);
+    expect(file.devices.map((d) => d.room)).toEqual([main.id, kids.id]);
     const target = open(':memory:', 'Chapel');
     target.importConfig(file, { restoreSettings: false });
     expect(target.rooms.list()).toEqual(store.rooms.list());
@@ -222,17 +221,13 @@ describe('rooms in the config export', () => {
     const { rooms: _rooms, ...old } = exported;
     const file = ConfigExportSchema.parse({
       ...old,
-      zones: [{ id: 'z-stage', name: 'Stage' }],
-      entities: [{ device: a, key: 'ip-1', zone: 'z-stage' }],
-      devices: old.devices.map(({ room: _r, zone: _z, ...d }) => d),
+      entities: [{ device: a, key: 'ip-1', name: 'Pastor mic' }],
+      devices: old.devices.map(({ room: _r, ...d }) => d),
     });
     const target = open(':memory:', 'Chapel');
     target.importConfig(file, { restoreSettings: false });
     expect(target.rooms.list()).toEqual([{ id: 'main-room', name: 'Main Room', quickActions: [] }]);
-    expect(target.rooms.listZones()).toEqual([{ id: 'z-stage', name: 'Stage', room: 'main-room' }]);
-    expect(target.rooms.devicePlacements().get(a)).toEqual({ room: 'main-room' });
-    expect(target.labels.list()).toEqual([
-      { deviceId: a, key: 'ip-1', room: 'main-room', zone: 'z-stage' },
-    ]);
+    expect(target.rooms.devicePlacements().get(a)).toBe('main-room');
+    expect(target.labels.list()).toEqual([{ deviceId: a, key: 'ip-1', name: 'Pastor mic' }]);
   });
 });

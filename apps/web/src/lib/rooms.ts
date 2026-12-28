@@ -1,5 +1,5 @@
 /**
- * The rooms and their zones (Admin › Rooms), fetched once and again whenever an admin changes
+ * The rooms (Admin › Rooms), fetched once and again whenever an admin changes
  * rooms or labels, for pickers and lists.
  */
 import { reactive, watch } from 'vue';
@@ -48,14 +48,4 @@ export function useRooms(): {
 export function roomName(rooms: readonly RoomInfo[], id: string | undefined): string | undefined {
   if (!id) return undefined;
   return rooms.find((r) => r.id === id)?.name ?? id;
-}
-
-/** A zone's name by id, from any room. */
-export function zoneName(rooms: readonly RoomInfo[], id: string | undefined): string | undefined {
-  if (!id) return undefined;
-  for (const room of rooms) {
-    const zone = room.zones.find((z) => z.id === id);
-    if (zone) return zone.name;
-  }
-  return undefined;
 }

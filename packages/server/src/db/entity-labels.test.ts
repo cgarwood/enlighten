@@ -28,54 +28,28 @@ function withDevice(store = open(), label = 'dLive') {
 afterEach(() => stores.splice(0).forEach((s) => s.close()));
 
 describe('EntityLabelStore', () => {
-  it('sets, changes and clears a friendly name and its own zone', () => {
+  it('sets, changes and clears a friendly name and its own room', () => {
     const { store, labels, deviceId } = withDevice();
     const main = store.rooms.create('Main room');
-    const stage = store.rooms.createZone(main.id, 'Stage');
     expect(labels.set(deviceId, 'ch3', { name: ' Pastor mic ' })).toEqual({
       deviceId,
       key: 'ch3',
       name: 'Pastor mic',
     });
-    // A zone brings its room along.
-    labels.set(deviceId, 'ch3', { zone: stage.id });
-    expect(labels.list()).toEqual([
-      { deviceId, key: 'ch3', name: 'Pastor mic', room: main.id, zone: stage.id },
-    ]);
+    labels.set(deviceId, 'ch3', { room: main.id });
+    expect(labels.list()).toEqual([{ deviceId, key: 'ch3', name: 'Pastor mic', room: main.id }]);
     labels.set(deviceId, 'ch3', { name: '' });
-    expect(labels.list()).toEqual([{ deviceId, key: 'ch3', room: main.id, zone: stage.id }]);
-    labels.set(deviceId, 'ch3', { zone: null });
     expect(labels.list()).toEqual([{ deviceId, key: 'ch3', room: main.id }]);
     labels.set(deviceId, 'ch3', { room: null });
     expect(labels.list()).toEqual([]);
   });
 
-  it('refuses unknown devices, rooms and zones, a zone of another room, and bad keys', () => {
-    const { store, labels, deviceId } = withDevice();
-    const main = store.rooms.create('Main room');
-    const kids = store.rooms.create('Kids room');
-    const stage = store.rooms.createZone(main.id, 'Stage');
+  it('refuses unknown devices and rooms, and bad keys', () => {
+    const { labels, deviceId } = withDevice();
     expect(() => labels.set('nope', 'ch1', { name: 'x' })).toThrow(LabelError);
-    expect(() => labels.set(deviceId, 'ch1', { zone: 'nope' })).toThrow('No zone');
     expect(() => labels.set(deviceId, 'ch1', { room: 'nope' })).toThrow('No room');
-    expect(() => labels.set(deviceId, 'ch1', { room: kids.id, zone: stage.id })).toThrow(
-      "isn't in room",
-    );
     expect(() => labels.set(deviceId, 'Bad Key', { name: 'x' })).toThrow('not an entity key');
     expect(() => labels.set(deviceId, 'ch1', { name: 'x'.repeat(201) })).toThrow('at most');
-  });
-
-  it('moving to another room drops a zone of the old one', () => {
-    const { store, labels, deviceId } = withDevice();
-    const main = store.rooms.create('Main room');
-    const kids = store.rooms.create('Kids room');
-    const stage = store.rooms.createZone(main.id, 'Stage');
-    labels.set(deviceId, 'ch1', { zone: stage.id });
-    expect(labels.set(deviceId, 'ch1', { room: kids.id })).toEqual({
-      deviceId,
-      key: 'ch1',
-      room: kids.id,
-    });
   });
 
   it('survives renaming the device and goes with the device when it is removed', () => {
@@ -90,23 +64,18 @@ describe('EntityLabelStore', () => {
   it('round-trips through an export into another server', () => {
     const { store, labels, deviceId } = withDevice();
     const main = store.rooms.create('Main room');
-    const stage = store.rooms.createZone(main.id, 'Stage');
-    store.rooms.createZone(main.id, 'Booth');
-    labels.set(deviceId, 'ch1', { name: 'Pastor mic', zone: stage.id });
+    labels.set(deviceId, 'ch1', { name: 'Pastor mic', room: main.id });
     const file = ConfigExportSchema.parse(
       JSON.parse(JSON.stringify(store.exportConfig({ includeSecrets: false }))),
     );
-    expect(file.zones?.map((z) => z.name)).toEqual(['Stage', 'Booth']);
     expect(file.entities).toEqual([
-      { device: deviceId, key: 'ch1', name: 'Pastor mic', room: main.id, zone: stage.id },
+      { device: deviceId, key: 'ch1', name: 'Pastor mic', room: main.id },
     ]);
 
     const target = open('Chapel');
-    const old = target.rooms.create('Old room');
-    target.rooms.createZone(old.id, 'Old zone');
+    target.rooms.create('Old room');
     target.importConfig(file, { restoreSettings: false });
     expect(target.rooms.list()).toEqual(store.rooms.list());
-    expect(target.rooms.listZones()).toEqual(store.rooms.listZones());
     expect(target.labels.list()).toEqual(labels.list());
   });
 
@@ -116,7 +85,6 @@ describe('EntityLabelStore', () => {
     labels.set(deviceId, 'ch1', { name: 'Pastor mic' });
     labels.set(other, 'me1', { name: 'Program' });
     const {
-      zones: _zones,
       rooms: _rooms,
       entities: _entities,
       ...file
@@ -132,7 +100,7 @@ describe('EntityLabelStore', () => {
 });
 
 describe('StateStore labels', () => {
-  it('shows the friendly name, room and zone, keeping the driver name, and resends on change', () => {
+  it('shows the friendly name and room, keeping the driver name, and resends on change', () => {
     const state = new StateStore({ site: 'example-church', room: 'main-room' });
     const events: unknown[] = [];
     state.subscribe((e) => events.push(e));
@@ -143,13 +111,11 @@ describe('StateStore labels', () => {
 
     events.length = 0;
     const room = { id: 'main-room', name: 'Main room' };
-    const zone = { id: 'stage', name: 'Stage' };
-    state.setLabels(new Map([['dev1/ch3', { name: 'Pastor mic', room, zone }]]));
+    state.setLabels(new Map([['dev1/ch3', { name: 'Pastor mic', room }]]));
     expect(state.get(id)?.definition).toMatchObject({
       name: 'Pastor mic',
       driverName: 'Input 3',
       room,
-      zone,
     });
     expect(events).toMatchObject([{ type: 'entities', upsert: [{ definition: { id } }] }]);
 

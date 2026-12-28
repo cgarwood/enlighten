@@ -26,7 +26,7 @@ import { useRooms } from '../../lib/rooms.ts';
 import ConfigForm from './ConfigForm.vue';
 import DevicePower from './DevicePower.vue';
 import DeviceTypePicker from './DeviceTypePicker.vue';
-import RoomZoneSelect from './RoomZoneSelect.vue';
+import RoomSelect from './RoomSelect.vue';
 import SignInPanel from './SignInPanel.vue';
 
 export interface DevicePreset {
@@ -48,12 +48,9 @@ const rooms = useRooms();
 const status = computed(
   () => props.device && (live.devices.get(props.device.id) ?? { status: props.device.status }),
 );
-/** Only asked when there is a choice: with one room and no zones, a new device is in it. */
+/** Only asked when there is a choice: with one room, a new device is in it. */
 const choosesPlace = computed(
-  () =>
-    rooms.list.length > 1 ||
-    rooms.list.some((r) => r.zones.length > 0) ||
-    (rooms.list.length > 0 && props.device !== undefined),
+  () => rooms.list.length > 1 || (rooms.list.length > 0 && props.device !== undefined),
 );
 const buttonClass = 'h-11 rounded-lg px-4 font-semibold';
 
@@ -61,8 +58,8 @@ const driverId = ref('');
 const label = ref('');
 const config = ref<DeviceConfig>({});
 const secrets = ref<Record<string, string>>({});
-/** The room and zone picked in the form. */
-const place = ref<{ room: string | null; zone: string | null }>({ room: null, zone: null });
+/** The room picked in the form. */
+const room = ref<string | null>(null);
 const power = ref<DevicePowerSettings>(powerOf(undefined));
 const errors = ref<Record<string, string>>({});
 const formError = ref<string>();
@@ -131,10 +128,9 @@ function start() {
   const { device, preset } = props;
   driverId.value = device?.driverId ?? preset?.driverId ?? '';
   label.value = device?.label ?? preset?.label ?? '';
-  place.value = device
-    ? { room: device.room ?? null, zone: device.zone ?? null }
-    : // With one room, a new device is surely in it.
-      { room: rooms.list.length === 1 ? rooms.list[0]!.id : null, zone: null };
+  // With one room, a new device is surely in it.
+  const only = rooms.list.length === 1 ? rooms.list[0]!.id : null;
+  room.value = device ? (device.room ?? null) : only;
   power.value = powerOf(device);
   resetForm();
   if (device) config.value = { ...device.config };
@@ -164,12 +160,10 @@ async function save() {
       const changed = Object.fromEntries(
         Object.entries(config.value).filter(([id, value]) => value !== before[id]),
       );
-      const moved =
-        (props.device.room ?? null) !== place.value.room ||
-        (props.device.zone ?? null) !== place.value.zone;
+      const moved = (props.device.room ?? null) !== room.value;
       await api.updateDevice(props.device.id, {
         label: label.value,
-        ...(moved ? place.value : {}),
+        ...(moved ? { room: room.value } : {}),
         ...(JSON.stringify(power.value) === JSON.stringify(powerOf(props.device))
           ? {}
           : power.value),
@@ -183,7 +177,7 @@ async function save() {
         enabled: true,
         config: config.value,
         secrets: typedSecrets,
-        ...place.value,
+        room: room.value,
         ...power.value,
       });
     }
@@ -235,12 +229,7 @@ async function save() {
           </label>
           <label v-if="choosesPlace" class="flex flex-col gap-1.5">
             <span class="text-sm text-ink-300">Room</span>
-            <RoomZoneSelect
-              :rooms="rooms.list"
-              :room="place.room ?? undefined"
-              :zone="place.zone ?? undefined"
-              @change="place = $event"
-            />
+            <RoomSelect :rooms="rooms.list" :room="room ?? undefined" @change="room = $event" />
             <span class="text-sm text-ink-400">
               Its entities are in this room too, unless Entities puts one elsewhere. Any room’s
               panels can still control it.

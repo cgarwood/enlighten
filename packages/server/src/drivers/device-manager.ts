@@ -51,9 +51,8 @@ export interface DeviceInfo extends DeviceHealth, PowerSettings {
   status: DeviceStatus;
   statusMessage?: string;
   entityCount: number;
-  /** Its room and zone (ids), if it is in one. */
+  /** Its room's id, if it is in one. */
   room?: string;
-  zone?: string;
 }
 
 /** A device that lacks passwords after an import, and which (by field id). */
@@ -426,27 +425,9 @@ export class DeviceManager implements SignInTarget {
       roomIds.add(room.id);
       roomNames.add(room.name.toLowerCase());
     }
-    const zoneIds = new Set<string>();
-    const zoneNames = new Set<string>();
-    for (const zone of data.zones ?? []) {
-      const name = `${zone.room ?? ''}/${zone.name.toLowerCase()}`;
-      if (zoneIds.has(zone.id)) problems.push(`two zones have the id "${zone.id}"`);
-      if (zoneNames.has(name)) problems.push(`two zones of one room are "${zone.name}"`);
-      if (data.rooms && (!zone.room || !roomIds.has(zone.room))) {
-        problems.push(`zone "${zone.name}" is in no room in the file`);
-      }
-      zoneIds.add(zone.id);
-      zoneNames.add(name);
-    }
-    const placed = (
-      what: string,
-      place: { room?: string | undefined; zone?: string | undefined },
-    ) => {
+    const placed = (what: string, place: { room?: string | undefined }) => {
       if (place.room && data.rooms && !roomIds.has(place.room)) {
         problems.push(`${what} is in room "${place.room}", which isn't in the file`);
-      }
-      if (place.zone && !zoneIds.has(place.zone)) {
-        problems.push(`${what} is in zone "${place.zone}", which isn't in the file`);
       }
     };
     for (const device of data.devices) placed(`device "${device.label || device.id}"`, device);
@@ -577,7 +558,6 @@ export class DeviceManager implements SignInTarget {
       entityCount: this.#state.snapshot('*').filter((s) => s.definition.deviceId === device.id)
         .length,
       ...(device.roomId ? { room: device.roomId } : {}),
-      ...(device.zoneId ? { zone: device.zoneId } : {}),
     };
   }
 }

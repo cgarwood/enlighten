@@ -23,7 +23,6 @@ import type {
   UserRole,
   VariableDefinitionInput,
   VariableInfo,
-  Zone,
 } from '@enlighten/core';
 import type { HelpGuide, Issue, ResolvedDashboard } from '@enlighten/core/dashboard';
 
@@ -54,9 +53,8 @@ export interface DeviceInfo extends DeviceHealth, DevicePowerSettings {
   status: DeviceStatus;
   statusMessage?: string;
   entityCount: number;
-  /** Its room and zone (ids), if it is in one. */
+  /** Its room's id, if it is in one. */
   room?: string;
-  zone?: string;
 }
 
 export class ApiError extends Error {
@@ -176,7 +174,6 @@ export const api = {
       config: DeviceConfig;
       secrets: Record<string, string>;
       room?: string | null;
-      zone?: string | null;
     } & Partial<DevicePowerSettings>,
   ) => request<DeviceInfo>('POST', '/api/devices', body),
   updateDevice: (
@@ -186,9 +183,8 @@ export const api = {
       enabled?: boolean;
       config?: DeviceConfig;
       secrets?: Record<string, string>;
-      /** Moving a device doesn't restart it. A zone implies its room; null clears. */
+      /** Moving a device doesn't restart it; null clears. */
       room?: string | null;
-      zone?: string | null;
     } & Partial<DevicePowerSettings>,
   ) => request<DeviceInfo>('PUT', `/api/devices/${id}`, body),
   /** Signing a device in to its online account (drivers with `signIn`, e.g. Spotify). */
@@ -212,28 +208,19 @@ export const api = {
     request<DeviceInfo>('POST', '/api/discovery/update', { deviceId, address }),
   deleteDevice: (id: string) => request<void>('DELETE', `/api/devices/${id}`),
 
-  /** Every entity with its friendly name, room and zone, and the rooms and zones in order. */
-  entities: () =>
-    request<{ rooms: Room[]; zones: Zone[]; entities: EntityListing[] }>('GET', '/api/entities'),
-  /** `null` or `""` clears the name, room or zone; a part left out stays as it is. */
-  setEntityLabel: (
-    id: string,
-    body: { name?: string | null; room?: string | null; zone?: string | null },
-  ) => request<unknown>('PUT', `/api/entities/${encodeURIComponent(id)}`, body),
+  /** Every entity with its friendly name and room, and the rooms in order. */
+  entities: () => request<{ rooms: Room[]; entities: EntityListing[] }>('GET', '/api/entities'),
+  /** `null` or `""` clears the name or room; a part left out stays as it is. */
+  setEntityLabel: (id: string, body: { name?: string | null; room?: string | null }) =>
+    request<unknown>('PUT', `/api/entities/${encodeURIComponent(id)}`, body),
 
-  /** Rooms in order, each with its zones and quick actions. */
+  /** Rooms in order, each with its quick actions. */
   rooms: () => request<RoomInfo[]>('GET', '/api/rooms'),
   createRoom: (name: string) => request<Room>('POST', '/api/rooms', { name }),
   updateRoom: (id: string, body: { name?: string; quickActions?: string[] }) =>
     request<Room>('PUT', `/api/rooms/${encodeURIComponent(id)}`, body),
   removeRoom: (id: string) => request<void>('DELETE', `/api/rooms/${encodeURIComponent(id)}`),
   orderRooms: (ids: string[]) => request<Room[]>('POST', '/api/rooms/order', { ids }),
-  createZone: (room: string, name: string) =>
-    request<Zone>('POST', `/api/rooms/${encodeURIComponent(room)}/zones`, { name }),
-  renameZone: (id: string, name: string) => request<Zone>('PUT', `/api/zones/${id}`, { name }),
-  removeZone: (id: string) => request<void>('DELETE', `/api/zones/${id}`),
-  orderZones: (room: string, ids: string[]) =>
-    request<Zone[]>('POST', `/api/rooms/${encodeURIComponent(room)}/zones/order`, { ids }),
   /** The building overview: every room's devices, entities, routines and lock. */
   overview: () => request<Overview>('GET', '/api/overview'),
 

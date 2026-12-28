@@ -122,7 +122,7 @@ export function createEditor(dashboardId: Ref<string>) {
     }
   }
 
-  // Friendly names and zones are shown in the entity pickers; refetch when an admin changes them.
+  // Friendly names and rooms are shown in the entity pickers; refetch when an admin changes them.
   watch(
     () => live.labelsVersion,
     async () => {

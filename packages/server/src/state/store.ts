@@ -66,7 +66,7 @@ export type StoreListener = (event: StoreEvent) => void;
 interface EntityRecord {
   /** As the driver gave it. */
   base: EntityDefinition;
-  /** As clients see it: with the admin's friendly name, room and zone. */
+  /** As clients see it: with the admin's friendly name and room. */
   definition: EntityDefinition;
   state: EntityState;
   /** Set by the driver to take one entity offline while the device is connected. */
@@ -116,7 +116,7 @@ export class StateStore {
   /** Event watches by device, then by a token per `watch` call. */
   readonly #watches = new Map<string, Map<symbol, Watch>>();
   readonly #watchesChanged = new Set<string>();
-  /** Friendly names, rooms and zones, by device id and entity key. */
+  /** Friendly names and rooms, by device id and entity key. */
   #labels: (deviceId: string, key: string) => EntityLabel | undefined = () => undefined;
   #judge: (deviceId: string, status: DeviceStatus) => DeviceHealth = (_id, status) => ({
     condition: plainCondition(status),
@@ -170,8 +170,8 @@ export class StateStore {
   }
 
   /**
-   * Replace how entities are labelled: friendly names, rooms and zones, by device id and entity
-   * key (a map by `deviceId/key`, or a function). Entities whose name, room or zone changes are
+   * Replace how entities are labelled: friendly names and rooms, by device id and entity
+   * key (a map by `deviceId/key`, or a function). Entities whose name or room changes are
    * sent again as `entities` upserts.
    */
   setLabels(

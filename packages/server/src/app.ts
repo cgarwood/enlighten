@@ -18,8 +18,8 @@ import {
   variableKey,
   type DeviceUse,
   type EntityId,
+  type EntitySnapshot,
   type EntityListing,
-  type NamedRef,
   type Overview,
   type OverviewRoom,
   type RoomInfo,
@@ -53,7 +53,6 @@ import {
   StartupSeconds,
 } from './db/config-store.ts';
 import { LabelError, labelKey, type LabelPatch, type StoredLabel } from './db/entity-labels.ts';
-import type { PlacementPatch } from './db/rooms.ts';
 import { DashboardService } from './dashboards/service.ts';
 import type { HelpGuide } from '@enlighten/core/dashboard';
 import { DashboardEditor, DraftBody, EditorError } from './dashboards/editor.ts';
@@ -152,7 +151,6 @@ const DeviceCreateBody = z.strictObject({
   config: z.record(z.string(), z.unknown()).optional(),
   secrets: z.record(z.string(), z.unknown()).optional(),
   room: z.string().nullable().optional(),
-  zone: z.string().nullable().optional(),
   ...PowerBody,
 });
 
@@ -165,9 +163,8 @@ const DevicePatchBody = z.strictObject({
   enabled: z.boolean().optional(),
   config: z.record(z.string(), z.unknown()).optional(),
   secrets: z.record(z.string(), z.string()).optional(),
-  /** Its room's id and its zone's; null (or "") for none. A zone implies its room. */
+  /** Its room's id; null (or "") for none. */
   room: z.string().nullable().optional(),
-  zone: z.string().nullable().optional(),
   ...PowerBody,
 });
 
@@ -192,8 +189,14 @@ const SETUP_STEP_KEY = 'setup-step';
 const LabelBody = z.strictObject({
   name: z.string().max(200).nullable().optional(),
   room: z.string().nullable().optional(),
-  zone: z.string().nullable().optional(),
 });
+/** The example devices that don't use the simulator driver, by name. */
+const EXAMPLE_DEVICES = new Set([
+  'propresenter-screens-sim',
+  'propresenter-led-sim',
+  'test-pattern-sim',
+]);
+
 const RoomBody = z.strictObject({ name: z.string().max(200) });
 const RoomPatchBody = z.strictObject({
   name: z.string().max(200).optional(),
@@ -219,17 +222,6 @@ function variableError(reply: FastifyReply, error: unknown) {
   if (error instanceof VariableError)
     return reply.code(error.statusCode).send({ error: error.message });
   throw error;
-}
-
-/** A room and zone as a request gave them: "" or null clears, absent leaves alone. */
-function placementPatch(
-  room: string | null | undefined,
-  zone: string | null | undefined,
-): PlacementPatch {
-  return {
-    ...(room !== undefined ? { room: room || null } : {}),
-    ...(zone !== undefined ? { zone: zone || null } : {}),
-  };
 }
 
 /** The power settings a request gave; undefined if none. */
@@ -269,12 +261,12 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
   });
   const { site, room } = config.getSettings();
   const state = new StateStore({ site: site.id, room: room.id }, log.child({ component: 'state' }));
-  // Names, rooms and zones; scripts and checklists get their rooms from their files (below).
+  // Names and rooms; scripts and checklists get their rooms from their files (below).
   const relabel = () => {
     const own = new Map(
       [...(automations?.rooms() ?? [])].map(([key, roomId]) => [
         labelKey(SYSTEM_DEVICE_ID, key),
-        { room: roomId },
+        roomId,
       ]),
     );
     state.setLabels(config.labels.lookup(own));
@@ -523,7 +515,6 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     const unused =
       config.listDevices().length === 0 &&
       others.length === 0 &&
-      config.rooms.listZones().length === 0 &&
       (dashboards?.list(request.principal!) ?? []).length === 0;
     try {
       let made: { id: string; name: string };
@@ -660,22 +651,15 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
   );
 
   /**
-   * Every entity, for the editor's entity picker: room by room in the rooms' order, by zone
-   * within each (those in no zone first), then those in no room.
+   * Every entity, for the editor's entity picker: room by room in the rooms' order,
+   * then those in no room.
    */
   app.get('/api/editor/entities', async () => {
     const labels = new Map(devices.list().map((d) => [d.id, d.label]));
     const roomOrder = new Map(config.rooms.list().map((r, i) => [r.id, i]));
-    const zoneOrder = new Map(config.rooms.listZones().map((z, i) => [z.id, i + 1]));
-    const position = (s: { definition: { room?: { id: string }; zone?: { id: string } } }) => [
-      s.definition.room ? (roomOrder.get(s.definition.room.id) ?? roomOrder.size) : roomOrder.size,
-      s.definition.zone ? (zoneOrder.get(s.definition.zone.id) ?? 0) : 0,
-    ];
-    const snapshots = state.snapshot('*').sort((a, b) => {
-      const [ra, za] = position(a) as [number, number];
-      const [rb, zb] = position(b) as [number, number];
-      return ra - rb || za - zb;
-    });
+    const position = ({ definition: { room } }: EntitySnapshot) =>
+      (room && roomOrder.get(room.id)) ?? roomOrder.size;
+    const snapshots = state.snapshot('*').sort((a, b) => position(a) - position(b));
     return snapshots.map((s) => {
       const deviceId = s.definition.deviceId;
       return {
@@ -684,7 +668,6 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
         name: s.definition.name,
         ...(s.definition.driverName ? { driverName: s.definition.driverName } : {}),
         ...(s.definition.room ? { room: s.definition.room } : {}),
-        ...(s.definition.zone ? { zone: s.definition.zone } : {}),
         device: deviceId,
         deviceLabel: labels.get(deviceId) ?? deviceId,
         capabilities: Object.keys(s.definition.capabilities),
@@ -923,7 +906,7 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     }
   });
 
-  // --- rooms, zones, friendly names ---------------------------------------------------------
+  // --- rooms, friendly names ----------------------------------------------------------------
 
   /** Panels show the new names at once; pages that list labels refetch. */
   const labelsChanged = () => {
@@ -949,9 +932,7 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
       const device = placements.get(deviceId);
       return {
         ...(label?.room ? { room: label.room } : {}),
-        ...(label?.zone ? { zone: label.zone } : {}),
         ...(device?.roomId ? { deviceRoom: device.roomId } : {}),
-        ...(device?.zoneId ? { deviceZone: device.zoneId } : {}),
       };
     };
     for (const { definition } of state.snapshot('*')) {
@@ -985,10 +966,10 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
         reported: false,
       });
     }
-    return { rooms: config.rooms.list(), zones: config.rooms.listZones(), entities };
+    return { rooms: config.rooms.list(), entities };
   });
 
-  /** `{ name?, room?, zone? }`: `null` or `""` clears; a part left out stays as it is. */
+  /** `{ name?, room? }`: `null` or `""` clears; a part left out stays as it is. */
   app.put<{ Params: { id: string } }>('/api/entities/:id', async (request, reply) => {
     const body = LabelBody.safeParse(request.body);
     if (!body.success) return badRequest(reply, body.error);
@@ -1000,7 +981,6 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
       const patch: LabelPatch = {};
       if (body.data.name !== undefined) patch.name = body.data.name;
       if (body.data.room !== undefined) patch.room = body.data.room || null;
-      if (body.data.zone !== undefined) patch.zone = body.data.zone || null;
       const label = config.labels.set(parts.device, parts.entity, patch);
       labelsChanged();
       return { id: request.params.id as EntityId, ...label };
@@ -1009,14 +989,6 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     }
   });
 
-  /** Rooms in order, each with its zones. Panels read it too, for the overview's names. */
-  const roomList = (): RoomInfo[] => {
-    const zones = config.rooms.listZones();
-    return config.rooms.list().map((r) => ({
-      ...r,
-      zones: zones.filter((z) => z.room === r.id).map(({ id, name }) => ({ id, name })),
-    }));
-  };
   const roomCall = async (reply: FastifyReply, work: () => unknown, status = 200) => {
     try {
       const result = work();
@@ -1027,7 +999,10 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     }
   };
 
-  app.get('/api/rooms', { config: { access: 'signed-in' } }, async () => roomList());
+  /** Rooms in order. Panels read it too, for the overview's names. */
+  app.get('/api/rooms', { config: { access: 'signed-in' } }, async (): Promise<RoomInfo[]> =>
+    config.rooms.list(),
+  );
 
   app.post('/api/rooms', async (request, reply) => {
     const body = RoomBody.safeParse(request.body);
@@ -1060,39 +1035,13 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     roomCall(reply, () => config.rooms.remove(request.params.id), 204),
   );
 
-  app.post<{ Params: { id: string } }>('/api/rooms/:id/zones', async (request, reply) => {
-    const body = RoomBody.safeParse(request.body);
-    if (!body.success) return badRequest(reply, body.error);
-    return roomCall(reply, () => config.rooms.createZone(request.params.id, body.data.name), 201);
-  });
-
-  /** `{ ids }`: the room's zones in their new order. */
-  app.post<{ Params: { id: string } }>('/api/rooms/:id/zones/order', async (request, reply) => {
-    const body = OrderBody.safeParse(request.body);
-    if (!body.success) return badRequest(reply, body.error);
-    return roomCall(reply, () => config.rooms.reorderZones(request.params.id, body.data.ids));
-  });
-
-  /** Every zone, with its room's id. */
-  app.get('/api/zones', async () => config.rooms.listZones());
-
-  app.put<{ Params: { id: string } }>('/api/zones/:id', async (request, reply) => {
-    const body = RoomBody.safeParse(request.body);
-    if (!body.success) return badRequest(reply, body.error);
-    return roomCall(reply, () => config.rooms.renameZone(request.params.id, body.data.name));
-  });
-
-  app.delete<{ Params: { id: string } }>('/api/zones/:id', async (request, reply) =>
-    roomCall(reply, () => config.rooms.removeZone(request.params.id), 204),
-  );
-
   /** The building overview: every room with what it holds; live state comes over WebSocket. */
   app.get('/api/overview', { config: { access: 'signed-in' } }, async (): Promise<Overview> => {
-    const rooms = roomList();
+    const rooms = config.rooms.list();
     const panelList = auth.listPanels();
     const deviceList = devices.list();
     const snapshots = state.snapshot('*');
-    const card = (roomId: string | null, name: string, zones: NamedRef[]): OverviewRoom => {
+    const card = (roomId: string | null, name: string): OverviewRoom => {
       const inRoom = snapshots.filter((s) => (s.definition.room?.id ?? null) === roomId);
       const own = inRoom.filter((s) => s.definition.deviceId === SYSTEM_DEVICE_ID);
       const room = rooms.find((r) => r.id === roomId);
@@ -1104,7 +1053,6 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
       return {
         id: roomId,
         name,
-        zones,
         devices: deviceList
           .filter((d) => (d.room ?? null) === roomId)
           .map((d) => ({
@@ -1115,7 +1063,6 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
             condition: d.condition,
             ...(d.conditionReason ? { conditionReason: d.conditionReason } : {}),
             ...(d.behind ? { behind: d.behind } : {}),
-            ...(d.zone ? { zone: d.zone } : {}),
           })),
         entities: inRoom
           .filter((s) => s.definition.deviceId !== SYSTEM_DEVICE_ID)
@@ -1131,8 +1078,8 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
         panels: panelList.filter((p) => (p.room ?? null) === roomId).length,
       };
     };
-    const cards = rooms.map((r) => card(r.id, r.name, r.zones));
-    const elsewhere = card(null, rooms.length ? 'Not in a room' : room.name, []);
+    const cards = rooms.map((r) => card(r.id, r.name));
+    const elsewhere = card(null, rooms.length ? 'Not in a room' : room.name);
     if (rooms.length === 0 || elsewhere.devices.length > 0 || elsewhere.entities.length > 0) {
       cards.push(elsewhere);
     }
@@ -1262,11 +1209,11 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     const body = DeviceCreateBody.safeParse(request.body);
     if (!body.success) return badRequest(reply, body.error);
     const { driverId, label, enabled, config: deviceConfig, secrets } = body.data;
-    const { room: roomId, zone } = body.data;
+    const roomId = body.data.room || null;
     const power = powerPatch(body.data);
     // Checked first, so a wrong room doesn't leave a device behind.
     try {
-      config.rooms.resolvePlacement({}, placementPatch(roomId, zone));
+      if (roomId) config.rooms.check(roomId);
     } catch (error) {
       return labelError(reply, error);
     }
@@ -1279,8 +1226,8 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
         ...(deviceConfig === undefined ? {} : { config: deviceConfig }),
         ...(secrets === undefined ? {} : { secrets }),
       });
-      if (roomId || zone) {
-        config.rooms.placeDevice(device.id, placementPatch(roomId, zone));
+      if (roomId) {
+        config.rooms.placeDevice(device.id, roomId);
         labelsChanged();
       }
       return reply.code(201).send(devices.get(device.id) ?? device);
@@ -1292,11 +1239,11 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
   app.put<{ Params: { id: string } }>('/api/devices/:id', async (request, reply) => {
     const body = DevicePatchBody.safeParse(request.body);
     if (!body.success) return badRequest(reply, body.error);
-    const { room: roomId, zone, label, enabled, config: deviceConfig, secrets } = body.data;
+    const { room: roomId, label, enabled, config: deviceConfig, secrets } = body.data;
     const power = powerPatch(body.data);
-    if (roomId !== undefined || zone !== undefined) {
+    if (roomId !== undefined) {
       try {
-        config.rooms.placeDevice(request.params.id, placementPatch(roomId, zone));
+        config.rooms.placeDevice(request.params.id, roomId || null);
         labelsChanged();
       } catch (error) {
         return labelError(reply, error);
@@ -1625,37 +1572,21 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
    * has none. Rooms and devices an admin changed are left alone.
    */
   function seedRooms(): void {
-    const plan: { id: string; name: string; zones: string[] }[] = [
-      { id: 'main-room', name: 'Main room', zones: ['Stage', 'Booth'] },
-      { id: 'kids-room', name: 'Kids room', zones: [] },
+    const plan: { id: string; name: string }[] = [
+      { id: 'main-room', name: 'Main room' },
+      { id: 'kids-room', name: 'Kids room' },
     ];
-    for (const { id, name, zones } of plan) {
+    for (const { id, name } of plan) {
       const taken = config.rooms.list().some((r) => r.name.toLowerCase() === name.toLowerCase());
       if (config.rooms.get(id) || taken) continue;
-      const made = config.rooms.create(name);
-      if (made.id !== id) continue;
-      for (const zone of zones) config.rooms.createZone(id, zone);
+      config.rooms.create(name);
     }
-    const zoneOf = (roomId: string, name: string) =>
-      config.rooms.listZones().find((z) => z.room === roomId && z.name === name)?.id;
-    const places: Record<string, [room: string, zone?: string]> = {
-      'kids-power-sim': ['kids-room'],
-      'dlive-sim': ['main-room', 'Booth'],
-      'onyx-sim': ['main-room', 'Booth'],
-      'atem-sim': ['main-room', 'Booth'],
-      'videohub-sim': ['main-room', 'Booth'],
-      'wireless-sim': ['main-room', 'Stage'],
-      'propresenter-screens-sim': ['main-room', 'Booth'],
-      'propresenter-led-sim': ['main-room', 'Booth'],
-      'test-pattern-sim': ['main-room', 'Booth'],
-    };
     for (const device of config.listDevices()) {
-      const simulated = device.driverId === 'simulator' || slugify(device.label) in places;
+      const name = slugify(device.label);
+      const simulated = device.driverId === 'simulator' || EXAMPLE_DEVICES.has(name);
       if (device.roomId || !simulated) continue;
-      const [roomId, zoneName] = places[slugify(device.label)] ?? ['main-room'];
-      if (!config.rooms.get(roomId)) continue;
-      const zone = zoneName ? zoneOf(roomId, zoneName) : undefined;
-      config.rooms.placeDevice(device.id, { room: roomId, ...(zone ? { zone } : {}) });
+      const roomId = name === 'kids-power-sim' ? 'kids-room' : 'main-room';
+      if (config.rooms.get(roomId)) config.rooms.placeDevice(device.id, roomId);
     }
     const actions: Record<string, string[]> = {
       'main-room': ['script.sunday_service', 'script.room_off'],

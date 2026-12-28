@@ -73,7 +73,7 @@ interface LiveState {
   failures: Map<string, CommandFailure>;
   /** Goes up each time the server says dashboard config changed. */
   dashboardsVersion: number;
-  /** Goes up each time an admin changes friendly names or zones. */
+  /** Goes up each time an admin changes friendly names or rooms. */
   labelsVersion: number;
   /** This panel's lock (a person is never locked). */
   panelLock: PanelLockState;

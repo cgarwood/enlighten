@@ -116,7 +116,7 @@ export type ServerMessage =
   /** Config in the config folder (dashboards, automations) changed: refetch what is shown. */
   | { type: 'dashboards-changed'; configVersion: string }
   /**
-   * An admin changed friendly names or zones. Subscribed entities arrive again as `entities`
+   * An admin changed friendly names or rooms. Subscribed entities arrive again as `entities`
    * upserts; this tells pages that list stored labels (Admin › Entities, editors) to refetch.
    */
   | { type: 'entity-labels-changed' }

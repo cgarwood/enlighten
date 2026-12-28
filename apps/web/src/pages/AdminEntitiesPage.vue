@@ -1,17 +1,17 @@
 <script setup lang="ts">
 /**
- * Friendly names of entities, and rooms or zones that differ from their device's: panels show
+ * Friendly names of entities, and rooms that differ from their device's: panels show
  * "Pastor mic" instead of "Input 3", and pickers group entities by room. Names are kept while a
- * device is offline. Rooms and zones themselves are made under Admin › Rooms.
+ * device is offline. Rooms themselves are made under Admin › Rooms.
  */
 import type { EntityListing } from '@enlighten/core';
 import { slugify } from '@enlighten/core';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import RoomZoneSelect from '../components/admin/RoomZoneSelect.vue';
+import RoomSelect from '../components/admin/RoomSelect.vue';
 import { api } from '../lib/api.ts';
 import { live } from '../lib/live.ts';
-import { roomName, useRooms, zoneName as zoneNameIn } from '../lib/rooms.ts';
+import { roomName, useRooms } from '../lib/rooms.ts';
 
 const route = useRoute();
 const router = useRouter();
@@ -45,8 +45,8 @@ const deviceFilter = computed({
   set: (device: string) =>
     void router.replace({ query: { ...route.query, device: device || undefined } }),
 });
-/** `room:<id>`, `zone:<id>`, 'none' for entities in no room, or '' for all. */
-const placeFilter = ref('');
+/** `room:<id>`, 'none' for entities in no room, or '' for all. */
+const roomFilter = ref('');
 
 const devices = computed(() => {
   const byId = new Map(entities.value.map((e) => [e.deviceId, e.deviceLabel]));
@@ -55,18 +55,11 @@ const devices = computed(() => {
     .sort((a, b) => a.label.localeCompare(b.label));
 });
 
-/** Where an entity is: its own room and zone, else its device's. */
-const placeOf = (e: EntityListing) =>
-  e.room ? { room: e.room, zone: e.zone } : { room: e.deviceRoom, zone: e.deviceZone };
-const placeText = (place: { room?: string | undefined; zone?: string | undefined }) =>
-  [roomName(rooms.list, place.room), zoneNameIn(rooms.list, place.zone)]
-    .filter(Boolean)
-    .join(' › ');
+/** Where an entity is: its own room, else its device's. */
+const roomOf = (e: EntityListing) => e.room ?? e.deviceRoom;
 /** What the picker says for an entity that follows its device. */
 const inherited = (e: EntityListing) =>
-  e.deviceRoom
-    ? `As its device (${placeText({ room: e.deviceRoom, zone: e.deviceZone })})`
-    : 'As its device (no room)';
+  `As its device (${roomName(rooms.list, e.deviceRoom) ?? 'no room'})`;
 
 /** `device/key`, as dashboards and automations refer to it. */
 const refOf = (e: EntityListing) => `${slugify(e.deviceLabel)}/${e.key}`;
@@ -76,17 +69,20 @@ const shown = computed(() => {
   return entities.value
     .filter((e) => !deviceFilter.value || e.deviceId === deviceFilter.value)
     .filter((e) => {
-      const place = placeOf(e);
-      const filter = placeFilter.value;
+      const filter = roomFilter.value;
       if (!filter) return true;
-      if (filter === 'none') return !place.room;
-      return filter.startsWith('zone:')
-        ? place.zone === filter.slice(5)
-        : place.room === filter.slice(5);
+      return filter === 'none' ? !roomOf(e) : filter === `room:${roomOf(e)}`;
     })
     .filter((e) => {
       if (words.length === 0) return true;
-      const text = [e.name, e.driverName, e.deviceLabel, refOf(e), e.id, placeText(placeOf(e))]
+      const text = [
+        e.name,
+        e.driverName,
+        e.deviceLabel,
+        refOf(e),
+        e.id,
+        roomName(rooms.list, roomOf(e)),
+      ]
         .join(' ')
         .toLowerCase();
       return words.every((w) => text.includes(w));
@@ -106,10 +102,7 @@ const named = computed(() => entities.value.filter((e) => e.name).length);
 const rowErrors = ref<Record<string, string>>({});
 const saving = ref<Record<string, boolean>>({});
 
-async function setLabel(
-  entity: EntityListing,
-  patch: { name?: string; room?: string | null; zone?: string | null },
-) {
+async function setLabel(entity: EntityListing, patch: { name?: string; room?: string | null }) {
   const name = patch.name?.trim();
   if (name !== undefined && name === (entity.name ?? '')) return;
   saving.value = { ...saving.value, [entity.id]: true };
@@ -119,15 +112,12 @@ async function setLabel(
     await api.setEntityLabel(entity.id, {
       ...(name !== undefined ? { name: name || null } : {}),
       ...(patch.room !== undefined ? { room: patch.room } : {}),
-      ...(patch.zone !== undefined ? { zone: patch.zone } : {}),
     });
     if (name) entity.name = name;
     else if (name !== undefined) delete entity.name;
     if (patch.room !== undefined) {
       if (patch.room) entity.room = patch.room;
       else delete entity.room;
-      if (patch.zone) entity.zone = patch.zone;
-      else delete entity.zone;
     }
     // A cleared name and room on an entity no device reports leaves nothing to show.
     if (!entity.reported && !entity.name && !entity.room) await load();
@@ -164,8 +154,8 @@ const inputClass =
       <h1 class="text-2xl font-semibold">Entities</h1>
       <p class="text-sm text-ink-400">
         A friendly name replaces the device’s own on every panel, unless a widget has its own label.
-        An entity is in its device’s room unless you put it somewhere else here; make rooms and
-        zones under <RouterLink to="/admin/rooms" class="text-accent">Rooms</RouterLink>.
+        An entity is in its device’s room unless you put it somewhere else here; make rooms under
+        <RouterLink to="/admin/rooms" class="text-accent">Rooms</RouterLink>.
       </p>
     </header>
 
@@ -185,15 +175,12 @@ const inputClass =
             <option value="">All devices</option>
             <option v-for="d in devices" :key="d.id" :value="d.id">{{ d.label }}</option>
           </select>
-          <select v-model="placeFilter" aria-label="Room or zone" :class="inputClass">
+          <select v-model="roomFilter" aria-label="Room" :class="inputClass">
             <option value="">All rooms</option>
             <option value="none">In no room</option>
-            <optgroup v-for="r in rooms.list" :key="r.id" :label="r.name">
-              <option :value="`room:${r.id}`">{{ r.name }}</option>
-              <option v-for="z in r.zones" :key="z.id" :value="`zone:${z.id}`">
-                {{ r.name }} › {{ z.name }}
-              </option>
-            </optgroup>
+            <option v-for="r in rooms.list" :key="r.id" :value="`room:${r.id}`">
+              {{ r.name }}
+            </option>
           </select>
         </div>
         <p class="text-sm text-ink-400">
@@ -206,7 +193,7 @@ const inputClass =
               <tr>
                 <th class="w-[38%] px-4 py-3 font-medium">Entity</th>
                 <th class="px-4 py-3 font-medium">Friendly name</th>
-                <th class="w-60 px-4 py-3 font-medium">Room or zone</th>
+                <th class="w-60 px-4 py-3 font-medium">Room</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-ink-700">
@@ -247,14 +234,13 @@ const inputClass =
                   </p>
                 </td>
                 <td class="px-4 py-2">
-                  <RoomZoneSelect
+                  <RoomSelect
                     :rooms="rooms.list"
                     :room="e.room"
-                    :zone="e.zone"
                     :none="inherited(e)"
-                    :label="`Room or zone for ${refOf(e)}`"
+                    :label="`Room for ${refOf(e)}`"
                     class="w-full"
-                    @change="setLabel(e, $event)"
+                    @change="setLabel(e, { room: $event })"
                   />
                 </td>
               </tr>

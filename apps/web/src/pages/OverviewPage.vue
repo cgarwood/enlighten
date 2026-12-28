@@ -2,7 +2,7 @@
 /**
  * The building overview: every room as a card with its devices' health, what is on, what is
  * running, its checklists, whether its panels are locked and its quick actions. Tapping a room
- * opens its page (`/overview/<room>`): its devices and entities zone by zone. Panels and people
+ * opens its page (`/overview/<room>`): its entities by device. Panels and people
  * may open it; any room may be controlled from it, as from any dashboard.
  *
  * Its structure comes from `/api/overview`; live state comes over the WebSocket.
@@ -53,38 +53,23 @@ function openRoom(room: OverviewRoom) {
 
 // --- a room's page ----------------------------------------------------------------------------
 
-/** The open room's entities, zone by zone (its devices' zones), each by device. */
-const sections = computed(() => {
+/** The open room's entities, by device. */
+const devices = computed(() => {
   const room = open.value;
   if (!room) return [];
-  const zoneOfDevice = new Map(room.devices.map((d) => [d.id, d.zone]));
   const labelOf = new Map(room.devices.map((d) => [d.id, d.label]));
-  const groups = [
-    ...room.zones.map((z) => ({ id: z.id as string | undefined, title: z.name })),
-    { id: undefined, title: room.zones.length ? 'Elsewhere in the room' : '' },
-  ].map((zone) => {
-    const inZone = room.entities
-      .map((id) => snapshot(id))
-      .filter((s): s is EntitySnapshot => s !== undefined)
-      .filter(
-        (s) => (s.definition.zone?.id ?? zoneOfDevice.get(s.definition.deviceId)) === zone.id,
-      );
-    const devices = new Map<string, EntitySnapshot[]>();
-    for (const s of inZone) {
-      const list = devices.get(s.definition.deviceId) ?? [];
-      list.push(s);
-      devices.set(s.definition.deviceId, list);
-    }
-    return {
-      ...zone,
-      devices: [...devices].map(([id, list]) => ({
-        id,
-        label: labelOf.get(id) ?? id,
-        entities: list.sort((a, b) => a.definition.name.localeCompare(b.definition.name)),
-      })),
-    };
-  });
-  return groups.filter((g) => g.devices.length > 0);
+  const byDevice = new Map<string, EntitySnapshot[]>();
+  for (const s of room.entities.map((id) => snapshot(id))) {
+    if (!s) continue;
+    const list = byDevice.get(s.definition.deviceId) ?? [];
+    list.push(s);
+    byDevice.set(s.definition.deviceId, list);
+  }
+  return [...byDevice].map(([id, list]) => ({
+    id,
+    label: labelOf.get(id) ?? id,
+    entities: list.sort((a, b) => a.definition.name.localeCompare(b.definition.name)),
+  }));
 });
 
 const deviceHealth = (room: OverviewRoom, id: string): Health => {
@@ -155,69 +140,62 @@ const deviceHealth = (room: OverviewRoom, id: string): Health => {
             {{ snapshot(a.entityId)?.definition.name ?? a.name }}
           </button>
         </div>
-        <p v-if="sections.length === 0" class="p-6 text-center text-ink-400">
+        <p v-if="devices.length === 0" class="p-6 text-center text-ink-400">
           Nothing in this room yet. Put devices in it under Admin › Devices.
         </p>
-        <section v-for="section in sections" :key="section.id ?? ''" class="mb-6">
-          <h2
-            v-if="section.title"
-            class="mb-2 text-sm font-semibold uppercase tracking-wide text-ink-400"
+        <div
+          v-else
+          class="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,20rem),1fr))]"
+        >
+          <article
+            v-for="device in devices"
+            :key="device.id"
+            class="rounded-2xl border border-ink-700 bg-ink-850"
           >
-            {{ section.title }}
-          </h2>
-          <div
-            class="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,20rem),1fr))]"
-          >
-            <article
-              v-for="device in section.devices"
-              :key="device.id"
-              class="rounded-2xl border border-ink-700 bg-ink-850"
-            >
-              <header class="flex items-center gap-2 border-b border-ink-700 px-4 py-3">
+            <header class="flex items-center gap-2 border-b border-ink-700 px-4 py-3">
+              <span
+                class="h-2.5 w-2.5 rounded-full"
+                :class="HEALTH[deviceHealth(open, device.id)].dot"
+                :title="HEALTH[deviceHealth(open, device.id)].label"
+              />
+              <span class="min-w-0 flex-1 truncate font-semibold">{{ device.label }}</span>
+              <span class="text-sm text-ink-400">
+                {{ HEALTH[deviceHealth(open, device.id)].label }}
+              </span>
+            </header>
+            <ul class="divide-y divide-ink-800">
+              <li
+                v-for="s in device.entities"
+                :key="s.definition.id"
+                class="flex min-h-12 items-center gap-3 px-4 py-2 text-sm"
+              >
+                <span class="min-w-0 flex-1 truncate">{{ s.definition.name }}</span>
                 <span
-                  class="h-2.5 w-2.5 rounded-full"
-                  :class="HEALTH[deviceHealth(open, device.id)].dot"
-                  :title="HEALTH[deviceHealth(open, device.id)].label"
-                />
-                <span class="min-w-0 flex-1 truncate font-semibold">{{ device.label }}</span>
-                <span class="text-sm text-ink-400">
-                  {{ HEALTH[deviceHealth(open, device.id)].label }}
-                </span>
-              </header>
-              <ul class="divide-y divide-ink-800">
-                <li
-                  v-for="s in device.entities"
-                  :key="s.definition.id"
-                  class="flex min-h-12 items-center gap-3 px-4 py-2 text-sm"
+                  class="shrink-0"
+                  :class="
+                    !s.availability.online
+                      ? 'text-ink-500'
+                      : stateText(s) === 'On'
+                        ? 'text-cue'
+                        : 'text-ink-300'
+                  "
                 >
-                  <span class="min-w-0 flex-1 truncate">{{ s.definition.name }}</span>
-                  <span
-                    class="shrink-0"
-                    :class="
-                      !s.availability.online
-                        ? 'text-ink-500'
-                        : stateText(s) === 'On'
-                          ? 'text-cue'
-                          : 'text-ink-300'
-                    "
-                  >
-                    {{ stateText(s) }}
-                  </span>
-                  <button
-                    v-if="s.definition.capabilities.power || s.definition.capabilities.switch"
-                    type="button"
-                    class="h-10 shrink-0 rounded-lg bg-ink-700 px-3 font-semibold hover:bg-ink-600 disabled:opacity-50"
-                    :disabled="!s.availability.online"
-                    :aria-label="`Turn ${s.definition.name} on or off`"
-                    @click="press(s.definition.id)"
-                  >
-                    {{ stateText(s) === 'On' ? 'Turn off' : 'Turn on' }}
-                  </button>
-                </li>
-              </ul>
-            </article>
-          </div>
-        </section>
+                  {{ stateText(s) }}
+                </span>
+                <button
+                  v-if="s.definition.capabilities.power || s.definition.capabilities.switch"
+                  type="button"
+                  class="h-10 shrink-0 rounded-lg bg-ink-700 px-3 font-semibold hover:bg-ink-600 disabled:opacity-50"
+                  :disabled="!s.availability.online"
+                  :aria-label="`Turn ${s.definition.name} on or off`"
+                  @click="press(s.definition.id)"
+                >
+                  {{ stateText(s) === 'On' ? 'Turn off' : 'Turn on' }}
+                </button>
+              </li>
+            </ul>
+          </article>
+        </div>
       </template>
     </main>
   </div>

@@ -32,7 +32,7 @@ export interface LocalEntityDefinition {
   image?: string;
 }
 
-/** A room or zone as entity definitions carry it: its id and the name to show. */
+/** A room as entity definitions carry it: its id and the name to show. */
 export interface NamedRef {
   id: string;
   name: string;
@@ -50,14 +50,6 @@ export interface Room {
   name: string;
 }
 
-/** An area inside a room ("Stage", "Booth"), in its room's order. */
-export interface Zone {
-  id: string;
-  name: string;
-  /** The room it is in. */
-  room: string;
-}
-
 /**
  * An entity as the server and clients see it. `name` is the name to show: the friendly name an
  * admin gave it (Admin › Entities), else the driver's.
@@ -69,15 +61,12 @@ export interface EntityDefinition extends LocalEntityDefinition {
   driverName?: string;
   /** Its room: its own if an admin set one, else its device's. */
   room?: NamedRef;
-  /** Its zone within that room, likewise. */
-  zone?: NamedRef;
 }
 
-/** What an admin set for one entity, with its room and zone worked out. */
+/** What an admin set for one entity, with its room worked out. */
 export interface EntityLabel {
   name?: string;
   room?: NamedRef;
-  zone?: NamedRef;
 }
 
 /** One row of Admin › Entities: an entity the server knows now, or one with a stored label. */
@@ -92,11 +81,8 @@ export interface EntityListing {
   name?: string;
   /** The room set for this entity itself, overriding its device's. */
   room?: string;
-  /** The zone set for this entity itself (it implies the zone's room). */
-  zone?: string;
-  /** Its device's room and zone, which it has unless it sets its own. */
+  /** Its device's room, which it has unless it sets its own. */
   deviceRoom?: string;
-  deviceZone?: string;
   capabilities: string[];
   /** Whether its device reports it now. Labels stay while a device is offline. */
   reported: boolean;
@@ -107,12 +93,11 @@ export function labelDefinition(
   definition: EntityDefinition,
   label: EntityLabel | undefined,
 ): EntityDefinition {
-  if (!label?.name && !label?.room && !label?.zone) return definition;
+  if (!label?.name && !label?.room) return definition;
   return {
     ...definition,
     ...(label.name ? { name: label.name, driverName: definition.name } : {}),
     ...(label.room ? { room: { id: label.room.id, name: label.room.name } } : {}),
-    ...(label.zone ? { zone: { id: label.zone.id, name: label.zone.name } } : {}),
   };
 }
 

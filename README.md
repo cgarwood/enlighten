@@ -8,7 +8,7 @@ Licensed under the [Apache License 2.0](LICENSE).
 
 > Status: early development. There is a server, six drivers (simulator, Blackmagic Videohub,
 > Blackmagic ATEM, ProPresenter, Allen & Heath dLive, Home Assistant), one fixed operator panel, sign-in with admin and technician roles, wall-panel
-> adoption, and admin pages for devices, rooms and zones, entities (friendly names), variables,
+> adoption, and admin pages for devices, rooms, entities (friendly names), variables,
 > panels and users, with a building overview of every room.
 > Dashboards come next.
 
@@ -48,7 +48,7 @@ dashboards built against them work on the real hardware:
 - "Test Pattern (sim)": ffmpeg's test pattern as a live video source (needs ffmpeg; see
   [Live video](#live-video))
 
-The demo puts them in two rooms, Main room (with Stage and Booth zones) and Kids room; see
+The demo puts them in two rooms, Main room and Kids room; see
 **Admin › Rooms** and the building overview at http://localhost:5173/overview.
 
 A device's profile, in its settings, picks what it simulates. The profiles are in
@@ -75,9 +75,9 @@ and open http://localhost:3000.
   **Adopt panel**, enters the code and names the panel. The tablet stays a panel until an admin
   removes it. A technician can sign in on a panel; signing out returns it to being the panel.
   A panel can have a home room, which picks its first dashboard.
-- **Rooms.** One server can run several rooms. Under **Admin › Rooms** an admin adds rooms, their
-  zones (Stage, Booth) and each room's quick actions for the overview; **Admin › Devices** puts a
-  device in a room or zone, and **Admin › Entities** can put one entity somewhere else. A server
+- **Rooms.** One server can run several rooms. Under **Admin › Rooms** an admin adds rooms
+  and each room's quick actions for the overview; **Admin › Devices** puts a
+  device in a room, and **Admin › Entities** can put one entity somewhere else. A server
   with one room needs none of this.
 - **First run.** Whoever opens a new server first creates its admin account, so do that right after
   starting it. If someone else got there first, `create-admin` below makes you one.
@@ -116,7 +116,7 @@ The site and room names become part of every entity id, which never changes afte
 the names themselves can be changed with `PUT /api/settings`. First-run setup asks for both, so
 the two variables only matter for filling them in beforehand. Here "room" names the server; the
 rooms under Admin › Rooms are separate and can change freely. A database from before rooms
-existed gets one room, named like this, holding its devices and zones.
+existed gets one room, named like this, holding its devices.
 
 ### Finding devices
 

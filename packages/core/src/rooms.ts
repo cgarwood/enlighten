@@ -5,9 +5,8 @@ import type { DeviceHealth, DeviceStatus } from './driver.ts';
 import type { NamedRef, Room } from './entity.ts';
 import type { EntityId } from './ids.ts';
 
-/** A room with its zones in order and its overview's quick actions (entity ids). */
+/** A room with its overview's quick actions (entity ids). */
 export interface RoomInfo extends Room {
-  zones: NamedRef[];
   quickActions: string[];
 }
 
@@ -16,13 +15,11 @@ export interface OverviewRoom {
   /** The room's id; null for the card of what is in no room (or every room, with none). */
   id: string | null;
   name: string;
-  zones: NamedRef[];
   devices: ({
     id: string;
     label: string;
     status: DeviceStatus;
     statusMessage?: string;
-    zone?: string;
   } & DeviceHealth)[];
   /** Its equipment: entities of its devices and those placed in it themselves. */
   entities: EntityId[];

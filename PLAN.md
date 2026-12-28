@@ -20,7 +20,7 @@ Enlighten is a locally hosted control system that lets untrained volunteers run 
 - **Abstract the gear.** Panels bind to named entities (“Pastor mic, level”), not device addresses (“dLive input 3 fader”). Swapping a device means re-pointing an entity, not rebuilding panels.
 - **State is the source of truth.** Every driver pushes state into one store. Panels, automations and integrations all read the same live values.
 - **Safe by default.** Panels are limited to what their role allows, faders have ceilings, and panels can be locked during a service.
-- **Several rooms, one server.** One server can run a whole building. Rooms (and zones inside them) organise devices, entities, dashboards and panels, like Home Assistant’s areas; they are for finding things, not walls, so one room’s panels and scripts can work another room’s equipment, within the usual permissions and the service lock.
+- **Several rooms, one server.** One server can run a whole building. Rooms organise devices, entities, dashboards and panels, like Home Assistant’s areas; they are for finding things, not walls, so one room’s panels and scripts can work another room’s equipment, within the usual permissions and the service lock.
 
 ## Scope and deployment
 
@@ -28,7 +28,7 @@ One server runs one room or several; phase 1 is one main room. A building’s ot
 
 **Deployment model**
 
-- One server per building (or per part of it), with its own devices, dashboards, users and automations. Admin › Rooms lists the rooms and their zones; a device is put in a room or zone, its entities follow it, and an entity can be put somewhere else.
+- One server per building (or per part of it), with its own devices, dashboards, users and automations. Admin › Rooms lists the rooms; a device is put in a room, its entities follow it, and an entity can be put somewhere else.
 - A building overview shows each room’s device health, what is on, running scripts, checklist progress, locked panels and quick actions, and leads into each room.
 - Entity IDs are namespaced (`site/room/device/entity`). The `room` part names the server, not one of its rooms, so moving a device between rooms never changes an id. A second server could still be linked later without a data migration.
 - No redundancy or failover is required.
@@ -86,7 +86,7 @@ Clients never talk to equipment directly: every command passes through the serve
 - A **device** is one piece of equipment with its connection settings (the dLive MixRack, the ATEM).
 - A **driver** knows how to talk to one kind of device and exposes its **entities**.
 - An **entity** is one controllable thing with typed **capabilities**: `level`, `mute`, `power`, `source-select`, `transport`, `trigger`, `now-playing`, `status`.
-- An admin can give an entity a friendly name, so panels show “Pastor mic” instead of “Input 3”. **Rooms** and **zones** inside them group devices and entities: an entity is in its device’s room unless it is given its own. Automations can act on a whole room (“turn off everything with power in the kids’ room”).
+- An admin can give an entity a friendly name, so panels show “Pastor mic” instead of “Input 3”. **Rooms** group devices and entities: an entity is in its device’s room unless it is given its own. Automations can act on a whole room (“turn off everything with power in the kids’ room”).
 - A **scene** captures target states across many entities (“Sunday service”, “All off”) and can be recalled from a panel or an automation.
 
 **State sync**

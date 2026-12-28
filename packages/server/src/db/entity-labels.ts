@@ -1,5 +1,5 @@
 /**
- * Friendly names of entities, and rooms or zones that override their device's, set under
+ * Friendly names of entities, and rooms that override their device's, set under
  * Admin › Entities. Stored by device id and entity key, so they survive a device being renamed,
  * going offline or the config being imported into another server.
  */
@@ -7,30 +7,28 @@ import { and, eq } from 'drizzle-orm';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { SEGMENT_PATTERN, type EntityLabel, type NamedRef } from '@enlighten/core';
 import { devices, entityLabels } from './schema.ts';
-import { LabelError, MAX_NAME_LENGTH, type Db, type Placement, type RoomStore } from './rooms.ts';
+import { LabelError, MAX_NAME_LENGTH, type Db, type RoomStore } from './rooms.ts';
 
 export { LabelError, MAX_NAME_LENGTH } from './rooms.ts';
 
-/** A stored label, by device and entity key, with the ids of its own room and zone. */
+/** A stored label, by device and entity key, with the id of its own room. */
 export interface StoredLabel {
   deviceId: string;
   key: string;
   name?: string;
   room?: string;
-  zone?: string;
 }
 
 /** A change to one entity's label: `null` clears a part, a missing part stays as it is. */
 export interface LabelPatch {
   name?: string | null;
   room?: string | null;
-  zone?: string | null;
 }
 
 /** The key of an entity in a label lookup. */
 export const labelKey = (deviceId: string, key: string) => `${deviceId}/${key}`;
 
-/** The name, room and zone to show for an entity, by device id and key. */
+/** The name and room to show for an entity, by device id and key. */
 export type LabelLookup = (deviceId: string, key: string) => EntityLabel | undefined;
 
 export class EntityLabelStore {
@@ -52,13 +50,11 @@ export class EntityLabelStore {
         key: row.entityKey,
         ...(row.name ? { name: row.name } : {}),
         ...(row.roomId ? { room: row.roomId } : {}),
-        ...(row.zoneId ? { zone: row.zoneId } : {}),
       }));
   }
 
   /**
-   * Set or clear one entity's friendly name, room and zone. A zone implies its room; a room
-   * alone drops a zone of another room. The entity needn't be reported now.
+   * Set or clear one entity's friendly name and room. The entity needn't be reported now.
    */
   set(deviceId: string, key: string, patch: LabelPatch): StoredLabel {
     if (!this.#db.select().from(devices).where(eq(devices.id, deviceId)).get()) {
@@ -74,21 +70,16 @@ export class EntityLabelStore {
       }
       name = trimmed || undefined;
     }
-    const place: Placement = this.#rooms.resolvePlacement(
-      {
-        ...(before?.room ? { room: before.room } : {}),
-        ...(before?.zone ? { zone: before.zone } : {}),
-      },
-      {
-        ...(patch.room !== undefined ? { room: patch.room } : {}),
-        ...(patch.zone !== undefined ? { zone: patch.zone } : {}),
-      },
-    );
+    let room = before?.room;
+    if (patch.room !== undefined) {
+      if (patch.room !== null) this.#rooms.check(patch.room);
+      room = patch.room ?? undefined;
+    }
     const where = and(eq(entityLabels.deviceId, deviceId), eq(entityLabels.entityKey, key));
-    if (!name && !place.room) {
+    if (!name && !room) {
       this.#db.delete(entityLabels).where(where).run();
     } else {
-      const values = { name: name ?? null, roomId: place.room ?? null, zoneId: place.zone ?? null };
+      const values = { name: name ?? null, roomId: room ?? null };
       this.#db
         .insert(entityLabels)
         .values({ deviceId, entityKey: key, ...values })
@@ -102,36 +93,28 @@ export class EntityLabelStore {
       deviceId,
       key,
       ...(name ? { name } : {}),
-      ...(place.room ? { room: place.room } : {}),
-      ...(place.zone ? { zone: place.zone } : {}),
+      ...(room ? { room } : {}),
     };
   }
 
   /**
-   * How every entity is labelled, for the state store: its friendly name, and its own room and
-   * zone or else its device's. `others` places entities of devices that aren't stored (the
+   * How every entity is labelled, for the state store: its friendly name, and its own room
+   * or else its device's. `others` gives the rooms of entities of devices that aren't stored (the
    * server's own scripts and checklists), by {@link labelKey}.
    */
-  lookup(others: ReadonlyMap<string, Placement> = new Map()): LabelLookup {
+  lookup(others: ReadonlyMap<string, string> = new Map()): LabelLookup {
     const roomNames = new Map(this.#rooms.list().map((r): [string, NamedRef] => [r.id, r]));
-    const zoneNames = new Map(this.#rooms.listZones().map((z): [string, NamedRef] => [z.id, z]));
     const labels = new Map(this.list().map((l) => [labelKey(l.deviceId, l.key), l]));
     const placements = this.#rooms.devicePlacements();
-    const named = (place: Placement | undefined) => {
-      const room = place?.room ? roomNames.get(place.room) : undefined;
-      const zone = room && place?.zone ? zoneNames.get(place.zone) : undefined;
-      return {
-        ...(room ? { room: { id: room.id, name: room.name } } : {}),
-        ...(zone ? { zone: { id: zone.id, name: zone.name } } : {}),
-      };
-    };
     return (deviceId, key) => {
       const id = labelKey(deviceId, key);
       const label = labels.get(id);
-      const own = label?.room ? label : undefined;
-      const place = named(own ?? others.get(id) ?? placements.get(deviceId));
-      if (!label?.name && !place.room) return undefined;
-      return { ...(label?.name ? { name: label.name } : {}), ...place };
+      const room = roomNames.get(label?.room ?? others.get(id) ?? placements.get(deviceId) ?? '');
+      if (!label?.name && !room) return undefined;
+      return {
+        ...(label?.name ? { name: label.name } : {}),
+        ...(room ? { room: { id: room.id, name: room.name } } : {}),
+      };
     };
   }
 
@@ -140,15 +123,9 @@ export class EntityLabelStore {
   /** Insert labels for devices the import has, inside its transaction, after the rooms. */
   restore(tx: Db, labels: StoredLabel[], deviceIds: ReadonlySet<string>): void {
     const roomIds = new Set(this.#rooms.list(tx).map((r) => r.id));
-    const zoneRooms = new Map(this.#rooms.listZones(tx).map((z) => [z.id, z.room]));
     for (const label of labels) {
       if (!deviceIds.has(label.deviceId)) continue;
-      const zone = label.zone && zoneRooms.has(label.zone) ? label.zone : null;
-      const room = zone
-        ? zoneRooms.get(zone)!
-        : label.room && roomIds.has(label.room)
-          ? label.room
-          : null;
+      const room = label.room && roomIds.has(label.room) ? label.room : null;
       if (!label.name && !room) continue;
       tx.insert(entityLabels)
         .values({
@@ -156,7 +133,6 @@ export class EntityLabelStore {
           entityKey: label.key,
           name: label.name ?? null,
           roomId: room,
-          zoneId: zone,
         })
         .onConflictDoNothing()
         .run();

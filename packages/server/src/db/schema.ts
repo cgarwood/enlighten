@@ -14,8 +14,6 @@ export const devices = sqliteTable('devices', {
   updatedAt: integer('updated_at').notNull(),
   /** The room it is in; its entities are there too unless they say otherwise. */
   roomId: text('room_id').references(() => rooms.id, { onDelete: 'set null' }),
-  /** Its zone within that room. */
-  zoneId: text('zone_id').references(() => zones.id, { onDelete: 'set null' }),
   /** What powers it, as `<device id>/<entity key>`; see state/power-monitor.ts. */
   poweredBy: text('powered_by', { mode: 'json' }).$type<string[]>().notNull(),
   /** How long it may take to start; null for the default. */
@@ -89,18 +87,8 @@ export const rooms = sqliteTable('rooms', {
   quickActions: text('quick_actions', { mode: 'json' }).$type<string[]>().notNull(),
 });
 
-/** Areas inside a room ("Stage", "Booth"), in their order within it. */
-export const zones = sqliteTable('zones', {
-  id: text('id').primaryKey(),
-  roomId: text('room_id')
-    .notNull()
-    .references(() => rooms.id, { onDelete: 'cascade' }),
-  name: text('name').notNull(),
-  position: integer('position').notNull(),
-});
-
 /**
- * Friendly names of entities, and rooms or zones that override their device's, by device id
+ * Friendly names of entities, and rooms that override their device's, by device id
  * and entity key: entity ids contain the device's id, not its label, so a renamed device keeps
  * them. Kept while the device is offline; removed with the device.
  */
@@ -113,7 +101,6 @@ export const entityLabels = sqliteTable(
     entityKey: text('entity_key').notNull(),
     name: text('name'),
     roomId: text('room_id').references(() => rooms.id, { onDelete: 'set null' }),
-    zoneId: text('zone_id').references(() => zones.id, { onDelete: 'set null' }),
   },
   (table) => [primaryKey({ columns: [table.deviceId, table.entityKey] })],
 );
@@ -298,4 +285,14 @@ export const MIGRATIONS: string[] = [
    ALTER TABLE devices ADD COLUMN may_be_off INTEGER NOT NULL DEFAULT 0;`,
   // What locks each panel, in place of one lock for the whole server.
   `ALTER TABLE panels ADD COLUMN lock TEXT;`,
+  // Rooms are enough: zones go. What was in one stays in its room; an entity whose zone was in
+  // its device's room follows its device again.
+  `UPDATE entity_labels SET room_id = NULL
+     WHERE zone_id IS NOT NULL
+       AND room_id = (SELECT room_id FROM devices WHERE devices.id = entity_labels.device_id);
+   DELETE FROM entity_labels WHERE name IS NULL AND room_id IS NULL;
+   DROP INDEX entity_labels_zone_id;
+   ALTER TABLE entity_labels DROP COLUMN zone_id;
+   ALTER TABLE devices DROP COLUMN zone_id;
+   DROP TABLE zones;`,
 ];

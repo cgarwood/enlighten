@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * A bare admin page: list, add, edit, enable/disable and remove devices, and put each in a room
- * (and zone). The list is grouped by room when there are rooms.
+ * A bare admin page: list, add, edit, enable/disable and remove devices, and put each in a room.
+ * The list is grouped by room when there are rooms.
  */
 import type { DeviceUse } from '@enlighten/core';
 import {
@@ -22,7 +22,7 @@ import DiscoveredDevices from '../components/admin/DiscoveredDevices.vue';
 import { api, type DeviceInfo } from '../lib/api.ts';
 import { useDevices } from '../lib/devices.ts';
 import { live } from '../lib/live.ts';
-import { useRooms, zoneName } from '../lib/rooms.ts';
+import { useRooms } from '../lib/rooms.ts';
 
 const rooms = useRooms();
 const { drivers, devices, loadError, load, statusOf } = useDevices();
@@ -140,7 +140,6 @@ const buttonClass = 'h-11 rounded-lg px-4 font-semibold';
               <span class="block truncate font-semibold">{{ device.label }}</span>
             </button>
             <span class="block truncate text-sm text-ink-400">
-              <template v-if="device.zone">{{ zoneName(rooms.list, device.zone) }} · </template>
               {{ device.driverName }} ·
               <RouterLink
                 :to="{ path: '/admin/entities', query: { device: device.id } }"

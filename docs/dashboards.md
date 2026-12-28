@@ -58,10 +58,9 @@ name, the first of these wins:
 
 Friendly names live in the server's database, not in the config folder, so every dashboard,
 automation progress screen and log uses the same one, and renaming a device keeps them. The same
-page can put an entity in a **room** or **zone** of its own; otherwise it is wherever its device
-is (Admin › Devices). Rooms and their zones (Main room › Stage) are set up under **Admin ›
-Rooms**. The editor's entity pickers list entities by room and zone, and match what is typed
-against friendly names, driver names, rooms and zones. In templates, an entity's `name` is the
+page can put an entity in a **room** of its own; otherwise it is wherever its device is (Admin ›
+Devices). Rooms are set up under **Admin › Rooms**. The editor's entity pickers list entities by
+room, and match what is typed against friendly names, driver names and rooms. In templates, an entity's `name` is the
 name it shows.
 
 ## Rooms and the building overview
@@ -78,7 +77,7 @@ another room's equipment. A server with no rooms works as before.
   devices' health, what is on, scripts running, checklists under way, whether its
   panels are locked, and the room's quick actions (chosen under Admin › Rooms; with more than
   four, the card shows the first three). Tapping a card opens
-  the room: its entities by zone and device, with power and switch toggles. Things that are in no
+  the room: its entities by device, with power and switch toggles. Things that are in no
   room have a card of their own.
 - A button reaches it with `tap: { action: overview }`, or `{ action: overview, room: kids-room }`
   for one room; the overview then has a Back button to the dashboard.
