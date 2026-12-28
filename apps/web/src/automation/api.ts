@@ -96,8 +96,6 @@ export const automationApi = {
     request<{ text: string }>('GET', `${BASE}/history/${encodeURIComponent(id)}${query(file)}`),
 };
 
-export const LOCK_FILE = 'service-lock.yaml';
-
 export const editLink = (
   file: string,
   more: { line?: number | undefined; version?: string } = {},
@@ -125,13 +123,10 @@ actions:
   }
   if (file.startsWith('scripts/')) return `${alias}sequence:\n  - delay: 1s\n`;
   if (file.startsWith('scenes/')) return `name: ${JSON.stringify(title)}\nentities: {}\n`;
-  if (file.startsWith('checklists/')) {
-    return `${alias}sections:
+  return `${alias}sections:
   - title: First
     items:
       - id: first
         title: Something to do
 `;
-  }
-  return '# Panels the service lock applies to, by name, or `all`.\npanels: all\n\n# Entities they may still control.\nallow: []\n';
 }

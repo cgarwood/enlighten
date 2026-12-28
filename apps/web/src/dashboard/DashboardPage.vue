@@ -315,7 +315,11 @@ const standbyButton = computed<ShellButton | undefined>(() => {
   const button = standby.button ?? { title: 'Standby', icon: 'power' };
   return (evaluateBoolean(button.visibility, pageScope) ?? true) ? button : undefined;
 });
-const lockButton = computed(() => screens.canLock.value && dashboard.value?.lock?.button !== false);
+const lockButton = computed(
+  () =>
+    (props.preview ? dashboard.value?.lock !== undefined : screens.canLock.value) &&
+    dashboard.value?.lock?.button !== false,
+);
 
 /** What became of the last shell button's commands. Its screen may be gone, so a notice says. */
 const { pending: pressPending, failure: pressFailure, follow } = useFeedback();
@@ -623,8 +627,9 @@ watch(
     </div>
     <LockScreen
       v-if="lockShown"
-      :dashboard-id="dashboard.id"
       :lock="screens.lockScreen.value"
+      :pin-length="preview ? 4 : (live.panelLock.pinLength ?? 0)"
+      :relock-minutes="live.panelLock.locked ? live.panelLock.relockMinutes : undefined"
       :locked-at="screens.lockedAt.value"
       :logo="logoUrl"
       :name="brandName"

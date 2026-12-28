@@ -1,5 +1,6 @@
 import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import type { DeviceConfig, DeviceSecrets, UserRole } from '@enlighten/core';
+import type { PanelLockConfig } from '../auth/panel-locks.ts';
 
 export const devices = sqliteTable('devices', {
   id: text('id').primaryKey(),
@@ -64,14 +65,16 @@ export const sessions = sqliteTable('sessions', {
 export const panels = sqliteTable('panels', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
-  /** Its earlier names, which dashboards and the service lock may still use. */
+  /** Its earlier names, which dashboards and variables may still use. */
   formerNames: text('former_names', { mode: 'json' }).$type<string[]>().notNull(),
   tokenHash: text('token_hash').notNull().unique(),
   createdAt: integer('created_at').notNull(),
   /** User id of the adopting admin; not a foreign key, so removing the user keeps the panel. */
   adoptedBy: text('adopted_by'),
   lastSeenAt: integer('last_seen_at'),
-  /** Its home room, for organisation (lists, the service lock's `rooms`); not a limit. */
+  /** What locks it, its PIN and how long that opens it; null until an admin chose. */
+  lock: text('lock', { mode: 'json' }).$type<PanelLockConfig>(),
+  /** Its home room, for organisation; not a limit. */
   roomId: text('room_id').references(() => rooms.id, { onDelete: 'set null' }),
 });
 
@@ -293,4 +296,6 @@ export const MIGRATIONS: string[] = [
   `ALTER TABLE devices ADD COLUMN powered_by TEXT NOT NULL DEFAULT '[]';
    ALTER TABLE devices ADD COLUMN startup_seconds INTEGER;
    ALTER TABLE devices ADD COLUMN may_be_off INTEGER NOT NULL DEFAULT 0;`,
+  // What locks each panel, in place of one lock for the whole server.
+  `ALTER TABLE panels ADD COLUMN lock TEXT;`,
 ];

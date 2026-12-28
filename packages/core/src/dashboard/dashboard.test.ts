@@ -9,7 +9,6 @@ import {
   expressionRefs,
   expressionRooms,
   pickBreakpoint,
-  publicDashboard,
   resolveDashboards,
   deviceTable,
   resolveRef,
@@ -385,7 +384,7 @@ describe('resolving dashboards', () => {
     expect(issues).toEqual([]);
   });
 
-  it('resolves the standby and lock screens, keeping the PIN off the public copy', () => {
+  it('resolves the standby and lock screens', () => {
     const { dashboards, issues } = resolveDashboards(
       sources({
         title: 'Main',
@@ -412,8 +411,6 @@ describe('resolving dashboards', () => {
           ],
         },
         lock: {
-          pin: 1234,
-          when: { entity: 'vip1', state: true },
           emergency: { title: 'Lights', tap: { action: 'lock' } },
         },
       }),
@@ -424,16 +421,11 @@ describe('resolving dashboards', () => {
       ['light', 'standby-0', undefined],
       ['preset', 'standby-1', 'About a minute'],
     ]);
-    expect(main.lock).toMatchObject({ pin: '1234', pin_length: 4 });
-    expect(publicDashboard(main).lock).not.toHaveProperty('pin');
-    expect(publicDashboard(main).lock?.pin_length).toBe(4);
+    expect(main.lock).toEqual({ emergency: { title: 'Lights', tap: { action: 'lock' } } });
     expect(main.entities).toContain('demo/main/k3x9/house');
     // A bad reference inside a preset's steps is found like any other.
-    expect(issues).toEqual([
-      expect.objectContaining({
-        severity: 'warning',
-        path: 'standby.widgets[1].steps[0].until.entity',
-      }),
+    expect(issues.map((i) => [i.severity, i.path])).toEqual([
+      ['warning', 'standby.widgets[1].steps[0].until.entity'],
     ]);
   });
 
@@ -443,11 +435,24 @@ describe('resolving dashboards', () => {
         title: 'Main',
         pages: [{ id: 'audio', title: 'Audio', widgets: [] }],
         standby: { idle: 'ten minutes', widgets: [{ type: 'preset', steps: [{}] }] },
-        lock: { pin: '12' },
+        lock: { idle: 'soon' },
       }),
       context,
     );
-    expect(issues.map((i) => i.path)).toEqual(['standby.idle', 'lock.pin']);
+    expect(issues.map((i) => i.path)).toEqual(['standby.idle', 'lock.idle']);
+  });
+
+  it('refuses a PIN: that is the panel’s', () => {
+    const { dashboards, issues } = resolveDashboards(
+      sources({
+        title: 'Main',
+        pages: [{ id: 'audio', title: 'Audio', widgets: [] }],
+        lock: { pin: '1234' },
+      }),
+      context,
+    );
+    expect(dashboards).toEqual([]);
+    expect(issues.map((i) => i.severity)).toEqual(['error']);
   });
 
   it('reads durations', () => {

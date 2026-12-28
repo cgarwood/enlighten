@@ -18,7 +18,6 @@ import { MIGRATIONS } from '../db/schema.ts';
 import { silentLogger } from '../logger.ts';
 import { StateStore } from '../state/store.ts';
 import { AutomationService } from './service.ts';
-import { ServiceLock } from './service-lock.ts';
 import { SystemDevice } from './system-device.ts';
 import { VariableError, VariableService } from './variables.ts';
 
@@ -48,7 +47,6 @@ let dbDir: string;
 let db: ConfigStore;
 let store: StateStore;
 let router: CommandRouter;
-let lock: ServiceLock;
 let variables: VariableService;
 let service: AutomationService | undefined;
 
@@ -82,7 +80,7 @@ function openDb() {
   });
 }
 
-/** The server's side: state store, router (with the lock and variable rules) and services. */
+/** The server's side: state store, router (with the variables' rules) and services. */
 function setup(options: { automations?: boolean } = {}) {
   service?.stop();
   service = undefined;
@@ -96,13 +94,6 @@ function setup(options: { automations?: boolean } = {}) {
   store.updateState('mixer', 'msg', 'text', { value: '' });
   const device = new FakeDevice(store);
   const system = new SystemDevice(store);
-  lock = new ServiceLock({
-    device: system,
-    log: silentLogger,
-    panel: (id) => panels[id],
-    load: () => undefined,
-    save: () => {},
-  });
   variables = new VariableService({
     store: db.variables,
     device: system,
@@ -113,7 +104,7 @@ function setup(options: { automations?: boolean } = {}) {
   router = new CommandRouter({
     store,
     targetFor: (d) => (d === 'mixer' ? device : d === 'enlighten' ? system : undefined),
-    guard: (c, o) => lock.check(c, o) ?? variables.check(c, o),
+    guard: (c, o) => variables.check(c, o),
     timeoutMs: 60_000,
   });
   if (options.automations) {
@@ -121,7 +112,6 @@ function setup(options: { automations?: boolean } = {}) {
       root,
       store,
       device: system,
-      lock,
       execute: (command, origin) => router.execute(command, origin),
       room: () => ({ site: { id: 'demo' }, room: { id: 'main' } }),
       devices: () => [{ id: 'mixer', label: 'Mixer' }],
@@ -299,7 +289,7 @@ describe('variables', () => {
     expect(await allowed('techs', admin)).toBe(true);
     expect(await allowed('admins', tech)).toBe(false);
     expect(await allowed('admins', admin)).toBe(true);
-    // Matched by a former name, as the service lock does.
+    // Matched by a former name.
     expect(await allowed('booth', booth)).toBe(true);
     expect(await allowed('booth', stage)).toBe(false);
     expect(await allowed('booth', tech)).toBe(false);
@@ -318,19 +308,6 @@ describe('variables', () => {
       [v('booth')]: 'Not on this panel',
     });
     expect(variables.readOnlyFor({ kind: 'user', id: 'admin1', name: 'admin1' })).toEqual({});
-  });
-
-  it('stay under the service lock like any entity', async () => {
-    setup();
-    variables.create(WALK_IN);
-    lock.set(true);
-    expect(await send('walk_in', 'switch', 'toggle', {}, booth)).toMatchObject({
-      ok: false,
-      error: { code: 'locked' },
-    });
-    // People are never locked, and automations aren't held.
-    expect((await send('walk_in', 'switch', 'toggle', {}, tech)).ok).toBe(true);
-    expect((await send('walk_in', 'switch', 'toggle', {}, automation)).ok).toBe(true);
   });
 
   it('repair the value when the definition changes', () => {

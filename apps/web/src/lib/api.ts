@@ -12,6 +12,7 @@ import type {
   InstalledModule,
   PairingStatus,
   PanelInfo,
+  PanelLockSettings,
   PendingPairing,
   UserInfo,
   Overview,
@@ -34,6 +35,12 @@ export interface DevicePowerSettings {
   startupSeconds: number | null;
   /** Not reaching it is normal. */
   mayBeOff: boolean;
+}
+
+/** What an admin sets of a panel's lock. */
+export interface PanelLockInput extends PanelLockSettings {
+  /** Left out: as it was. null: none. */
+  pin?: string | null;
 }
 
 export interface DeviceInfo extends DeviceHealth, DevicePowerSettings {
@@ -126,13 +133,15 @@ export const api = {
   pairingStatus: () => request<PairingStatus>('GET', '/api/pairing'),
   pendingPairings: () => request<PendingPairing[]>('GET', '/api/pairings'),
   panels: () => request<PanelInfo[]>('GET', '/api/panels'),
-  adoptPanel: (body: { code: string; name: string }) =>
+  adoptPanel: (body: { code: string; name: string; lock?: PanelLockInput }) =>
     request<PanelInfo>('POST', '/api/panels', body),
   renamePanel: (id: string, name: string) =>
     request<PanelInfo>('PUT', `/api/panels/${id}`, { name }),
   /** Set or clear (null) a panel's home room. */
   setPanelRoom: (id: string, room: string | null) =>
     request<PanelInfo>('PUT', `/api/panels/${id}`, { room }),
+  setPanelLock: (id: string, lock: PanelLockInput) =>
+    request<PanelInfo>('PUT', `/api/panels/${id}`, { lock }),
   removePanel: (id: string) => request<void>('DELETE', `/api/panels/${id}`),
 
   users: () => request<UserInfo[]>('GET', '/api/users'),
@@ -252,9 +261,10 @@ export const api = {
       undefined,
       signal,
     ),
-  /** Resolves if the PIN unlocks the dashboard's lock screen; throws (403) if it doesn't. */
-  unlockDashboard: (id: string, pin: string) =>
-    request<void>('POST', `/api/dashboards/${encodeURIComponent(id)}/unlock`, { pin }),
+  /** Resolves if the PIN opens this panel; throws (403) if it doesn't. */
+  unlockPanel: (pin: string) => request<void>('POST', '/api/panel/unlock', { pin }),
+  /** End what the PIN opened early. */
+  lockPanel: () => request<void>('POST', '/api/panel/lock'),
   dashboardIssues: () =>
     request<{ issues: Issue[]; loadedAt: number }>('GET', '/api/dashboards/issues'),
   automations: () => request<AutomationList>('GET', '/api/automations'),
@@ -272,8 +282,6 @@ export interface AutomationSummary {
 
 export interface AutomationList {
   items: AutomationSummary[];
-  /** The service lock's entity. */
-  lockEntityId: string;
   /** The time zone the server runs time triggers in, e.g. "America/New_York". */
   timeZone: string;
   issues: Issue[];

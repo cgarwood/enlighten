@@ -6,8 +6,7 @@ import type { CommandResult } from '@enlighten/core';
 import { silentLogger } from '../logger.ts';
 import { StateStore } from '../state/store.ts';
 import { AutomationEditor } from './editor.ts';
-import { AutomationService, LOCK_FILE } from './service.ts';
-import { ServiceLock } from './service-lock.ts';
+import { AutomationService } from './service.ts';
 import { SystemDevice } from './system-device.ts';
 
 let root: string;
@@ -31,12 +30,6 @@ function setup() {
     root,
     store,
     device,
-    lock: new ServiceLock({
-      device,
-      load: () => undefined,
-      save: () => {},
-      log: silentLogger,
-    }),
     execute: async (): Promise<CommandResult> => ({ ok: true }),
     room: () => ({ site: { id: 'demo' }, room: { id: 'main' } }),
     devices: () => [{ id: 'k3x9', label: 'Mixer (sim)' }],
@@ -70,7 +63,6 @@ describe('AutomationEditor', () => {
     expect(editor.open(OFF).draft).toMatchObject({ text: off(2), updatedBy: 'ada' });
     expect(editor.files()).toMatchObject([
       { file: OFF, items: ['script.off'], draft: { updatedBy: 'ada' } },
-      { file: 'service-lock.yaml', hash: null },
     ]);
 
     expect(publish(OFF, off(2))).toMatchObject({ ok: true });
@@ -247,7 +239,7 @@ describe('AutomationEditor', () => {
 
     it('has forms only for automations and scripts, and says where YAML won’t parse', () => {
       expect(() => editor.readForm('scenes/a.yaml', 'entities: {}\n')).toThrow(/as YAML/);
-      expect(() => editor.writeForm(LOCK_FILE, {})).toThrow(/as YAML/);
+      expect(() => editor.writeForm('scenes/a.yaml', {})).toThrow(/as YAML/);
       expect(() => editor.readForm(OFF, 'alias: [\n')).toThrow(/line/);
     });
   });

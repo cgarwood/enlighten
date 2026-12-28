@@ -91,7 +91,7 @@ export interface ResolveContext {
   room: string;
   /** Device id or label slug → device id. */
   devices: Record<string, string>;
-  /** Built-in aliases (`service-lock`, `script.room_on`…); `entities.yaml` overrides them. */
+  /** Built-in aliases (`script.room_on`…); `entities.yaml` overrides them. */
   aliases?: Record<string, string>;
   sources?: SourceMap;
   /** The rooms a dashboard's `room:` may name (Admin › Rooms). Unchecked without it. */
@@ -123,15 +123,7 @@ export interface ResolvedPage extends PageConfig {
   nav: boolean;
 }
 
-/**
- * The lock screen as panels get it. `pin` is only on the server's copy: the server strips it
- * (see {@link publicDashboard}) and checks PINs itself.
- */
-export type ResolvedLock = Omit<LockConfig, 'pin'> & {
-  pin?: string | undefined;
-  /** Digits in the PIN, so the keypad knows when to check; null without a PIN. */
-  pin_length: number | null;
-};
+export type ResolvedLock = Omit<LockConfig, 'notes'>;
 
 export type ResolvedHelpTopic = Omit<HelpTopic, 'file' | 'order' | 'icon' | 'tabs'>;
 
@@ -430,18 +422,14 @@ class Resolver {
 
     let lock: ResolvedLock | undefined;
     if (config.lock) {
-      const { pin, notes: _n, ...own } = config.lock;
-      const { pin: _rp, ...rawOwn } = (loaded.value as { lock: Record<string, unknown> }).lock;
+      const { notes: _n, ...own } = config.lock;
+      const {
+        pin: _rp,
+        when: _rw,
+        ...rawOwn
+      } = (loaded.value as { lock: Record<string, unknown> }).lock;
       this.checkValues(rawOwn, ['lock'], checkRef);
-      if (pin === undefined && own.when === undefined) {
-        this.issue('warning', 'lock: without a pin or `when`, nothing can unlock the panel', {
-          node: loaded.value as object,
-          key: 'lock',
-          path: ['lock'],
-        });
-      }
-      const digits = pin === undefined ? undefined : String(pin);
-      lock = { ...own, pin: digits, pin_length: digits?.length ?? null };
+      lock = own;
     }
 
     let room: { id: string; name: string } | undefined;
@@ -770,13 +758,6 @@ function groupByCategory(topics: HelpTopic[]): HelpTopic[] {
     else groups.set(topic.category, [topic]);
   }
   return [...groups.values()].flat();
-}
-
-/** The dashboard as panels may see it: without the lock PIN. */
-export function publicDashboard(dashboard: ResolvedDashboard): ResolvedDashboard {
-  if (!dashboard.lock?.pin) return dashboard;
-  const { pin: _pin, ...lock } = dashboard.lock;
-  return { ...dashboard, lock };
 }
 
 export function resolveDashboards(

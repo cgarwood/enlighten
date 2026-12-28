@@ -1,5 +1,5 @@
 /**
- * Loads automations, scripts, scenes, checklists and the service-lock rules from the config folder, keeps
+ * Loads automations, scripts, scenes and checklists from the config folder, keeps
  * them current as files change, and runs them.
  *
  * ```
@@ -8,7 +8,6 @@
  * scripts/<id>.yaml       scripts (actions, run on request)
  * scenes/<id>.yaml        scenes (target states)
  * checklists/<id>.yaml    checklists (items people tick off)
- * service-lock.yaml       which panels the service lock applies to
  * ```
  *
  * Each one becomes an entity of the built-in Enlighten device: `automation.<id>` (a switch that
@@ -39,7 +38,6 @@ import {
   ChecklistConfig,
   SceneConfig,
   ScriptConfig,
-  ServiceLockFile,
   retryProblems,
   sceneCommands,
   type Action,
@@ -69,7 +67,6 @@ import { whyConditionsFail } from './conditions.ts';
 import { asList, withVars, type EngineContext } from './context.ts';
 import { Routine } from './routine.ts';
 import { isOptionalStep } from './runner.ts';
-import type { ServiceLock } from './service-lock.ts';
 import {
   SYSTEM_DEVICE_ID,
   SYSTEM_DEVICE_LABEL,
@@ -89,9 +86,8 @@ const FOLDERS: Record<ItemKind, string> = {
 };
 /** Items on all a checklist's sections together. */
 const MAX_CHECKLIST_ITEMS = 500;
-export const LOCK_FILE = 'service-lock.yaml';
 /** Folders and files this service reads (help only to check that steps' guides exist); changes elsewhere are the dashboards' business. */
-const WATCHED = [...Object.values(FOLDERS), HELP_DIR, LOCK_FILE, 'entities.yaml', 'entities.yml'];
+const WATCHED = [...Object.values(FOLDERS), HELP_DIR, 'entities.yaml', 'entities.yml'];
 
 type Parsed =
   | { kind: 'automation'; config: AutomationConfig }
@@ -122,7 +118,6 @@ interface Loaded {
   broken: Set<string>;
   aliases: Record<string, string>;
   userAliases: Record<string, string>;
-  lockConfig: z.infer<typeof ServiceLockFile>;
 }
 
 /** An entity as references name it, for completing them while typing. */
@@ -157,7 +152,6 @@ export interface AutomationServiceOptions {
   root: string;
   store: StateStore;
   device: SystemDevice;
-  lock: ServiceLock;
   execute: (command: RawCommand, origin: CommandOrigin) => Promise<CommandResult>;
   room: () => { site: { id: string }; room: { id: string } };
   devices: () => NamedDevice[];
@@ -198,7 +192,6 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
   #userAliases: Record<string, string> = {};
   #table: RefTable | undefined;
   #resolve: (ref: string) => EntityId | undefined = () => undefined;
-  #lockConfig: z.infer<typeof ServiceLockFile> = {};
   #enabled: Record<string, boolean>;
   readonly #ticks: ChecklistTicks;
   #startupListeners = new Set<() => void>();
@@ -351,7 +344,7 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
     return undefined;
   }
 
-  /** Aliases dashboards and automations get for free: `service-lock`, `script.room_on`… */
+  /** Aliases dashboards and automations get for free: `script.room_on`… */
   aliases(): Record<string, string> {
     return this.#aliases;
   }
@@ -423,7 +416,6 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
     const { items } = loaded;
     const issues = [...loaded.issues, ...loaded.kept];
     this.#fileKeys = loaded.fileKeys;
-    this.#lockConfig = loaded.lockConfig;
     this.#aliases = loaded.aliases;
     this.#userAliases = loaded.userAliases;
     this.#buildTable();
@@ -612,16 +604,6 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
       });
     }
 
-    // The service lock's rules.
-    let lockConfig: z.infer<typeof ServiceLockFile> = {};
-    if (fs.isFile(LOCK_FILE)) {
-      const raw = load(LOCK_FILE);
-      const parsed = ServiceLockFile.safeParse(raw ?? {});
-      if (raw !== undefined) raws.set(LOCK_FILE, raw);
-      if (parsed.success) lockConfig = parsed.data;
-      else if (raw !== undefined) zodIssues(parsed.error, raw, LOCK_FILE);
-    }
-
     const aliases = builtInAliases([...items.keys()], this.#options.systemAliases?.() ?? {});
     this.#checkRefs(raws, registry, issues, this.#tableWith({ ...aliases, ...userAliases }));
     this.#checkHelp(items, raws, issue, fs);
@@ -633,7 +615,6 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
       broken: brokenFiles,
       aliases,
       userAliases,
-      lockConfig,
     };
   }
 
@@ -908,18 +889,6 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
   #buildTable(): void {
     this.#table = this.#tableWith({ ...this.#aliases, ...this.#userAliases });
     this.#resolve = refResolver(this.#table);
-    const allow = new Set<string>();
-    for (const ref of this.#lockConfig.allow ?? []) {
-      const id = this.#resolve(ref);
-      if (id) allow.add(id);
-    }
-    const { panels, rooms } = this.#lockConfig;
-    this.#options.lock.setRules({
-      // Rooms alone hold only those rooms' panels.
-      panels: panels ?? (rooms ? [] : 'all'),
-      rooms: new Set(rooms ?? []),
-      allow,
-    });
   }
 
   /** Rooms were added or removed: check what names them again. */
@@ -971,13 +940,13 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
   }
 
   /**
-   * What refers to the device, or to one entity of it: automations, scripts, scenes and the
-   * service lock's rules. `besides` leaves out what one file defines.
+   * What refers to the device, or to one entity of it: automations, scripts and scenes.
+   * `besides` leaves out what one file defines.
    */
   usesOf(
     deviceId: string,
     { key, besides }: { key?: string; besides?: string } = {},
-  ): { kind: ItemKind | 'service-lock'; name: string }[] {
+  ): { kind: ItemKind; name: string }[] {
     const uses = (config: unknown) => {
       let found = false;
       const onRef = (ref: string) => {
@@ -997,12 +966,9 @@ export class AutomationService extends EventEmitter<{ changed: [] }> implements 
       );
       return found;
     };
-    const out: ReturnType<AutomationService['usesOf']> = [...this.#live.values()]
+    return [...this.#live.values()]
       .filter(({ item }) => item.file !== besides && uses(item.parsed.config))
       .map(({ item }) => ({ kind: item.parsed.kind, name: item.name }));
-    if (besides !== LOCK_FILE && uses(this.#lockConfig))
-      out.push({ kind: 'service-lock', name: 'Service lock' });
-    return out;
   }
 
   // ---------- Applying ----------
@@ -1222,9 +1188,9 @@ function yamlIn(fs: DashboardFs, dir: string): string[] {
   });
 }
 
-/** `service-lock`, every item's key and the variables, pointing at the Enlighten device. */
+/** Every item's key and the variables, pointing at the Enlighten device. */
 function builtInAliases(keys: string[], others: Record<string, string>): Record<string, string> {
-  const aliases: Record<string, string> = { 'service-lock': `${SYSTEM_DEVICE_ID}/service-lock` };
+  const aliases: Record<string, string> = {};
   for (const [alias, key] of Object.entries(others)) aliases[alias] = `${SYSTEM_DEVICE_ID}/${key}`;
   for (const key of keys) aliases[key] = `${SYSTEM_DEVICE_ID}/${key}`;
   return aliases;
@@ -1248,7 +1214,7 @@ function locateNode(
 
 /**
  * Visit entity references, templates, device names and room ids in config as written. Rooms
- * are `room` (an item's, a target's) and the service lock's `rooms`, outside actions' `data`.
+ * are `room` (an item's, a target's), outside actions' `data`.
  */
 function walk(
   node: unknown,
@@ -1269,9 +1235,9 @@ function walk(
   for (const [key, value] of Object.entries(node)) {
     // Notes are for people; `{{` in them is no template.
     if (key === 'notes') continue;
-    if ((key === 'room' || key === 'rooms') && !inData && typeof value !== 'object') {
+    if (key === 'room' && !inData && typeof value !== 'object') {
       if (typeof value === 'string' && !value.includes('{{')) onRoom(value, node, key);
-    } else if ((key === 'room' || key === 'rooms') && !inData && Array.isArray(value)) {
+    } else if (key === 'room' && !inData && Array.isArray(value)) {
       value.forEach((room, i) => typeof room === 'string' && onRoom(room, value, i));
     } else if (key === 'entity') {
       if (typeof value === 'string') onRef(value, node, key);
@@ -1285,8 +1251,6 @@ function walk(
     } else if (key === 'entities' && isPlainObject(value)) {
       // A scene's entities.
       for (const ref of Object.keys(value)) onRef(ref, value, ref);
-    } else if (key === 'allow' && Array.isArray(value)) {
-      value.forEach((ref, i) => typeof ref === 'string' && onRef(ref, value, i));
     } else if (typeof value === 'string' && value.includes('{{')) {
       onTemplate(value, node, key);
     } else {

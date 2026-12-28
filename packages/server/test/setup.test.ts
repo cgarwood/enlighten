@@ -30,6 +30,7 @@ const entityIds = () => running.server.state.snapshot('*').map((s) => s.definiti
 describe('first-run setup', () => {
   it('names the site and its first room, in entity ids too, and tells open browsers', async () => {
     expect(await step()).toBe('site');
+    await admin.post('/api/variables', { id: 'walk_in', name: 'Walk-in', type: 'boolean' });
     const before = entityIds();
     expect(before.length).toBeGreaterThan(0);
     expect(before.every((id) => id.startsWith('my-site/main-room/'))).toBe(true);

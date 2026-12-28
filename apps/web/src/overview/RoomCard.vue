@@ -1,14 +1,14 @@
 <script setup lang="ts">
 /**
  * A room at a glance: its devices' health, what is on, what is running, the checklists being
- * worked through, the service lock and its quick actions. A line each, so the card stays small
+ * worked through, whether its panels are locked and its quick actions. A line each, so the card stays small
  * however much the room has; the room's page has the rest. The slot is for more, above the quick
  * actions.
  */
 import { computed } from 'vue';
 import type { EntitySnapshot, OverviewRoom } from '@enlighten/core';
 import { live } from '../lib/live.ts';
-import { HEALTH, LOCK } from './labels.ts';
+import { HEALTH, lockedText } from './labels.ts';
 import { busy, failed, press } from './press.ts';
 import { healthCounts, onNow, pressOf, running, underway } from './summary.ts';
 
@@ -76,11 +76,10 @@ const actions = computed(() => {
       <span class="flex w-full items-center gap-3">
         <span class="min-w-0 flex-1 truncate text-lg font-semibold">{{ room.name }}</span>
         <span
-          v-if="room.lock !== 'off'"
-          class="shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold"
-          :class="LOCK[room.lock].tone"
+          v-if="room.lockedPanels"
+          class="shrink-0 rounded-full bg-live/15 px-2.5 py-1 text-xs font-semibold text-live"
         >
-          {{ LOCK[room.lock].text }}
+          {{ lockedText(room.lockedPanels, room.panels) }}
         </span>
         <span class="text-2xl leading-none text-ink-400" aria-hidden="true">›</span>
       </span>

@@ -103,12 +103,11 @@ standby:
             - title: House lights to full
               do: { action: call, entity: house-lights, call: level.set, params: { value: 1 } }
 
-# The lock screen. It shows while the room's service lock holds this panel (the Lock stage
-# panels switch on the Power page, or automations/service_lock.yaml on Sunday mornings); the
-# server refuses the panel's commands meanwhile, except the emergency button's. The PIN opens
-# this panel until the lock is next turned off. Lock in the rail locks just this panel's screen.
+# What a panel shows while it is locked. What locks it, and its PIN, are the panel's own settings
+# (Admin › Panels): the Lock stage panels switch on the Power page and
+# automations/service_lock.yaml turn on the variable the example's panels can lock by. The server
+# refuses a locked panel's commands, except the emergency button's.
 lock:
-  pin: '1234'
   message: The production team locked this panel at {time}. Ask someone in the booth if you need a change.
   hint: Enter the production PIN
   status:

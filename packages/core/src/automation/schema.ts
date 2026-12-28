@@ -9,7 +9,6 @@
  *   actions
  * - `scripts/<id>.yaml`: a script ({@link ScriptConfig}): actions run on request
  * - `scenes/<id>.yaml`: a scene ({@link SceneConfig}): target states recalled together
- * - `service-lock.yaml`: which panels the service lock applies to ({@link ServiceLockFile})
  *
  * A file holds one item, whose id is the file name unless it gives `id`, or a list of items
  * that each give `id`.
@@ -729,19 +728,3 @@ export const ChecklistConfig = z.strictObject({
     .max(50),
 });
 export type ChecklistConfig = z.infer<typeof ChecklistConfig>;
-
-export const ServiceLockFile = z.strictObject({
-  /** Adopted panels (by name or id) the service lock applies to, or `all` (the default). */
-  panels: z.union([z.literal('all'), z.array(z.string().min(1))]).optional(),
-  /**
-   * Rooms (by id) whose panels it applies to: the panels with that home room (Admin › Panels).
-   * With `panels` too, a panel either names is held; without `panels`, only these rooms'.
-   */
-  rooms: z.array(RoomRef).optional(),
-  /**
-   * Entities locked panels may still control. Entities a dashboard's emergency button uses
-   * are always allowed.
-   */
-  allow: z.array(Ref).optional(),
-});
-export type ServiceLockFile = z.infer<typeof ServiceLockFile>;

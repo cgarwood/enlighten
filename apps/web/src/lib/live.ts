@@ -24,6 +24,7 @@ import {
   type DeviceStatus,
   type EntitySnapshot,
   type NamedId,
+  type PanelLockState,
   type ServerMessage,
 } from '@enlighten/core';
 import { signedOutByServer } from './auth.ts';
@@ -74,8 +75,10 @@ interface LiveState {
   dashboardsVersion: number;
   /** Goes up each time an admin changes friendly names or zones. */
   labelsVersion: number;
-  /** Whether the service lock holds this panel (people are never held). */
-  serviceLock: { locked: boolean; since: number | undefined };
+  /** This panel's lock (a person is never locked). */
+  panelLock: PanelLockState;
+  /** Goes up each time some panel locks or opens. */
+  panelLocksVersion: number;
   /** Entities this panel or person may look at but not change, with why ("Admins only"). */
   readOnly: Map<string, string>;
   /** Goes up each time an admin changes the variables' definitions. */
@@ -94,7 +97,8 @@ const state = reactive<LiveState>({
   failures: new Map(),
   dashboardsVersion: 0,
   labelsVersion: 0,
-  serviceLock: { locked: false, since: undefined },
+  panelLock: { locked: false },
+  panelLocksVersion: 0,
   readOnly: new Map(),
   variablesVersion: 0,
   discoveryVersion: 0,
@@ -266,7 +270,7 @@ function reset(): void {
   state.devices.clear();
   state.pending.clear();
   state.failures.clear();
-  state.serviceLock = { locked: false, since: undefined };
+  state.panelLock = { locked: false };
   state.readOnly.clear();
   telemetry.clear();
 }
@@ -379,7 +383,13 @@ function receive(message: ServerMessage): void {
       state.labelsVersion++;
       return;
     case 'lock':
-      state.serviceLock = { locked: message.locked, since: message.since };
+      {
+        const { type: _type, ...lock } = message;
+        state.panelLock = lock;
+      }
+      return;
+    case 'panel-locks-changed':
+      state.panelLocksVersion++;
       return;
     case 'read-only':
       state.readOnly = new Map(Object.entries(message.entities));

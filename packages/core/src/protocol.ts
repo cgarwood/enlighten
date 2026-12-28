@@ -6,6 +6,7 @@
  * arrival; server messages are typed but trusted.
  */
 import { z } from 'zod';
+import type { PanelLockState } from './auth.ts';
 import type { BrowseResult } from './browse.ts';
 import type { CapabilityType, TelemetryCapabilityType } from './capabilities.ts';
 import type { CommandError } from './commands.ts';
@@ -120,10 +121,12 @@ export type ServerMessage =
    */
   | { type: 'entity-labels-changed' }
   /**
-   * Whether the service lock applies to this connection: sent to panels after `welcome` and
-   * whenever it changes. A locked panel's commands are refused, except for allowed entities.
+   * Whether this panel is locked: sent to panels after `welcome` and whenever it changes. A
+   * locked panel's commands are refused, except its emergency buttons'.
    */
-  | { type: 'lock'; locked: boolean; since?: number }
+  | ({ type: 'lock' } & PanelLockState)
+  /** Some panel locked or opened: pages that show panels' locks refetch. */
+  | { type: 'panel-locks-changed' }
   /**
    * Entities this connection may see but not change, with why ("Admins only"): variables whose
    * change rule leaves it out. Sent after `welcome` when there are any, and whenever the list

@@ -117,7 +117,9 @@ Don't reopen these without the user.
   its own style, turns comments into `notes:`, keeps `!include` links, and leaves files that say
   `editor: false` alone. Changes are drafts until published.
 - Automations follow Home Assistant's YAML, but with `entity` for `entity_id` and Jexl for Jinja.
-- The service lock is enforced by the server. A dashboard's own lock screen only covers the screen.
+- Locks belong to panels, not dashboards or rooms: each panel locks by a variable (or other entity)
+  or never, and the server enforces it. Its PIN opens that panel for a while and never changes the
+  variable. A dashboard's Lock button and `idle` only cover the screen.
 
 ## Working habits
 

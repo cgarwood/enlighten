@@ -33,12 +33,12 @@ error, panels keep showing its last good version until it is fixed.
 
 Config never needs full entity ids. Anywhere an entity is expected, write one of:
 
-| Form         | Example                              | Meaning                                                                                  |
-| ------------ | ------------------------------------ | ---------------------------------------------------------------------------------------- |
-| alias        | `vip1`                               | from `entities.yaml`, or the dashboard's own `entities:`                                 |
-| `device/key` | `dlive-sim/ip-1`                     | the device's label as a slug ("dLive (sim)"), or its id                                  |
-| full id      | `example-church/main-room/k3x9/ip-1` | as the server names it                                                                   |
-| built in     | `service-lock`, `script.room_off`    | the service lock, and every automation, script and scene ([automations](automations.md)) |
+| Form         | Example                              | Meaning                                                                                 |
+| ------------ | ------------------------------------ | --------------------------------------------------------------------------------------- |
+| alias        | `vip1`                               | from `entities.yaml`, or the dashboard's own `entities:`                                |
+| `device/key` | `dlive-sim/ip-1`                     | the device's label as a slug ("dLive (sim)"), or its id                                 |
+| full id      | `example-church/main-room/k3x9/ip-1` | as the server names it                                                                  |
+| built in     | `script.room_off`, `variable.note`   | every automation, script, scene, checklist and variable ([automations](automations.md)) |
 
 Renaming a device doesn't break references: its former names keep working until another device
 takes them. Two devices can't have the same name. A widget whose reference names nothing shows
@@ -75,8 +75,8 @@ another room's equipment. A server with no rooms works as before.
   name, and a panel whose home room is set (Admin › Panels) opens that room's dashboard first.
 - The **building overview** (`/overview`, the Overview link in a technician's menu; an admin's home
   page has the same cards) has a card per room: its
-  devices' health, what is on, scripts running, checklists under way, whether the service lock
-  holds its panels, and the room's quick actions (chosen under Admin › Rooms; with more than
+  devices' health, what is on, scripts running, checklists under way, whether its
+  panels are locked, and the room's quick actions (chosen under Admin › Rooms; with more than
   four, the card shows the first three). Tapping a card opens
   the room: its entities by zone and device, with power and switch toggles. Things that are in no
   room have a card of their own.
@@ -146,23 +146,23 @@ widget gives a `phone:` value, a phone shows widgets in order, 4 columns wide, s
 
 Keys every widget takes:
 
-| Key                         | Notes                                                              |
-| --------------------------- | ------------------------------------------------------------------ |
-| `type`                      | required                                                           |
-| `id`                        | optional, stable; generated from the position if absent            |
-| `entity`                    | the entity its slots use (see each type)                           |
-| `bind`                      | `{ slot: entity }` for slots that use another entity               |
-| `title`, `subtitle`, `icon` | dynamic; title defaults to the entity's name where it makes sense¹ |
-| `color`                     | dynamic; the widget's accent (`--c`), e.g. `$c-audio`              |
-| `background`, `class`       | dynamic; on the widget's card                                      |
-| `style`                     | `{ css-property: dynamic value }` on the widget's card             |
-| `tokens`                    | token overrides for this widget and its children                   |
-| `visibility`                | condition; hidden widgets leave their cell empty                   |
-| `disabled`                  | condition; greyed and untouchable                                  |
-| `confirm`                   | `true` or the question to ask before acting                        |
-| `tap`                       | an action or list of actions, replacing the widget's own           |
-| `lock`                      | `readonly` / `normal`: behaviour under service lock (not used yet) |
-| `at`, `size`                | see Layout                                                         |
+| Key                         | Notes                                                                     |
+| --------------------------- | ------------------------------------------------------------------------- |
+| `type`                      | required                                                                  |
+| `id`                        | optional, stable; generated from the position if absent                   |
+| `entity`                    | the entity its slots use (see each type)                                  |
+| `bind`                      | `{ slot: entity }` for slots that use another entity                      |
+| `title`, `subtitle`, `icon` | dynamic; title defaults to the entity's name where it makes sense¹        |
+| `color`                     | dynamic; the widget's accent (`--c`), e.g. `$c-audio`                     |
+| `background`, `class`       | dynamic; on the widget's card                                             |
+| `style`                     | `{ css-property: dynamic value }` on the widget's card                    |
+| `tokens`                    | token overrides for this widget and its children                          |
+| `visibility`                | condition; hidden widgets leave their cell empty                          |
+| `disabled`                  | condition; greyed and untouchable                                         |
+| `confirm`                   | `true` or the question to ask before acting                               |
+| `tap`                       | an action or list of actions, replacing the widget's own                  |
+| `lock`                      | `readonly` / `normal`: behaviour while the panel is locked (not used yet) |
+| `at`, `size`                | see Layout                                                                |
 
 ¹ Its friendly name if an admin gave it one, else the driver's (see
 [Names people see](#names-people-see)).
@@ -371,7 +371,7 @@ A missing or unknown entity makes a condition false.
 tap: { action: call, entity: vip1, call: mute.set, params: { muted: true } } # capability.action
 tap: { action: navigate, page: music }
 tap: { action: standby } # show the standby screen
-tap: { action: lock } # lock the panel (needs a lock PIN)
+tap: { action: lock } # lock the panel (on a panel with a PIN)
 tap: { action: help, topic: main/power } # open help; without `topic`, at the page's topic
 tap: { action: overview, room: kids-room } # the building overview; `room` opens one room
 tap: { action: none }
@@ -533,10 +533,8 @@ running, the panel follows that run. Prefer this for anything that powers a room
 
 ```yaml
 lock:
-  pin: '1234' # 4–8 digits, in quotes
-  when: { entity: stage-rack, state: false } # also lock the screen while this is true
   idle: 30m # also lock after this long untouched
-  button: true # Lock in the rail (default: true when there is a PIN)
+  button: true # Lock in the rail, on a panel with a PIN (default: true)
   title: Controls are locked
   message: The production team locked this panel at {time}. Ask someone in the booth.
   hint: Enter the production PIN
@@ -551,26 +549,23 @@ lock:
     tap: { action: call, entity: house-lights, call: level.set, params: { value: 1 } }
 ```
 
-The lock screen shows while the room's **service lock** holds this panel: the server then
-refuses the panel's commands, except those of the `emergency` button, and the PIN lets the
-panel off until the lock is next turned off. Which panels the service lock holds and how it is
-switched are in [automations: the service lock](automations.md#the-service-lock). A dashboard
-without `lock:` still shows a plain lock screen, without a keypad, while it is locked.
+The lock screen shows while the **panel is locked**: the server then refuses the panel's
+commands, except those of the `emergency` button. What locks a panel, its PIN and how long that
+opens it are set per panel, under Admin › Panels; see
+[automations: locking panels](automations.md#locking-panels). A dashboard without `lock:` still
+shows a plain lock screen while its panel is locked.
 
-A panel's screen also locks while `when` is true, from the rail's Lock button or a `lock`
-action, or after `idle`. The PIN unlocks it; a lock that came from `when` stays open until `when` turns false
-and true again. A lock from the button or `idle` is remembered by the browser, so reloading the
-tablet doesn't open it. `{time}` in `message` is when this panel locked; `title`, `message`,
-`hint` and `status.text` are dynamic.
+On a panel with a PIN, the screen also locks from the rail's Lock button or a `lock` action, or
+after `idle`. The browser remembers that, so reloading the tablet doesn't open it. Such a lock
+keeps hands off the controls, but the server doesn't refuse that panel's commands. On a panel the
+PIN opened, they hand it back to the panel's own lock instead.
 
-The server checks the PIN (panels never receive it) and allows 10 wrong tries per address every 5
-minutes. Without a PIN only `when` turning false unlocks, and there is no Lock button.
+`{time}` in `message` is when this panel locked; `title`, `message`, `hint` and `status.text` are
+dynamic. The keypad shows only on a panel with a PIN. The server checks the PIN (panels never
+receive it) and allows 10 wrong tries per panel every 5 minutes.
 
 Its top shows the same logo, site and room as the standby screen (standby's `logo`, `name` and
 `room`, or the shell's logo and the server's names).
-
-Only the service lock is enforced by the server. A screen locked by `when`, the Lock button or
-`idle` keeps hands off the controls, but the server doesn't refuse that panel's commands.
 
 ## Help
 
@@ -734,5 +729,4 @@ editor: false
 title: Main Room
 ```
 
-The editor leaves `help/`, `automations/`, `scripts/`, `scenes/` and `service-lock.yaml`
-alone.
+The editor leaves `help/`, `automations/`, `scripts/`, `scenes/` and `checklists/` alone.

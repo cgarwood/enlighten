@@ -14,15 +14,18 @@ import fastifyCookie from '@fastify/cookie';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
+  MAX_RELOCK_MINUTES,
   PASSWORD_MAX_LENGTH,
   UserRoles,
   WEBSOCKET_PATH,
   type AuthStatus,
   type PairingStatus,
   type PanelInfo,
+  type PanelLockInfo,
   type SetupStep,
   type UserInfo,
 } from '@enlighten/core';
+import { PowerSourceRef } from '../db/config-store.ts';
 import type { Logger } from '../logger.ts';
 import { AuthError, SESSION_TTL_MS, type AuthStore } from './auth-store.ts';
 import { PAIRING_TTL_MS, type PairingManager } from './pairing.ts';
@@ -62,11 +65,31 @@ const PasswordBody = z.strictObject({
   currentPassword: z.string().max(PASSWORD_MAX_LENGTH),
   newPassword: z.string(),
 });
-const AdoptBody = z.strictObject({ code: z.string().max(32), name: z.string() });
+const LockBody = z.strictObject({
+  /** What locks it: `<device id>/<entity key>` being in a state; null for never. */
+  when: z
+    .strictObject({ entity: PowerSourceRef, is: z.union([z.boolean(), z.string().max(200)]) })
+    .nullable(),
+  /** Left out: as it was. null: none. */
+  pin: z
+    .string()
+    .regex(/^\d{4,8}$/)
+    .nullable()
+    .optional(),
+  relockMinutes: z.number().int().min(1).max(MAX_RELOCK_MINUTES).nullable().optional(),
+});
+export type PanelLockInput = z.infer<typeof LockBody>;
+
+const AdoptBody = z.strictObject({
+  code: z.string().max(32),
+  name: z.string(),
+  lock: LockBody.optional(),
+});
 const PanelPatchBody = z.strictObject({
   name: z.string().optional(),
   /** Its home room's id, or null for none. */
   room: z.string().nullable().optional(),
+  lock: LockBody.optional(),
 });
 const UserCreateBody = z.strictObject({
   username: z.string(),
@@ -96,6 +119,13 @@ export interface AuthRoutesOptions {
    * panel isn't there.
    */
   placePanel?: (id: string, room: string | null) => void;
+  /** Panels' locks (see panel-locks.ts). */
+  locks?: {
+    info(id: string): PanelLockInfo | undefined;
+    /** Throws an AuthError if a panel (this one, if it is there already) can't be locked so. */
+    validate(input: PanelLockInput, id?: string): void;
+    set(id: string, input: PanelLockInput): void;
+  };
   log: Logger;
 }
 
@@ -357,7 +387,10 @@ export async function registerAuth(app: FastifyInstance, options: AuthRoutesOpti
 
   const panelInfo = (): PanelInfo[] => {
     const connected = connections.connectedPanelIds();
-    return auth.listPanels().map((panel) => ({ ...panel, connected: connected.has(panel.id) }));
+    return auth.listPanels().map((panel) => {
+      const lock = options.locks?.info(panel.id);
+      return { ...panel, connected: connected.has(panel.id), ...(lock ? { lock } : {}) };
+    });
   };
 
   app.get('/api/panels', async () => panelInfo());
@@ -366,10 +399,12 @@ export async function registerAuth(app: FastifyInstance, options: AuthRoutesOpti
     const body = AdoptBody.safeParse(request.body);
     if (!body.success) return badRequest(reply, body.error);
     try {
+      const { lock } = body.data;
+      if (lock) options.locks?.validate(lock);
       const panel = pairing.adopt(body.data.code, body.data.name, userOf(request).user.id);
       log.info(`${userOf(request).user.username} adopted panel "${panel.name}"`);
-      const info: PanelInfo = { ...panel, connected: false };
-      return reply.code(201).send(info);
+      if (lock) options.locks?.set(panel.id, lock);
+      return reply.code(201).send(panelInfo().find((p) => p.id === panel.id));
     } catch (error) {
       return authError(reply, error);
     }
@@ -379,11 +414,14 @@ export async function registerAuth(app: FastifyInstance, options: AuthRoutesOpti
     const body = PanelPatchBody.safeParse(request.body);
     if (!body.success) return badRequest(reply, body.error);
     try {
+      const { lock } = body.data;
+      if (lock) options.locks?.validate(lock, request.params.id);
       if (body.data.name !== undefined) auth.renamePanel(request.params.id, body.data.name);
       if (body.data.room !== undefined) {
         if (!auth.getPanel(request.params.id)) throw new AuthError(404, 'No such panel');
         options.placePanel?.(request.params.id, body.data.room);
       }
+      if (lock) options.locks?.set(request.params.id, lock);
       return panelInfo().find((p) => p.id === request.params.id);
     } catch (error) {
       const status = (error as { statusCode?: unknown }).statusCode;

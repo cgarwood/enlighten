@@ -57,7 +57,7 @@ export interface DeviceHealth {
 
 /** Something in the config that refers to a device, shown before the device is removed. */
 export interface DeviceUse {
-  kind: 'dashboard' | 'automation' | 'script' | 'scene' | 'checklist' | 'service-lock' | 'device';
+  kind: 'dashboard' | 'automation' | 'script' | 'scene' | 'checklist' | 'panel' | 'device';
   name: string;
 }
 

@@ -14,7 +14,6 @@ import { ConfigStore } from '../db/config-store.ts';
 import { silentLogger } from '../logger.ts';
 import { StateStore } from '../state/store.ts';
 import { AutomationService } from './service.ts';
-import { ServiceLock } from './service-lock.ts';
 import { SystemDevice } from './system-device.ts';
 
 const sys = (key: string) => `demo/main/enlighten/${key}`;
@@ -39,7 +38,7 @@ let dbDir: string;
 let db: ConfigStore;
 let store: StateStore;
 let router: CommandRouter;
-let lock: ServiceLock;
+let panelsLocked = false;
 let service: AutomationService | undefined;
 
 const write = (file: string, text: string) => {
@@ -83,25 +82,20 @@ function setup() {
   store.updateState('mixer', 'amp', 'switch', { on: false });
   const device = new FakeDevice(store);
   const system = new SystemDevice(store);
-  lock = new ServiceLock({
-    device: system,
-    log: silentLogger,
-    panel: () => undefined,
-    load: () => undefined,
-    save: () => {},
-    emergencyEntities: () => new Set() as never,
-  });
+  panelsLocked = false;
   router = new CommandRouter({
     store,
     targetFor: (d) => (d === 'mixer' ? device : d === 'enlighten' ? system : undefined),
-    guard: lock.check,
+    guard: (_command, origin) =>
+      panelsLocked && origin.kind === 'client' && origin.actor?.kind === 'panel'
+        ? { ok: false, error: { code: 'locked', message: 'This panel is locked' } }
+        : undefined,
     timeoutMs: 60_000,
   });
   service = new AutomationService({
     root,
     store,
     device: system,
-    lock,
     execute: (command, origin) => router.execute(command, origin),
     room: () => ({ site: { id: 'demo' }, room: { id: 'main' } }),
     devices: () => [{ id: 'mixer', label: 'Mixer' }],
@@ -303,7 +297,7 @@ describe('checklists', () => {
   it('keeps a locked panel from ticking', async () => {
     write('checklists/between.yaml', BETWEEN);
     setup();
-    lock.set(true);
+    panelsLocked = true;
     expect(await send('check', { item: 'batteries' })).toMatchObject({
       ok: false,
       error: { code: 'locked' },

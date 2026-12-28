@@ -233,7 +233,7 @@ describe('accounts and panels', () => {
     expect(
       (await admin.put(`/api/panels/${panel.id}`, { name: 'Booth right' })).body,
     ).toMatchObject({ name: 'Booth right' });
-    // A home room, which the panel's start page and the service lock go by.
+    // A home room, which the panel's start page goes by.
     expect((await admin.put(`/api/panels/${panel.id}`, { room: 'nope' })).status).toBe(404);
     await admin.post('/api/rooms', { name: 'Kids room' });
     expect((await admin.put(`/api/panels/${panel.id}`, { room: 'kids-room' })).body).toMatchObject({
@@ -244,6 +244,35 @@ describe('accounts and panels', () => {
       principal: { kind: 'panel', panel: { room: 'kids-room' } },
     });
     expect((await tablet.get('/api/overview')).status).toBe(200);
+
+    // What locks it is the panel's own, and its PIN opens only it, leaving the variable alone.
+    expect(panels[0]).not.toHaveProperty('lock');
+    const lockBy = (entity: string, more = {}) =>
+      admin.put(`/api/panels/${panel.id}`, { lock: { when: { entity, is: true }, ...more } });
+    expect((await lockBy('enlighten/variable.main_locked')).status).toBe(400);
+    const variable = { id: 'main_locked', name: 'Main locked', type: 'boolean', initial: true };
+    expect((await admin.post('/api/variables', variable)).status).toBe(201);
+    const locked = await lockBy('enlighten/variable.main_locked', { pin: '2468' });
+    expect(locked.body).toMatchObject({ lock: { locked: true, hasPin: true, relockMinutes: 15 } });
+    expect(JSON.stringify(locked.body)).not.toContain('2468');
+    await socket.waitFor((m) => m.type === 'lock' && m.locked);
+    expect((await admin.get('/api/variables/main_locked/usage')).body).toEqual([
+      { kind: 'panel', name: 'Booth right' },
+    ]);
+    expect((await tablet.post('/api/panel/unlock', { pin: '1111' })).status).toBe(403);
+    expect((await admin.post('/api/panel/unlock', { pin: '2468' })).status).toBe(400);
+    expect((await tablet.post('/api/panel/unlock', { pin: '2468' })).status).toBe(204);
+    await socket.waitFor((m) => m.type === 'lock' && typeof m.openUntil === 'number');
+    expect((await admin.get('/api/variables')).body).toMatchObject([{ value: true }]);
+    // Changing the time or the variable's id keeps the PIN and the lock.
+    await admin.put('/api/variables/main_locked', { ...variable, id: 'panels_locked' });
+    const longer = await lockBy('enlighten/variable.main_locked', { relockMinutes: 60 });
+    expect(longer.body).toMatchObject({ lock: { hasPin: true, relockMinutes: 60 } });
+    expect((await tablet.post('/api/panel/lock')).status).toBe(204);
+    const listed = (await admin.get('/api/panels')).body as PanelInfo[];
+    expect(listed[0]!.lock).toMatchObject({ locked: true });
+    expect(listed[0]!.lock).not.toHaveProperty('unreadable');
+
     expect((await admin.delete(`/api/panels/${panel.id}`)).status).toBe(204);
     expect((await socket.closed).code).toBe(CLOSE_UNAUTHORIZED);
     expect(((await tablet.get('/api/auth/status')).body as AuthStatus).principal).toBeNull();

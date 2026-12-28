@@ -13,6 +13,7 @@ import {
   type Availability,
   type EntityId,
   type EntitySnapshot,
+  type PanelLockState,
   type ServerMessage,
   type TelemetryFrame,
 } from '@enlighten/core';
@@ -40,8 +41,8 @@ export interface SessionOptions {
   room: () => { site: { id: string; name: string }; room: { id: string; name: string } };
   /** The version of the dashboards and automations, for the welcome message. */
   configVersion: string;
-  /** Whether the service lock holds this connection; panels are told after `welcome`. */
-  lockState?: (actor: Actor | undefined) => { locked: boolean; since?: number };
+  /** Whether this connection's panel is locked; panels are told after `welcome`. */
+  lockState?: (actor: Actor | undefined) => PanelLockState;
   /** Entities this connection may not change, with why; sent after `welcome` if any. */
   readOnly?: () => Record<EntityId, string>;
 }
@@ -107,7 +108,7 @@ export class ClientSession {
     this.#send({ type: 'read-only', entities });
   }
 
-  /** Tell a panel whether the service lock holds it, if that changed. */
+  /** Tell a panel whether it is locked, if that changed. */
   refreshLock(): void {
     if (!this.#lockState || this.#actor?.kind !== 'panel') return;
     const state = this.#lockState(this.#actor);

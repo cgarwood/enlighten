@@ -62,7 +62,7 @@ const USE_KINDS: Record<DeviceUse['kind'], string> = {
   script: 'script',
   scene: 'scene',
   checklist: 'checklist',
-  'service-lock': 'rules',
+  panel: 'panel it locks',
   device: 'device it powers',
 };
 

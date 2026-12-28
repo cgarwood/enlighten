@@ -1,4 +1,4 @@
-/** How a device's health and the service lock are shown on the overviews. */
+/** How a device's health and locked panels are shown on the overviews. */
 import type { Health } from './summary.ts';
 
 export const HEALTH: Record<Health, { label: string; dot: string }> = {
@@ -10,8 +10,8 @@ export const HEALTH: Record<Health, { label: string; dot: string }> = {
   disabled: { label: 'Disabled', dot: 'bg-ink-600' },
 };
 
-export const LOCK = {
-  off: { text: 'Unlocked', tone: 'bg-ink-700 text-ink-300' },
-  held: { text: 'Service lock on', tone: 'bg-live/15 text-live' },
-  free: { text: 'Lock on elsewhere', tone: 'bg-pending/15 text-pending' },
-} as const;
+/** "Panels locked", or how many when it isn't all of them. */
+export function lockedText(locked: number, panels: number): string {
+  if (locked === panels) return panels === 1 ? 'Panel locked' : 'Panels locked';
+  return `${locked} of ${panels} panels locked`;
+}

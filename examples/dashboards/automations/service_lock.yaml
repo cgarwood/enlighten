@@ -1,4 +1,5 @@
-# Lock the stage panels for the Sunday service and unlock them afterwards. A file can hold a
+# Lock the stage panels for the Sunday service and unlock them afterwards: those set to lock
+# by this variable under Admin › Panels. A file can hold a
 # list of automations, each with an id.
 - id: service_lock_on
   alias: Lock panels for the service
@@ -8,7 +9,7 @@
       weekday: sun
   actions:
     - action: switch.set
-      target: { entity: service-lock }
+      target: { entity: variable.panels_locked }
       data: { on: true }
 
 - id: service_lock_off
@@ -19,5 +20,5 @@
       weekday: sun
   actions:
     - action: switch.set
-      target: { entity: service-lock }
+      target: { entity: variable.panels_locked }
       data: { on: false }

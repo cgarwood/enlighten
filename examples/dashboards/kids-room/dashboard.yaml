@@ -105,9 +105,8 @@ standby:
             - title: House lights to full
               do: { action: call, entity: house-lights, call: level.set, params: { value: 1 } }
 
-# The service lock (Power page, or the 9:55 automation) locks this panel too; the PIN opens it.
+# What a panel shows while it is locked; what locks it, and its PIN, are set in Admin › Panels.
 lock:
-  pin: '1234'
   message: >-
     A leader locked this panel at {time} so the show can run without surprises. Ask a Kids team
     leader if you need a change.

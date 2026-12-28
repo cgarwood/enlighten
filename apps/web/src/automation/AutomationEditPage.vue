@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Edits one automation, script or scene file (or the service lock's rules) as YAML, and
+ * Edits one automation, script or scene file as YAML, and
  * automations and scripts also with forms. Both edit the same draft: the forms write the whole
  * file in the editor's style, with comments as `notes:`. What is typed is kept on the server as a
  * draft and checked as you go; nothing changes in the room until it is published. `?file=` names
@@ -16,14 +16,7 @@ import ModuleActionField from '../editor/fields/ModuleActionField.vue';
 import '../editor/editor.css';
 import { dateTime } from '../lib/format.ts';
 import { editorApi, type EntityInfo } from '../editor/api.ts';
-import {
-  automationApi,
-  LOCK_FILE,
-  template,
-  type FormFile,
-  type OpenFile,
-  type RefInfo,
-} from './api.ts';
+import { automationApi, template, type FormFile, type OpenFile, type RefInfo } from './api.ts';
 import AutomationForm from './form/AutomationForm.vue';
 import { provideForm } from './form/context.ts';
 import './form/form.css';
@@ -168,7 +161,7 @@ onMounted(async () => {
     if (version) await openVersion(version);
     else if (published.value === null && !opened.value?.draft) {
       const start = template(file, title ?? '');
-      // Keep a new one at once; the lock's rules only once something is typed.
+      // Keep a new one at once.
       if (title) typed(start);
       else text.value = start;
       editor.value?.setText(start);
@@ -439,7 +432,7 @@ const USE_LABEL: Record<DeviceUse['kind'], string> = {
   script: 'Script',
   scene: 'Scene',
   checklist: 'Checklist',
-  'service-lock': '',
+  panel: 'Panel',
   device: 'Device',
 };
 const status = computed(() => {
@@ -498,7 +491,7 @@ const button =
           Versions
         </button>
         <button
-          v-if="opened?.hash && file !== LOCK_FILE"
+          v-if="opened?.hash"
           type="button"
           :class="[button, 'text-live']"
           :disabled="busy"

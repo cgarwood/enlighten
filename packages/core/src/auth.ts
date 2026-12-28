@@ -24,7 +24,7 @@ export interface UserInfo {
   updatedAt: number;
 }
 
-/** What dashboards' `access` and the service lock's `panels` go by. */
+/** What dashboards' `access` and variables' `panels` go by. */
 export interface PanelIdentity {
   id: string;
   name: string;
@@ -42,6 +42,46 @@ export function listsPanel(list: 'all' | string[], panel: PanelIdentity): boolea
   );
 }
 
+/** What locks a panel: a variable, or another entity, being in this state. */
+export interface PanelLockWhen {
+  /** `<device id>/<entity key>`, e.g. `enlighten/variable.panels_locked`. */
+  entity: string;
+  /** On or off for a switch or something with power; the option's id for a choice. */
+  is: boolean | string;
+}
+
+export interface PanelLockSettings {
+  /** null: it never locks. */
+  when: PanelLockWhen | null;
+  /** How long its PIN opens it; null for until it would next lock. */
+  relockMinutes: number | null;
+}
+export const DEFAULT_RELOCK_MINUTES = 15;
+export const MAX_RELOCK_MINUTES = 24 * 60;
+
+/** A panel's lock as admins see it. The PIN itself is never sent. */
+export interface PanelLockInfo extends PanelLockSettings {
+  hasPin: boolean;
+  locked: boolean;
+  /** Its PIN opened it: until then, or null for until it would next lock. */
+  openUntil?: number | null;
+  /** What locks it can't be read now, so it stays as it was. */
+  unreadable?: true;
+}
+
+/** A panel's lock as the panel itself is told. */
+export interface PanelLockState {
+  /** The server refuses its commands, except its emergency buttons'. */
+  locked: boolean;
+  /** When it locked. */
+  since?: number;
+  /** See {@link PanelLockInfo}. */
+  openUntil?: number | null;
+  /** How many digits its PIN has, if it has one, and how long that opens it. */
+  pinLength?: number;
+  relockMinutes?: number | null;
+}
+
 /** An adopted wall panel (tablet or kiosk). */
 export interface PanelInfo extends PanelIdentity {
   createdAt: number;
@@ -50,6 +90,8 @@ export interface PanelInfo extends PanelIdentity {
   lastSeenAt?: number;
   /** Whether it has a live connection right now. */
   connected: boolean;
+  /** Absent until an admin has chosen what locks it, or that nothing does. */
+  lock?: PanelLockInfo;
 }
 
 /** A tablet waiting to be adopted. The code is shown only on the tablet itself. */

@@ -1,15 +1,18 @@
 <script setup lang="ts">
 /**
- * Adopt wall panels by the code they show, rename or remove them, and give each a home room:
- * the room it opens a dashboard for, and the one `service-lock.yaml`'s `rooms` counts it in.
+ * Adopt wall panels by the code they show, rename or remove them, choose what locks each, and
+ * give each a home room: the room it opens a dashboard for.
  */
 import type { PanelInfo, PendingPairing } from '@enlighten/core';
-import { onMounted, onUnmounted, ref } from 'vue';
+import { onMounted, onUnmounted, ref, watch } from 'vue';
+import PanelLock from '../components/admin/PanelLock.vue';
 import RoomZoneSelect from '../components/admin/RoomZoneSelect.vue';
 import AppDialog from '../components/ui/AppDialog.vue';
 import TextField from '../components/ui/TextField.vue';
-import { ApiError, api } from '../lib/api.ts';
+import { ApiError, api, type PanelLockInput } from '../lib/api.ts';
 import { describeUserAgent, timeAgo } from '../lib/format.ts';
+import { live } from '../lib/live.ts';
+import { findLockSource, loadLockSources, type LockSource } from '../lib/panel-lock.ts';
 import { useRooms } from '../lib/rooms.ts';
 
 const rooms = useRooms();
@@ -32,6 +35,8 @@ const panels = ref<PanelInfo[]>([]);
 const pending = ref<PendingPairing[]>([]);
 const loadError = ref<string>();
 const now = ref(Date.now());
+/** To name what locks a panel. */
+const sources = ref<LockSource[]>([]);
 
 async function load() {
   try {
@@ -50,6 +55,12 @@ onMounted(() => {
   timer = window.setInterval(load, REFRESH_MS);
 });
 onUnmounted(() => window.clearInterval(timer));
+watch(() => live.panelLocksVersion, load);
+async function loadNames() {
+  // Without the names, the list shows references.
+  sources.value = await loadLockSources().catch(() => []);
+}
+watch(() => live.labelsVersion, loadNames, { immediate: true });
 
 const buttonClass = 'h-11 rounded-lg px-4 font-semibold';
 
@@ -58,6 +69,7 @@ const buttonClass = 'h-11 rounded-lg px-4 font-semibold';
 const adopting = ref(false);
 const code = ref('');
 const name = ref('');
+const lock = ref<PanelLockInput>();
 const errors = ref<Record<string, string>>({});
 const formError = ref<string>();
 const busy = ref(false);
@@ -65,19 +77,21 @@ const busy = ref(false);
 function startAdopt() {
   code.value = '';
   name.value = '';
+  lock.value = undefined;
   errors.value = {};
   formError.value = undefined;
   adopting.value = true;
 }
 
 async function adopt() {
+  if (!lock.value) return;
   busy.value = true;
   errors.value = {};
   formError.value = undefined;
   try {
-    await api.adoptPanel({ code: code.value, name: name.value });
+    await api.adoptPanel({ code: code.value, name: name.value, lock: lock.value });
     adopting.value = false;
-    await load();
+    await Promise.all([load(), loadNames()]);
   } catch (error) {
     if (error instanceof ApiError) errors.value = error.fields;
     formError.value = error instanceof Error ? error.message : String(error);
@@ -107,6 +121,50 @@ async function rename() {
   } catch (error) {
     renameError.value =
       error instanceof ApiError ? (error.fields.name ?? error.message) : String(error);
+  }
+}
+
+// --- lock -----------------------------------------------------------------------------------
+
+/** What locks a panel, in words. */
+function lockedBy(panel: PanelInfo): string {
+  const info = panel.lock;
+  if (!info) return 'Lock not set: it never locks until you choose';
+  if (!info.when) return 'Never locks';
+  const { entity, is } = info.when;
+  const name = findLockSource(sources.value, entity)?.name ?? entity;
+  return `Locks when ${name} is ${typeof is === 'string' ? is : is ? 'on' : 'off'}`;
+}
+function openText(until: number | null): string {
+  if (until === null) return 'Opened with the PIN';
+  const time = new Date(until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return `Opened until ${time}`;
+}
+
+const lockOf = ref<PanelInfo>();
+const editedLock = ref<PanelLockInput>();
+const lockErrors = ref<Record<string, string>>({});
+const lockError = ref<string>();
+function startLock(panel: PanelInfo) {
+  lockOf.value = panel;
+  editedLock.value = panel.lock && {
+    when: panel.lock.when,
+    relockMinutes: panel.lock.relockMinutes,
+  };
+  lockErrors.value = {};
+  lockError.value = undefined;
+}
+async function saveLock() {
+  if (!lockOf.value || !editedLock.value) return;
+  lockErrors.value = {};
+  lockError.value = undefined;
+  try {
+    await api.setPanelLock(lockOf.value.id, editedLock.value);
+    lockOf.value = undefined;
+    await Promise.all([load(), loadNames()]);
+  } catch (error) {
+    if (error instanceof ApiError) lockErrors.value = error.fields;
+    lockError.value = error instanceof Error ? error.message : String(error);
   }
 }
 
@@ -161,8 +219,12 @@ async function remove() {
       <li v-if="panels.length === 0" class="p-6 text-center text-ink-400">
         No panels yet. Open Enlighten on a tablet and choose “Pair this screen”.
       </li>
-      <li v-for="panel in panels" :key="panel.id" class="flex items-center gap-4 p-4">
-        <div class="min-w-0 flex-1">
+      <li
+        v-for="panel in panels"
+        :key="panel.id"
+        class="flex flex-wrap items-center gap-x-4 gap-y-2 p-4"
+      >
+        <div class="min-w-60 flex-1">
           <span class="block truncate font-semibold">{{ panel.name }}</span>
           <span class="block truncate text-sm text-ink-400">
             <template v-if="panel.connected">Connected now</template>
@@ -171,6 +233,29 @@ async function remove() {
             </template>
             <template v-else>Never connected</template>
             · adopted {{ new Date(panel.createdAt).toLocaleDateString() }}
+          </span>
+          <span class="mt-1 flex flex-wrap items-center gap-2">
+            <span
+              class="text-sm"
+              :class="!panel.lock || panel.lock.unreadable ? 'text-pending' : 'text-ink-400'"
+            >
+              {{ lockedBy(panel) }}
+              <template v-if="panel.lock?.unreadable">
+                (can’t be read now, so it stays {{ panel.lock.locked ? 'locked' : 'as it was' }})
+              </template>
+            </span>
+            <span
+              v-if="panel.lock?.locked"
+              class="rounded-full bg-live/15 px-2.5 py-1 text-xs font-semibold text-live"
+            >
+              Locked
+            </span>
+            <span
+              v-else-if="panel.lock?.openUntil !== undefined"
+              class="rounded-full bg-pending/15 px-2.5 py-1 text-xs font-semibold text-pending"
+            >
+              {{ openText(panel.lock.openUntil) }}
+            </span>
           </span>
         </div>
         <span
@@ -189,6 +274,13 @@ async function remove() {
           class="w-40 shrink-0"
           @change="setRoom(panel, $event.room)"
         />
+        <button
+          type="button"
+          class="h-11 rounded-lg px-3 text-sm text-ink-300 hover:bg-ink-700 hover:text-ink-100"
+          @click="startLock(panel)"
+        >
+          Lock settings
+        </button>
         <button
           type="button"
           class="h-11 rounded-lg px-3 text-sm text-ink-300 hover:bg-ink-700 hover:text-ink-100"
@@ -229,6 +321,7 @@ async function remove() {
           :error="errors.name"
           required
         />
+        <PanelLock v-model="lock" :errors="errors" />
         <p v-if="formError && !Object.keys(errors).length" class="text-sm text-live">
           {{ formError }}
         </p>
@@ -239,7 +332,7 @@ async function remove() {
           <button
             type="submit"
             :class="[buttonClass, 'bg-accent text-ink-950 disabled:opacity-50']"
-            :disabled="busy"
+            :disabled="busy || !lock"
           >
             Adopt
           </button>
@@ -250,7 +343,7 @@ async function remove() {
     <AppDialog
       :open="renaming !== undefined"
       :title="`Rename ${renaming?.name}`"
-      description="Dashboards and the service lock that list the old name still include it."
+      description="Dashboards that list the old name still include it."
       @update:open="(value: boolean) => !value && (renaming = undefined)"
     >
       <form class="flex flex-col gap-4" @submit.prevent="rename">
@@ -260,6 +353,30 @@ async function remove() {
             Cancel
           </button>
           <button type="submit" :class="[buttonClass, 'bg-accent text-ink-950']">Save</button>
+        </div>
+      </form>
+    </AppDialog>
+
+    <AppDialog
+      :open="lockOf !== undefined"
+      :title="`Lock of ${lockOf?.name}`"
+      description="While it is locked, nothing on it works except its emergency button. People who sign in are never locked."
+      @update:open="(value: boolean) => !value && (lockOf = undefined)"
+    >
+      <form class="flex flex-col gap-4" @submit.prevent="saveLock">
+        <PanelLock v-model="editedLock" :has-pin="lockOf?.lock?.hasPin" :errors="lockErrors" />
+        <p v-if="lockError" class="text-sm text-live" role="alert">{{ lockError }}</p>
+        <div class="mt-2 flex justify-end gap-2">
+          <button type="button" :class="[buttonClass, 'bg-ink-700']" @click="lockOf = undefined">
+            Cancel
+          </button>
+          <button
+            type="submit"
+            :class="[buttonClass, 'bg-accent text-ink-950 disabled:opacity-50']"
+            :disabled="!editedLock"
+          >
+            Save
+          </button>
         </div>
       </form>
     </AppDialog>

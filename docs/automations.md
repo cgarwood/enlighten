@@ -1,4 +1,4 @@
-# Automations, scripts, scenes, checklists and the service lock
+# Automations, scripts, scenes, checklists and locking panels
 
 Automations make the room do things by itself: power up at 7:00 on Sundays, lock the stage
 panels at 9:55, warn the booth when the rack runs hot. Scripts are sequences a panel button
@@ -14,7 +14,6 @@ data/dashboards/              the config folder (ENLIGHTEN_DASHBOARDS)
   scripts/<id>.yaml           scripts
   scenes/<id>.yaml            scenes
   checklists/<id>.yaml        checklists
-  service-lock.yaml           which panels the service lock applies to
 ```
 
 A file holds one item, whose id is the file name (`scripts/room_off.yaml` is `room_off`), or a
@@ -27,8 +26,7 @@ version until they are fixed, so a typo saved on a Sunday morning doesn't cancel
 ### Editing in the browser
 
 The **Automations** page also edits these files, so nobody needs access to the server: **Edit**
-on an item, **Edit its rules** for the service lock, or **New automation**, **script**, **scene** or
-**checklist**. It is a text editor for the same YAML, comments included. It suggests entities,
+on an item, or **New automation**, **script**, **scene** or **checklist**. It is a text editor for the same YAML, comments included. It suggests entities,
 actions, and trigger and condition types as you type, and marks problems on their lines.
 
 What you type is kept as a draft that changes nothing in the room until you **Publish**. A file
@@ -38,8 +36,8 @@ running. The last 50 publishes are kept (**Versions**, or **History** on the pag
 old one puts its text in the editor, also for a file that was deleted. Drafts and history live in
 `.drafts/automations/` and `.history/automations/` in the config folder.
 
-Automations and scripts also open as a **form** (scenes, checklists and the service lock's
-rules stay YAML). **Form** and **YAML** at the top switch between the two on the same draft. The form lists
+Automations and scripts also open as a **form** (scenes and checklists
+stay YAML). **Form** and **YAML** at the top switch between the two on the same draft. The form lists
 triggers, conditions and steps as cards: tap one to unfold it, drag its handle or use the arrows
 to move it, and add each kind from the menu under its list. Steps inside `if`, `choose`, `repeat`,
 `parallel` and groups are cards of their own. A command step picks the entity, then one of its
@@ -65,7 +63,6 @@ use it like any other entity, by name:
 
 | Entity            | Capabilities    | Use                                                                                   |
 | ----------------- | --------------- | ------------------------------------------------------------------------------------- |
-| `service-lock`    | `switch`        | The room's service lock (see [below](#the-service-lock)).                             |
 | `automation.<id>` | `switch`, `run` | `switch`: whether it is on. `run.start` runs its actions now; `run.stop` stops it.    |
 | `script.<id>`     | `run`           | `run.start`, `run.stop`.                                                              |
 | `scene.<id>`      | `trigger`       | `trigger.fire` recalls it.                                                            |
@@ -73,7 +70,7 @@ use it like any other entity, by name:
 | `variable.<id>`   | by its type     | A value the server keeps, defined under Admin › Variables (see [below](#variables)).  |
 
 These names work everywhere an entity reference does, with no alias needed: in dashboards
-(`entity: script.room_off`), in templates (`state('service-lock')`) and in automations. The
+(`entity: script.room_off`), in templates (`state('variable.attendance')`) and in automations. The
 long form is `enlighten/script.room_off`.
 
 A `run` state says how the routine is doing: `state` is `idle` (never run), `running`, `done`,
@@ -101,7 +98,7 @@ From a dashboard:
   title: Service defaults
   confirm: true
 - type: toggle
-  entity: service-lock
+  entity: variable.panels_locked # see "Locking panels"
   title: Lock stage panels
 ```
 
@@ -458,8 +455,8 @@ top-level steps, not steps inside `if`, `parallel` and the like.
 
 Starting such a script from a panel, with a preset or any button, opens its list. While a step
 waits, every panel whose dashboard uses the script says so, and a tap opens the list there. The
-list says which panel or person ticked a step. Panels held by the service lock can't tick steps
-unless the script is in its `allow` list. A server restart ends a run: start it again.
+list says which panel or person ticked a step. A [locked panel](#locking-panels) can't tick
+steps. A server restart ends a run: start it again.
 
 When a smart plug takes over the job, replace the manual step with its `switch.set`.
 
@@ -559,8 +556,7 @@ Automations can clear a list, and react when it is complete:
 
 The ticks live in the server's database, by the checklist's id and each item's id. An item whose
 `id` leaves the file loses its tick, and so does a checklist whose file is deleted or renamed: a
-renamed file starts fresh. Panels held by the service lock can't tick items unless the checklist
-is in its `allow` list.
+renamed file starts fresh. A [locked panel](#locking-panels) can't tick items.
 
 ## Variables
 
@@ -650,11 +646,11 @@ the reason. Numbers are rounded to the step.
 
 **Who may change it** from a panel or an account is part of each variable: anyone (the
 default), technicians (anyone signed in: technicians and admins), admins only, or a list of
-panels (by name, former name or id, as in `service-lock.yaml`; signed-in admins may too). The
+panels (by name, former name or id; signed-in admins may too). The
 server enforces it: a command from anyone else is refused with the error `not_allowed`
 ("Only admins can change Service type"), and their panels show the widget greyed out with the
-reason. Automations and scripts can always change variables. The service lock applies to them
-as to any entity.
+reason. Automations and scripts can always change variables. A [locked panel](#locking-panels)
+can't change any of them.
 
 **Changing a definition** keeps the value where it still fits: a number is clamped into a new
 range, text is cut to a new length, a date and time becomes its date when the time is
@@ -669,46 +665,43 @@ server needs its variables too: export and import the configuration, or add them
 References to variables that don't exist are reported like any unknown entity. In demo mode
 (`pnpm dev`) the server adds the example room's variables.
 
-## The service lock
+## Locking panels
 
-While the service lock is on, the panels it applies to can't change anything: the server
-refuses their commands (error `locked`) and they show their lock screen. Each dashboard's
-emergency button (the lock screen's press-and-hold) keeps working, and so do the entities in
-`allow`. People who sign in, technicians and admins, are never locked: they can change
-anything, including turning the lock off. Automations aren't locked either.
+What locks a panel is the panel's own setting, whatever dashboard it shows: **Admin › Panels ›
+Lock settings**. Choose **Never** (for a panel only the crew can reach), or a variable and the state it
+locks in, such as "Stage panels locked is on". Any switch, anything with power, and any choice
+(a variable or an input, with one of its options) will do. Panels that go by the same variable
+lock together; use a second variable for panels that should lock separately. A panel has to be
+given one or the other when it is adopted. One from before that shows "Lock not set" and doesn't
+lock.
 
-```yaml
-# service-lock.yaml
-panels: [Stage left, Stage right] # adopted panels by name or id, or `all` (default)
-allow: [house-lights] # entities locked panels may still control
-```
+While a panel is locked, the server refuses its commands (error `locked`) and it shows its
+dashboard's [lock screen](dashboards.md#lock-screen), whose emergency button keeps working.
+People who sign in, technicians and admins, are never locked, and automations aren't either.
 
-A renamed panel is still held under its former name, until another panel takes that name.
-
-With several rooms, `rooms: [main-room]` holds every panel whose home room (Admin › Panels) is
-the main room. Panels listed by name are held too; with `rooms` and no `panels`, panels of other
-rooms aren't held. There is one lock for the whole server; the overview shows, per room, whether
-it holds that room's panels.
-
-Turn it on and off with the `service-lock` entity: a toggle on a panel, the Automations page,
-or an automation:
+Change the variable like any other: with a toggle on a dashboard, on Admin › Variables, or in an
+automation:
 
 ```yaml
 triggers: { trigger: time, at: '09:55', weekday: sun }
-actions: { action: switch.set, target: { entity: service-lock }, data: { on: true } }
+actions: { action: switch.set, target: { entity: variable.panels_locked }, data: { on: true } }
 ```
 
-On a locked panel, entering its dashboard's `lock.pin` lets that panel off until the lock is
-next turned off. A dashboard without a `lock:` section still shows a plain lock screen while
-locked, with no keypad. The lock stays on across a server restart. See also the dashboard
-[lock screen](dashboards.md#lock-screen), which can also lock a panel's screen by itself
-(the rail's Lock button, `idle`, `when`); those locks only cover the screen.
+**The PIN** is the panel's too, 4 to 8 digits. It opens only that panel and doesn't change the
+variable, so other panels stay locked. The panel locks again after the time chosen with the PIN
+(15 minutes unless you change it) if the variable still says so, or right away with its Lock
+button. "Until it next locks" leaves it open until the variable has changed and changed back. To
+unlock for good from a panel, open it with the PIN and use a toggle for the variable on its
+dashboard. Without a PIN, a locked panel stays locked until the variable changes.
+
+If what locks a panel can't be read, because its device is offline or the variable was removed,
+the panel stays as it was. Locks and PIN times are kept across a server restart.
 
 ## Templates
 
 Templates are Enlighten's expression language, as in dashboards, not Jinja:
 `{{ state('rack-temperature') | round(1) }}`, `{{ entity('vip1').mute.muted }}`,
-`{{ state('projector') == 'on' && !state('service-lock') }}`. See
+`{{ state('projector') == 'on' && !state('variable.panels_locked') }}`. See
 [dashboards: dynamic values](dashboards.md#dynamic-values).
 
 `room('projector')` is the id of an entity's room (or `null`), `room_name('projector')` its

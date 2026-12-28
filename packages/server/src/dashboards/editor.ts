@@ -26,8 +26,7 @@ import type { DashboardService } from './service.ts';
 const DRAFTS_DIR = '.drafts';
 const HISTORY_DIR = '.history';
 /** Folders and files the editor leaves alone: help is Markdown, the rest belong to automations. */
-const SKIP_DIRS = new Set([HELP_DIR, 'automations', 'scripts', 'scenes']);
-const SKIP_FILES = new Set(['service-lock.yaml']);
+const SKIP_DIRS = new Set([HELP_DIR, 'automations', 'scripts', 'scenes', 'checklists']);
 const ASSET = /\.(png|jpe?g|webp|gif|svg|css)$/i;
 
 export const DraftId = z
@@ -136,8 +135,7 @@ export class DashboardEditor {
     if (
       !/\.ya?ml$/.test(rel) ||
       parts.some((p) => p === '' || p === '.' || p === '..' || p.startsWith('.')) ||
-      SKIP_DIRS.has(parts[0]!) ||
-      SKIP_FILES.has(rel)
+      SKIP_DIRS.has(parts[0]!)
     ) {
       throw new EditorError(`The editor can't write ${rel}`);
     }
@@ -176,7 +174,7 @@ export class DashboardEditor {
         yaml.push(...inner.yaml);
         assets.push(...inner.assets);
       } else if (/\.ya?ml$/.test(name)) {
-        if (!SKIP_FILES.has(rel)) yaml.push(rel);
+        yaml.push(rel);
       } else if (ASSET.test(name)) {
         assets.push(rel);
       }

@@ -19,8 +19,11 @@ import { useFeedback } from './feedback.ts';
 import type { DashboardRuntime } from './runtime.ts';
 
 const props = defineProps<{
-  dashboardId: string;
   lock: ResolvedLock;
+  /** Digits in the panel's PIN; 0 without one. */
+  pinLength: number;
+  /** How long the PIN opens the panel, in minutes; null for until it next locks. */
+  relockMinutes?: number | null | undefined;
   lockedAt: number;
   logo: string | undefined;
   name: string;
@@ -52,7 +55,14 @@ const status = computed(() => {
 
 // ---------- Keypad ----------
 
-const length = computed(() => props.lock.pin_length ?? 0);
+const length = computed(() => props.pinLength);
+const opensFor = computed(() => {
+  const minutes = props.relockMinutes;
+  if (!minutes) return '';
+  const hours = minutes / 60;
+  if (Number.isInteger(hours)) return `Unlocks for ${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+  return `Unlocks for ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
+});
 const pin = ref('');
 const bad = ref(false);
 const checking = ref(false);
@@ -65,7 +75,7 @@ async function press(key: string) {
   if (pin.value.length < length.value) return;
   checking.value = true;
   try {
-    await api.unlockDashboard(props.dashboardId, pin.value);
+    await api.unlockPanel(pin.value);
     pin.value = '';
     emit('unlocked');
   } catch (e) {
@@ -204,7 +214,10 @@ const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'];
 
       <section v-if="length" class="glass pin">
         <h2>Unlock</h2>
-        <div class="hint">{{ hint ?? text(lock.hint, 'Enter the PIN') }}</div>
+        <div class="hint">
+          {{ hint ?? text(lock.hint, 'Enter the PIN') }}
+          <template v-if="opensFor && !hint"><br />{{ opensFor }}</template>
+        </div>
         <div class="dots" :class="{ bad }">
           <span v-for="n in length" :key="n" :class="{ f: n <= pin.length }" />
         </div>

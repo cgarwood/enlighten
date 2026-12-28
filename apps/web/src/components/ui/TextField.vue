@@ -13,6 +13,8 @@ defineProps<{
   autofocus?: boolean;
   /** Large monospace text, for codes read off another screen. */
   code?: boolean;
+  /** A PIN of 4 to 8 digits. */
+  pin?: boolean;
 }>();
 const model = defineModel<string>({ required: true });
 const id = useId();
@@ -33,6 +35,10 @@ const id = useId();
       :aria-describedby="error || hint ? `${id}-note` : undefined"
       :autocapitalize="code ? 'characters' : undefined"
       :spellcheck="code ? false : undefined"
+      :inputmode="pin ? 'numeric' : undefined"
+      :pattern="pin ? '[0-9]{4,8}' : undefined"
+      :maxlength="pin ? 8 : undefined"
+      :title="pin ? '4 to 8 digits' : undefined"
       class="h-11 rounded-lg border bg-ink-900 px-3 outline-none focus:border-accent"
       :class="[
         error ? 'border-live' : 'border-ink-600',

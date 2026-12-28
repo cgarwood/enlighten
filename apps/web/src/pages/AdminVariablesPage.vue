@@ -379,7 +379,7 @@ const USE_KINDS: Record<DeviceUse['kind'], string> = {
   script: 'script',
   scene: 'scene',
   checklist: 'checklist',
-  'service-lock': 'rules',
+  panel: 'panel it locks',
   device: 'device',
 };
 
@@ -771,8 +771,8 @@ const smallButton = 'h-10 w-8 rounded-lg text-ink-300 hover:bg-ink-700 disabled:
                 <option value="panels">These panels (and admins)</option>
               </select>
               <span class="text-sm text-ink-400">
-                Others see it greyed out. Automations and scripts can always change it, and the
-                service lock still applies.
+                Others see it greyed out. Automations and scripts can always change it, and a locked
+                panel never can.
               </span>
             </label>
             <div v-if="form.change === 'panels'" class="flex flex-col gap-2">

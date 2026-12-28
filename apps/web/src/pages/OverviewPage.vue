@@ -1,13 +1,13 @@
 <script setup lang="ts">
 /**
  * The building overview: every room as a card with its devices' health, what is on, what is
- * running, its checklists, the service lock and its quick actions. Tapping a room opens its
- * page (`/overview/<room>`): its devices and entities zone by zone. Panels and people may open
- * it; any room may be controlled from it, as from any dashboard.
+ * running, its checklists, whether its panels are locked and its quick actions. Tapping a room
+ * opens its page (`/overview/<room>`): its devices and entities zone by zone. Panels and people
+ * may open it; any room may be controlled from it, as from any dashboard.
  *
  * Its structure comes from `/api/overview`; live state comes over the WebSocket.
  */
-import { computed } from 'vue';
+import { computed, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import type { EntitySnapshot, OverviewRoom } from '@enlighten/core';
 import { live } from '../lib/live.ts';
@@ -20,7 +20,7 @@ import { useOverview } from '../overview/use-overview.ts';
 const route = useRoute();
 const router = useRouter();
 
-const { overview, error, lockOn, snapshot } = useOverview();
+const { overview, error, snapshot } = useOverview();
 
 /** The room whose page is open, by the address; undefined on the overview itself. */
 const roomParam = computed(() =>
@@ -41,6 +41,12 @@ function goBack() {
     void router.push({ path: '/overview', query: route.query });
   } else void router.push(back.value);
 }
+// A panel that locks goes back to its dashboard, which has the lock screen.
+watch(
+  () => live.panelLock.locked,
+  (locked) => locked && void router.replace(back.value),
+  { immediate: true },
+);
 function openRoom(room: OverviewRoom) {
   void router.push({ path: `/overview/${room.id ?? 'elsewhere'}`, query: route.query });
 }
@@ -109,13 +115,6 @@ const deviceHealth = (room: OverviewRoom, id: string): Health => {
           </template>
         </p>
       </div>
-      <span
-        v-if="lockOn !== undefined"
-        class="rounded-full px-3 py-1.5 text-sm font-semibold"
-        :class="lockOn ? 'bg-live/15 text-live' : 'bg-ink-800 text-ink-300'"
-      >
-        {{ lockOn ? 'Service lock on' : 'Service lock off' }}
-      </span>
     </header>
 
     <p v-if="error" class="p-6 text-live">{{ error }}</p>

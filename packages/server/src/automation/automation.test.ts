@@ -2,20 +2,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type {
-  Actor,
-  CommandOrigin,
-  CommandResult,
-  LocalCommand,
-  PanelIdentity,
-  RunState,
-} from '@enlighten/core';
+import type { CommandOrigin, CommandResult, LocalCommand, RunState } from '@enlighten/core';
 import type { NamedDevice } from '@enlighten/core/dashboard';
 import { CommandRouter, type CommandTarget } from '../commands/router.ts';
 import { silentLogger } from '../logger.ts';
 import { StateStore } from '../state/store.ts';
 import { AutomationService } from './service.ts';
-import { ServiceLock } from './service-lock.ts';
 import { SystemDevice } from './system-device.ts';
 import { nextTime } from './triggers.ts';
 
@@ -67,10 +59,10 @@ let root: string;
 let store: StateStore;
 let device: FakeDevice;
 let router: CommandRouter;
-let lock: ServiceLock;
+/** As auth/panel-locks.ts refuses a locked panel's commands. */
+let panelsLocked = false;
 let service: AutomationService;
 let enabled: Record<string, boolean> | undefined;
-let lockSaved: unknown;
 
 const write = (file: string, text: string) => {
   mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
@@ -89,7 +81,7 @@ const userOrigin: CommandOrigin = {
   actor: { kind: 'user', id: 'u1', name: 'tom' },
 };
 
-function setup(options: { emergency?: Set<string>; rooms?: boolean } = {}) {
+function setup(options: { rooms?: boolean } = {}) {
   store = new StateStore({ site: 'demo', room: 'main' }, silentLogger);
   if (options.rooms) {
     // The amp and house lights are in the kids' room, the rest in the main room.
@@ -115,25 +107,19 @@ function setup(options: { emergency?: Set<string>; rooms?: boolean } = {}) {
   store.setDeviceStatus('midi', 'ok');
   device = new FakeDevice(store);
   const system = new SystemDevice(store);
-  lock = new ServiceLock({
-    device: system,
-    log: silentLogger,
-    panel: (panelId) => panels.find((p) => p.id === panelId),
-    load: () => lockSaved,
-    save: (value) => (lockSaved = value),
-    emergencyEntities: () => (options.emergency ?? new Set()) as never,
-  });
   router = new CommandRouter({
     store,
     targetFor: (d) => (d === 'mixer' ? device : d === 'enlighten' ? system : undefined),
-    guard: lock.check,
+    guard: (_command, origin) =>
+      panelsLocked && origin.kind === 'client' && origin.actor?.kind === 'panel'
+        ? { ok: false, error: { code: 'locked', message: 'This panel is locked' } }
+        : undefined,
     timeoutMs: 60_000,
   });
   service = new AutomationService({
     root,
     store,
     device: system,
-    lock,
     execute: (command, origin) => router.execute(command, origin),
     room: () => ({ site: { id: 'demo' }, room: { id: 'main' } }),
     devices: () => devices,
@@ -156,16 +142,14 @@ const start = (key: string, origin: CommandOrigin = userOrigin) =>
 const settle = () => vi.advanceTimersByTimeAsync(0);
 
 let devices: NamedDevice[];
-let panels: PanelIdentity[];
 beforeEach(() => {
-  panels = [];
   devices = [
     { id: 'mixer', label: 'Mixer' },
     { id: 'midi', label: 'MIDI' },
   ];
   root = mkdtempSync(path.join(tmpdir(), 'enlighten-auto-'));
   enabled = undefined;
-  lockSaved = undefined;
+  panelsLocked = false;
   write(
     'entities.yaml',
     'amp: mixer/amp\nvip1: mixer/vip1\nhouse: mixer/house\nprojector: mixer/projector\n',
@@ -494,14 +478,14 @@ describe('automations', () => {
       'automations/lock.yaml',
       lines(
         'triggers: { trigger: time, at: "09:55", weekday: sun }',
-        'actions: { action: switch.set, target: { entity: service-lock }, data: { on: true } }',
+        'actions: { action: switch.set, target: { entity: house }, data: { on: true } }',
       ),
     );
     setup();
     await vi.advanceTimersByTimeAsync(3 * 3600_000 + 54 * 60_000);
-    expect(lock.isOn).toBe(false);
+    expect(on('house')).toBe(false);
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(lock.isOn).toBe(true);
+    expect(on('house')).toBe(true);
   });
 
   it('can be turned off, and remember it', async () => {
@@ -555,7 +539,7 @@ describe('the device trigger', () => {
       lines(
         'triggers: { trigger: device, device: mixer, to: problem }',
         'mode: queued',
-        'actions: { action: switch.set, target: { entity: service-lock }, data: { on: true } }',
+        'actions: { action: switch.set, target: { entity: amp }, data: { on: true } }',
       ),
     );
     setup();
@@ -563,11 +547,12 @@ describe('the device trigger', () => {
     store.setJudge((_id, status) => ({ condition: status === 'ok' ? 'online' : condition }));
     store.setDeviceStatus('mixer', 'disconnected');
     await settle();
-    expect(lock.isOn).toBe(false);
+    expect(run('automation.alert')?.state).toBe('idle');
     condition = 'problem';
     store.refreshDevice('mixer');
     await settle();
-    expect(lock.isOn).toBe(true);
+    // It fired; the amp is on the device with the problem.
+    expect(run('automation.alert')?.state).toBe('failed');
   });
 });
 
@@ -869,99 +854,6 @@ describe('rooms', () => {
   });
 });
 
-describe('service lock', () => {
-  const mute = (origin: CommandOrigin) =>
-    router.execute(
-      { entityId: id('vip1'), capability: 'mute', action: 'set', params: { muted: true } },
-      origin,
-    );
-  const panel = (name: string): Actor => ({ kind: 'panel', id: `p-${name}`, name });
-
-  it('refuses locked panels but never people', async () => {
-    setup();
-    await router.execute(
-      { entityId: sys('service-lock'), capability: 'switch', action: 'set', params: { on: true } },
-      userOrigin,
-    );
-    expect(lockSaved).toMatchObject({ on: true });
-    expect(await mute(panelOrigin())).toMatchObject({ ok: false, error: { code: 'locked' } });
-    expect(await mute(userOrigin)).toEqual({ ok: true });
-    // Automations are never locked either.
-    expect(await mute({ kind: 'automation', automationId: 'script.x' })).toEqual({ ok: true });
-    expect(lock.stateFor(panel('Stage left'))).toMatchObject({ locked: true });
-  });
-
-  it('applies to chosen panels and allows chosen entities', async () => {
-    write('service-lock.yaml', 'panels: [Stage left]\nallow: [house]\n');
-    setup({ emergency: new Set([id('amp')]) });
-    lock.set(true);
-    expect(await mute(panelOrigin('Booth'))).toEqual({ ok: true });
-    expect(await mute(panelOrigin('Stage left'))).toMatchObject({ ok: false });
-    const set = (key: string) =>
-      router.execute(
-        { entityId: id(key), capability: 'switch', action: 'set', params: { on: true } },
-        panelOrigin('Stage left'),
-      );
-    expect(await set('house')).toEqual({ ok: true });
-    expect(await set('amp')).toEqual({ ok: true }); // the emergency button's entity
-  });
-
-  it('holds panels by their home room', async () => {
-    write('service-lock.yaml', 'rooms: [main-room]\n');
-    setup({ rooms: true });
-    expect(service.issues().issues).toEqual([]);
-    panels = [
-      { id: 'p-Stage left', name: 'Stage left', room: 'main-room' },
-      { id: 'p-Kids door', name: 'Kids door', room: 'kids-room' },
-      { id: 'p-Lobby', name: 'Lobby' },
-    ];
-    lock.set(true);
-    expect(await mute(panelOrigin('Stage left'))).toMatchObject({ ok: false });
-    // A room's panels may still work another room's equipment.
-    expect(await mute(panelOrigin('Kids door'))).toEqual({ ok: true });
-    expect(await mute(panelOrigin('Lobby'))).toEqual({ ok: true });
-    expect(lock.holdsRoom('main-room', panels)).toBe(true);
-    expect(lock.holdsRoom('kids-room', panels)).toBe(false);
-  });
-
-  it('still holds a panel that was renamed, also while it is connected', async () => {
-    write('service-lock.yaml', 'panels: [Stage left]\n');
-    setup();
-    lock.set(true);
-    const renamed = { id: 'p-Stage left', name: 'Side stage' };
-    panels = [{ ...renamed, formerNames: ['Stage left'] }];
-    expect(await mute(panelOrigin('Stage left'))).toMatchObject({ ok: false });
-    // The file now has the new name, but the panel connected under the old one.
-    write('service-lock.yaml', 'panels: [Side stage]\n');
-    service.reload();
-    expect(await mute(panelOrigin('Stage left'))).toMatchObject({ ok: false });
-    // Another panel took the name: this one is no longer meant.
-    write('service-lock.yaml', 'panels: [Stage left]\n');
-    service.reload();
-    panels = [renamed];
-    expect(await mute(panelOrigin('Stage left'))).toEqual({ ok: true });
-  });
-
-  it('lets a panel off with the PIN until the lock next turns off', async () => {
-    setup();
-    lock.set(true);
-    lock.exempt('p-Stage left');
-    expect(await mute(panelOrigin())).toEqual({ ok: true });
-    lock.set(false);
-    lock.set(true);
-    expect(await mute(panelOrigin())).toMatchObject({ ok: false });
-  });
-
-  it('stays on across a restart', () => {
-    setup();
-    lock.set(true);
-    service.stop();
-    setup();
-    expect(lock.isOn).toBe(true);
-    expect(store.get(sys('service-lock'))?.state.switch).toEqual({ on: true });
-  });
-});
-
 describe('devices', () => {
   it('keep their former names, and know what uses them', async () => {
     write(
@@ -983,13 +875,11 @@ describe('devices', () => {
         'actions: []',
       ),
     );
-    write('service-lock.yaml', 'allow: [vip1]\n');
     setup();
     expect(service.issues().issues).toEqual([]);
     expect(service.usesOf('mixer')).toEqual([
       { kind: 'automation', name: 'Lost mixer' },
       { kind: 'script', name: 'Quiet' },
-      { kind: 'service-lock', name: 'Service lock' },
     ]);
     expect(service.usesOf('midi')).toEqual([{ kind: 'automation', name: 'Lost mixer' }]);
 
@@ -1142,7 +1032,7 @@ describe('manual steps', () => {
     script('- { manual: Turn on the desk }');
     setup();
     await start('script.s');
-    lock.set(true);
+    panelsLocked = true;
     expect(await confirm('script.s', 0)).toMatchObject({ ok: false, error: { code: 'locked' } });
   });
 

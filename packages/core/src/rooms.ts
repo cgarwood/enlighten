@@ -32,18 +32,12 @@ export interface OverviewRoom {
   checklists: EntityId[];
   /** What its card offers to press, in order. */
   quickActions: { entityId: EntityId; name: string }[];
-  /**
-   * The service lock here: `off`, on and holding this room's panels (`held`), or on but
-   * leaving them alone (`free`).
-   */
-  lock: 'off' | 'held' | 'free';
-  /** How many adopted panels have it as their home room. */
+  /** How many adopted panels have it as their home room, and how many of those are locked. */
   panels: number;
+  lockedPanels: number;
 }
 
 export interface Overview {
   site: NamedRef;
-  /** The service lock's entity, to turn it on or off from the overview. */
-  lockEntityId: EntityId;
   rooms: OverviewRoom[];
 }

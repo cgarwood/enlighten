@@ -224,7 +224,7 @@ export const widgetBase = {
   tokens: Tokens.optional(),
   visibility: DynamicBoolean.optional(),
   disabled: DynamicBoolean.optional(),
-  /** `readonly`: the control stops responding while the room is in service lock. */
+  /** `readonly`: the control stops responding while the panel is locked. Not used yet. */
   lock: z.enum(['readonly', 'normal']).optional(),
   /** Ask before acting. `true` or the question to show. */
   confirm: z.union([z.boolean(), z.string()]).optional(),
@@ -346,22 +346,14 @@ export type StandbyConfig = Omit<z.infer<typeof Standby>, 'widgets'> & {
 };
 
 /**
- * The lock screen. The panel locks while `when` is true (the booth flips an entity), from the
- * rail's Lock button or a `lock` action, or after `idle`. The PIN unlocks it; a lock from
- * `when` stays open until the entity turns false and back.
+ * The lock screen: what a locked panel shows. What locks a panel, and its PIN, are the panel's
+ * own settings (Admin › Panels). One with a PIN can also be locked from the rail's Lock button
+ * or a `lock` action, or after `idle`.
  */
 export const Lock = z.strictObject({
   notes: Notes,
-  /** 4–8 digits, in quotes. Checked by the server; panels never receive it. No PIN: only `when` turning false unlocks. */
-  pin: z
-    .union([
-      z.string().regex(/^\d{4,8}$/, 'a PIN is 4 to 8 digits, in quotes'),
-      z.number().int().min(1000).max(99_999_999),
-    ])
-    .optional(),
-  when: DynamicBoolean.optional(),
   idle: Duration.optional(),
-  /** Show Lock in the rail (default true). */
+  /** Show Lock in the rail of panels that have a PIN (default true). */
   button: z.boolean().optional(),
   title: DynamicString.optional(),
   /** `{time}` is replaced by when the panel locked. */

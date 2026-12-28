@@ -272,7 +272,7 @@ export class ConfigStore {
   }
 
   /**
-   * Small runtime state that must survive a restart (whether the service lock is on, which
+   * Small runtime state that must survive a restart (which panels are locked, which
    * automations are turned off), by key. Not part of the config export.
    */
   getValue(key: string): unknown {

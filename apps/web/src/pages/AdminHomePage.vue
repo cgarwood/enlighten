@@ -16,7 +16,7 @@ import RoomCard from '../overview/RoomCard.vue';
 import { useOverview } from '../overview/use-overview.ts';
 
 const router = useRouter();
-const { overview, error, lockOn } = useOverview();
+const { overview, error } = useOverview();
 const { devices, statusOf } = useDevices();
 
 const dashboards = ref<DashboardSummary[]>([]);
@@ -162,12 +162,6 @@ const facts = computed(() => {
           <template v-else>Checking…</template>
         </p>
       </div>
-      <span
-        v-if="lockOn"
-        class="rounded-full bg-live/15 px-3 py-1.5 text-sm font-semibold text-live"
-      >
-        Service lock on
-      </span>
     </header>
 
     <p v-if="error" class="text-live" role="alert">{{ error }}</p>

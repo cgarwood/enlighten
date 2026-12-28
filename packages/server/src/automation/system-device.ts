@@ -1,10 +1,10 @@
 /**
  * The built-in "Enlighten" device: entities the server itself provides rather than a driver.
- * The service lock, every automation, script and scene live here, so panels and automations
- * use them like any other entity (`call service-lock switch.set`, `state('script.room_on')`).
+ * The variables, every automation, script and scene live here, so panels and automations
+ * use them like any other entity (`call variable.walk_in switch.set`, `state('script.room_on')`).
  *
  * It sits in the same state store and behind the same command router as real devices, so
- * commands to it are validated, logged and subject to the service lock like any other.
+ * commands to it are validated, logged and refused from a locked panel like any other.
  */
 import type {
   CommandOrigin,
@@ -30,7 +30,7 @@ export interface SystemEntity {
   handle: SystemCommandHandler;
 }
 
-/** A provider of system entities, e.g. the service lock or the automation service. */
+/** A provider of system entities, e.g. the variables or the automation service. */
 export interface SystemEntitySource {
   entities(): SystemEntity[];
 }

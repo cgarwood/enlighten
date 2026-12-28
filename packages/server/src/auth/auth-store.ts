@@ -17,6 +17,7 @@ import {
   type UserRole,
 } from '@enlighten/core';
 import { panels, sessions, users } from '../db/schema.ts';
+import type { PanelLockConfig } from './panel-locks.ts';
 import {
   DEFAULT_SCRYPT_COST,
   hashPassword,
@@ -332,6 +333,7 @@ export class AuthStore {
       createdAt: this.#now(),
       adoptedBy: adoptedBy ?? null,
       lastSeenAt: null,
+      lock: null,
       roomId: null,
     };
     this.#db.transaction((tx) => {
@@ -351,8 +353,8 @@ export class AuthStore {
   }
 
   /**
-   * The old name is remembered: dashboards and the service lock list panels by name, and must
-   * keep including this one. Otherwise a rename could quietly unlock it.
+   * The old name is remembered: dashboards and variables list panels by name, and must keep
+   * including this one.
    */
   renamePanel(id: string, name: string): PanelRecord {
     const before = this.getPanel(id);
@@ -368,6 +370,17 @@ export class AuthStore {
       tx.update(panels).set({ name: next, formerNames }).where(eq(panels.id, id)).run();
     });
     return this.getPanel(id)!;
+  }
+
+  /** What locks each panel, by its id. Kept off the panel's record because it holds the PIN. */
+  panelLocks(): Map<string, PanelLockConfig> {
+    const rows = this.#db.select({ id: panels.id, lock: panels.lock }).from(panels).all();
+    return new Map(rows.flatMap(({ id, lock }) => (lock ? [[id, lock] as const] : [])));
+  }
+
+  setPanelLock(id: string, lock: PanelLockConfig): void {
+    const changes = this.#db.update(panels).set({ lock }).where(eq(panels.id, id)).run().changes;
+    if (!changes) throw new AuthError(404, 'No such panel');
   }
 
   #checkPanelName(value: string, exceptId?: string): string {

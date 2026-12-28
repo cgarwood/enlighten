@@ -1,5 +1,5 @@
 /**
- * Editing automations, scripts, scenes, checklists and the service lock's rules from the admin
+ * Editing automations, scripts, scenes and checklists from the admin
  * page.
  *
  * It edits the files' **text**, so comments and layout stay as typed. As with dashboards, changes
@@ -16,7 +16,7 @@ import { FileHistory, writeSafely, type HistoryBase } from '../dashboards/histor
 import { hashText, type Migration, type Path } from '../dashboards/raw.ts';
 import type { Logger } from '../logger.ts';
 import { linePaths, readAutomation, writeAutomation } from './raw.ts';
-import { LOCK_FILE, type AutomationService } from './service.ts';
+import type { AutomationService } from './service.ts';
 
 const DRAFTS_DIR = path.join('.drafts', 'automations');
 const HISTORY_DIR = path.join('.history', 'automations');
@@ -93,9 +93,8 @@ export class AutomationEditor {
     this.#log = options.log;
   }
 
-  /** Only YAML in the automation folders, and the service lock's rules. */
+  /** Only YAML in the automation folders. */
   #allowed(file: string): boolean {
-    if (file === LOCK_FILE) return true;
     const parts = file.split('/');
     return (
       parts.length > 1 &&
@@ -122,7 +121,7 @@ export class AutomationEditor {
 
   /** Every file there is or that a draft would add, pieces for `!include` too. */
   files(): AutomationFile[] {
-    const names = new Set<string>([LOCK_FILE]);
+    const names = new Set<string>();
     const { fs } = this.#service;
     const visit = (dir: string) => {
       for (const name of fs.list(dir)) {

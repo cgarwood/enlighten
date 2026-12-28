@@ -4,13 +4,11 @@
  * Standby opens when its `when` condition turns true (or is true on load), after `idle`, or on
  * request (rail button, `standby` action); it closes when someone goes to a page.
  *
- * The lock has three sources. The **service lock** is the server's: while it holds this panel
- * the server refuses its commands (except the emergency button's), and says so; the PIN lets
- * the panel off until the lock next turns off. A **manual** lock (rail button, `lock` action,
- * `idle`) is kept in the browser, so reloading the tablet doesn't unlock it. A **remote** lock
- * follows `when`, e.g. an entity; the PIN overrides it until `when` turns false again.
- *
- * Manual and remote locks only cover the screen; the server doesn't enforce them.
+ * The lock has two sources. The **panel's lock** is the server's (Admin › Panels): while the
+ * panel is locked the server refuses its commands, except the emergency button's, and the PIN
+ * opens it for a while. A **manual** lock (rail button, `lock` action, `idle`) is kept in the
+ * browser, so reloading the tablet doesn't open it; it only covers the screen, and needs a
+ * panel with a PIN.
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue';
 import {
@@ -20,11 +18,11 @@ import {
   type ResolvedLock,
   type WidgetScope,
 } from '@enlighten/core/dashboard';
+import { api } from '../lib/api.ts';
 import { live, serverNow } from '../lib/live.ts';
 
-/** The lock screen for a service lock on a dashboard that doesn't configure one. */
-const SERVICE_LOCK_SCREEN: ResolvedLock = {
-  pin_length: null,
+/** The lock screen on a dashboard that doesn't configure one. */
+const PLAIN_LOCK_SCREEN: ResolvedLock = {
   title: 'Controls are locked',
   message: 'The production team locked this panel at {time}. Ask someone in the booth for help.',
 };
@@ -54,68 +52,40 @@ export function useScreens(dashboard: Ref<ResolvedDashboard | undefined>, scope:
 
   // ---------- Lock ----------
 
-  const storageKey = computed(() =>
-    dashboard.value ? `enlighten.lock.${dashboard.value.id}` : undefined,
-  );
-  const manualAt = ref<number | null>(null);
-  watch(
-    storageKey,
-    (key) => {
-      const saved = key ? Number(localStorage.getItem(key)) : 0;
-      manualAt.value = saved > 0 ? saved : null;
-    },
-    { immediate: true },
-  );
+  // The panel's, so opening another dashboard on it doesn't get round it.
+  const MANUAL_KEY = 'enlighten.locked-at';
+  const manualAt = ref<number | null>(Number(localStorage.getItem(MANUAL_KEY)) || null);
   function saveManual(at: number | null) {
     manualAt.value = at;
-    if (!storageKey.value) return;
-    if (at === null) localStorage.removeItem(storageKey.value);
-    else localStorage.setItem(storageKey.value, String(at));
+    if (at === null) localStorage.removeItem(MANUAL_KEY);
+    else localStorage.setItem(MANUAL_KEY, String(at));
   }
 
-  const lockWhen = computed(() => {
-    const when = dashboard.value?.lock?.when;
-    return when !== undefined && evaluateBoolean(when, scope) === true;
-  });
-  /** When `when` turned true, as this panel saw it. */
-  const remoteSince = ref<number | null>(null);
-  /** The PIN was entered while `when` was true. */
-  const overridden = ref(false);
-  watch(
-    lockWhen,
-    (on) => {
-      remoteSince.value = on ? Date.now() : null;
-      if (!on) overridden.value = false;
-    },
-    { immediate: true },
-  );
-
   const lockConfig = computed(() => dashboard.value?.lock);
-  /** A PIN can unlock, so a manual lock is safe to offer. */
-  const canLock = computed(() => (lockConfig.value?.pin_length ?? 0) > 0);
-  const serviceLocked = computed(() => live.serviceLock.locked);
+  /** Only a PIN opens a manual lock, so without one there is none. */
+  const canLock = computed(() => live.panelLock.pinLength !== undefined);
   const locked = computed(
-    () =>
-      serviceLocked.value ||
-      (lockConfig.value !== undefined &&
-        ((manualAt.value !== null && canLock.value) || (lockWhen.value && !overridden.value))),
+    () => live.panelLock.locked || (manualAt.value !== null && canLock.value),
   );
-  /** What the lock screen shows: the dashboard's own, or a plain one for the service lock. */
-  const lockScreen = computed(() => lockConfig.value ?? SERVICE_LOCK_SCREEN);
+  /** What the lock screen shows: the dashboard's own, or a plain one. */
+  const lockScreen = computed(() => lockConfig.value ?? PLAIN_LOCK_SCREEN);
   const lockedAt = computed(() => {
-    const since = serviceLocked.value ? live.serviceLock.since : undefined;
+    const { locked: now, since } = live.panelLock;
     // The server's time, moved onto this browser's clock.
-    const serviceSince = since === undefined ? undefined : since - (serverNow() - Date.now());
-    return manualAt.value ?? serviceSince ?? remoteSince.value ?? Date.now();
+    if (now && since !== undefined) return since - (serverNow() - Date.now());
+    return manualAt.value ?? Date.now();
   });
 
   function lock() {
-    if (canLock.value && manualAt.value === null) saveManual(Date.now());
+    if (!canLock.value || locked.value) return;
+    // Opened with the PIN: what locks it still does, so the server can take over again.
+    if (live.panelLock.openUntil !== undefined)
+      void api.lockPanel().catch(() => saveManual(Date.now()));
+    else saveManual(Date.now());
   }
   /** The PIN was right. */
   function unlocked() {
     saveManual(null);
-    if (lockWhen.value) overridden.value = true;
     lastActivity = Date.now();
   }
 

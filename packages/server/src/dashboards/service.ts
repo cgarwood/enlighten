@@ -25,7 +25,6 @@ import {
   type FSWatcher,
 } from 'node:fs';
 import path from 'node:path';
-import { timingSafeEqual } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import {
   listsPanel,
@@ -35,7 +34,6 @@ import {
   type PanelIdentity,
 } from '@enlighten/core';
 import {
-  publicDashboard,
   deviceTable,
   refResolver,
   resolveDashboards,
@@ -117,7 +115,7 @@ export interface DashboardServiceOptions {
   root: string;
   room: () => { site: { id: string }; room: { id: string } };
   devices: () => NamedDevice[];
-  /** Built-in aliases (`service-lock`, `script.room_on`…), which `entities.yaml` overrides. */
+  /** Built-in aliases (`script.room_on`…), which `entities.yaml` overrides. */
   aliases?: () => Record<string, string>;
   /** The rooms a dashboard's `room:` may name. */
   rooms?: () => { id: string; name: string }[];
@@ -457,29 +455,12 @@ export class DashboardService extends EventEmitter<{ changed: [] }> {
   get(id: string, principal: AuthPrincipal): ResolvedDashboard | undefined {
     this.#resolve();
     const dashboard = this.#dashboards.get(id);
-    return dashboard && this.#allowed(dashboard, principal)
-      ? publicDashboard(dashboard)
-      : undefined;
-  }
-
-  /**
-   * Whether `pin` unlocks the dashboard's lock screen. Undefined when the dashboard isn't
-   * there for this principal or has no PIN.
-   */
-  checkPin(id: string, principal: AuthPrincipal, pin: string): boolean | undefined {
-    this.#resolve();
-    const dashboard = this.#dashboards.get(id);
-    if (!dashboard || !this.#allowed(dashboard, principal) || !dashboard.lock?.pin) {
-      return undefined;
-    }
-    const expected = Buffer.from(dashboard.lock.pin);
-    const given = Buffer.from(pin);
-    return expected.length === given.length && timingSafeEqual(expected, given);
+    return dashboard && this.#allowed(dashboard, principal) ? dashboard : undefined;
   }
 
   /**
    * Entities the lock screens' emergency buttons use, on the dashboards this panel shows. They
-   * stay usable while the service lock holds the panel.
+   * stay usable while the panel is locked.
    */
   emergencyEntities(panel: PanelIdentity): Set<EntityId> {
     this.#resolve();

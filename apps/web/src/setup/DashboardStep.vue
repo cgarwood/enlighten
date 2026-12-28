@@ -10,7 +10,7 @@ import { live } from '../lib/live.ts';
 import { useRooms } from '../lib/rooms.ts';
 import { blankPage, starterPages } from './starter.ts';
 
-/** Enlighten's own entities (the service lock, automations) are no one's equipment. */
+/** Enlighten's own entities (variables, automations) are no one's equipment. */
 const SYSTEM_DEVICE_ID = 'enlighten';
 
 const emit = defineEmits<{ done: [dashboard: { id: string; title: string; blank: boolean }] }>();

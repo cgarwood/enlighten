@@ -19,9 +19,15 @@ widgets:
       - { type: toggle, entity: nx-wing, title: Lighting (NX-Wing), icon: light }
       - { type: toggle, entity: projector, title: Side projector, icon: video }
       - { type: toggle, entity: lobby-tv, title: Lobby TV, icon: video, confirm: false }
-      # The room's service lock: the server refuses the locked panels' commands while it is on.
-      # Which panels it locks is set in service-lock.yaml.
-      - { type: toggle, entity: service-lock, title: Lock stage panels, icon: lock, color: $danger }
+      # A variable. The panels set to lock by it (Admin › Panels) can't change anything while it
+      # is on.
+      - {
+          type: toggle,
+          entity: variable.panels_locked,
+          title: Lock stage panels,
+          icon: lock,
+          color: $danger,
+        }
   - type: group
     title: Health
     at: { tablet: [9, 1, 4, 4], phone: [1, 7, 2, 4] }

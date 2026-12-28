@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { createReadStream, existsSync } from 'node:fs';
 import { Readable } from 'node:stream';
+import { isDeepStrictEqual } from 'node:util';
 import fastifyStatic from '@fastify/static';
 import fastifyWebsocket, { type WebSocket } from '@fastify/websocket';
 import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
@@ -23,6 +24,7 @@ import {
   type OverviewRoom,
   type RoomInfo,
   type VariableDefinitionInput,
+  DEFAULT_RELOCK_MINUTES,
 } from '@enlighten/core';
 import {
   AutomationDraftBody,
@@ -32,13 +34,13 @@ import {
   FormWriteBody,
 } from './automation/editor.ts';
 import { AutomationService } from './automation/service.ts';
-import { ServiceLock } from './automation/service-lock.ts';
 import { SYSTEM_DEVICE_ID, SYSTEM_DEVICE_LABEL, SystemDevice } from './automation/system-device.ts';
 import { EXAMPLE_VARIABLES } from './automation/example-variables.ts';
 import { VariableError, VariableService } from './automation/variables.ts';
-import { AuthStore } from './auth/auth-store.ts';
+import { AuthError, AuthStore } from './auth/auth-store.ts';
 import { registerAuth } from './auth/http.ts';
 import { PairingManager } from './auth/pairing.ts';
+import { PanelLocks } from './auth/panel-locks.ts';
 import { RateLimiter } from './auth/rate-limit.ts';
 import { actorOf, CLOSE_UNAUTHORIZED, ConnectionRegistry } from './auth/principal.ts';
 import type { ScryptCost } from './auth/secrets.ts';
@@ -92,7 +94,7 @@ export interface ServerOptions {
   processOptions?: Partial<DeviceProcessOptions>;
   /**
    * The room's config folder: dashboards (see dashboards/service.ts) and automations, scripts,
-   * scenes and the service-lock rules (see automation/service.ts). Without it there are none.
+   * scenes and checklists (see automation/service.ts). Without it there are none.
    */
   dashboardsDir?: string;
   /** Add any missing simulator devices (one per profile), for demos and development. */
@@ -126,7 +128,7 @@ export interface EnlightenServer {
   auth: AuthStore;
   dashboards: DashboardService | undefined;
   automations: AutomationService | undefined;
-  lock: ServiceLock;
+  locks: PanelLocks;
   variables: VariableService;
   video: VideoRelay;
   discovery: DiscoveryService;
@@ -302,17 +304,8 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
         log: log.child({ component: 'modules' }),
       })
     : undefined;
-  // The server's own entities: the service lock, automations, scripts and scenes.
+  // The server's own entities: variables, automations, scripts and scenes.
   const system = new SystemDevice(state);
-  const lock: ServiceLock = new ServiceLock({
-    device: system,
-    log: log.child({ component: 'lock' }),
-    load: () => config.getValue('service-lock'),
-    save: (value) => config.setValue('service-lock', value),
-    // Only called for connected panels, by which time `auth` and `dashboards` (below) exist.
-    panel: (id) => auth.getPanel(id),
-    emergencyEntities: (panel) => dashboards?.emergencyEntities(panel) ?? new Set(),
-  });
   // The room's own variables (`variable.<id>`), defined under Admin › Variables.
   const variables = new VariableService({
     store: config.variables,
@@ -327,7 +320,8 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
   const router = new CommandRouter({
     store: state,
     targetFor,
-    guard: (command, origin) => lock.check(command, origin) ?? variables.check(command, origin),
+    // Only called once a command arrives, by which time `locks` (below) exists.
+    guard: (command, origin) => locks.check(command, origin) ?? variables.check(command, origin),
     log: log.child({ component: 'commands' }),
     ...(options.commandTimeoutMs ? { timeoutMs: options.commandTimeoutMs } : {}),
   });
@@ -366,7 +360,6 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
         root: options.dashboardsDir,
         store: state,
         device: system,
-        lock,
         execute: (command, origin) => router.execute(command, origin),
         room: () => config.getSettings(),
         devices: () => config.listDevices(),
@@ -407,6 +400,23 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     db: config.db,
     ...(options.scryptCost ? { scryptCost: options.scryptCost } : {}),
   });
+  // What locks a panel is an entity by its device's id, as in `poweredBy`. A variable may have
+  // been renamed since.
+  const lockEntity = (ref: string) => {
+    const [deviceId, key] = ref.split('/') as [string, string];
+    const now = deviceId === SYSTEM_DEVICE_ID ? (variables.aliases()[key] ?? key) : key;
+    return state.entityId(deviceId, now);
+  };
+  const locks: PanelLocks = new PanelLocks({
+    store: state,
+    settings: () => auth.panelLocks(),
+    resolve: lockEntity,
+    panel: (id) => auth.getPanel(id),
+    emergencyEntities: (panel) => dashboards?.emergencyEntities(panel) ?? new Set(),
+    load: () => config.getValue('panel-locks'),
+    save: (value) => config.setValue('panel-locks', value),
+    log: log.child({ component: 'locks' }),
+  });
   const pairing = new PairingManager({ auth });
   const connections = new ConnectionRegistry(auth);
   if (auth.userCount() === 0) {
@@ -432,6 +442,36 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     },
     ...(options.trustedOrigins ? { trustedOrigins: options.trustedOrigins } : {}),
     placePanel: (id, roomId) => config.rooms.placePanel(id, roomId || null),
+    locks: {
+      info: (id) => locks.info(id),
+      validate: ({ when }, id) => {
+        const same = id !== undefined && isDeepStrictEqual(when, locks.info(id)?.when);
+        // What is chosen already may be out of reach just now.
+        if (!when || same) return;
+        const capabilities = state.get(lockEntity(when.entity))?.definition.capabilities;
+        const fits =
+          typeof when.is === 'string'
+            ? capabilities?.['source-select']
+            : (capabilities?.switch ?? capabilities?.power);
+        if (!fits) {
+          const message = capabilities ? 'That can’t lock a panel' : 'There is no such entity';
+          throw new AuthError(400, message, { lock: message });
+        }
+      },
+      set: (id, { when, pin, relockMinutes }) => {
+        const before = auth.panelLocks().get(id);
+        const kept = pin === undefined ? before?.pin : pin;
+        auth.setPanelLock(id, {
+          when,
+          relockMinutes:
+            relockMinutes === undefined
+              ? (before?.relockMinutes ?? DEFAULT_RELOCK_MINUTES)
+              : relockMinutes,
+          ...(kept ? { pin: kept } : {}),
+        });
+        locks.refresh();
+      },
+    },
     log: log.child({ component: 'auth' }),
   });
 
@@ -551,37 +591,39 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     },
   );
 
-  // A panel's lock screen asks the server whether a PIN is right; panels never see the PIN.
-  // Counted per client, so a keypad can't be used to guess it.
+  // A locked panel's PIN, typed on its lock screen. It opens this panel only, for a while; what
+  // locked it stays as it is. Wrong tries are counted, so a keypad can't be used to guess it.
   const unlockLimiter = new RateLimiter({ limit: 10, windowMs: 5 * 60 * 1000 });
-  app.post<{ Params: { id: string } }>(
-    '/api/dashboards/:id/unlock',
-    { config: { access: 'signed-in' } },
-    async (request, reply) => {
-      const body = UnlockBody.safeParse(request.body);
-      if (!body.success) return reply.code(400).send({ error: 'Enter the PIN' });
-      const key = `${request.ip}#${request.params.id}`;
-      const wait = unlockLimiter.blocked(key);
-      if (wait !== undefined) {
-        return reply
-          .code(429)
-          .send({ error: `Too many tries. Wait ${Math.ceil(wait / 60)} min and try again.` });
-      }
-      const ok = dashboards?.checkPin(request.params.id, request.principal!, body.data.pin);
-      if (ok === undefined) return reply.code(404).send({ error: 'This dashboard has no PIN' });
-      if (!ok) {
-        unlockLimiter.hit(key);
-        log.info(`Wrong lock PIN for dashboard ${request.params.id} from ${request.ip}`);
-        return reply.code(403).send({ error: 'Wrong PIN' });
-      }
-      unlockLimiter.reset(key);
-      log.info(`Dashboard ${request.params.id} unlocked by ${actorOf(request.principal!).name}`);
-      // The PIN also lets this panel off the service lock until the lock next turns off.
-      const principal = request.principal!;
-      if (principal.kind === 'panel') lock.exempt(principal.panel.id);
-      return reply.code(204).send();
-    },
-  );
+  app.post('/api/panel/unlock', { config: { access: 'signed-in' } }, async (request, reply) => {
+    const body = UnlockBody.safeParse(request.body);
+    if (!body.success) return reply.code(400).send({ error: 'Enter the PIN' });
+    if (request.principal?.kind !== 'panel') {
+      return reply.code(400).send({ error: 'Only panels have a PIN' });
+    }
+    const { id, name } = request.principal.panel;
+    const wait = unlockLimiter.blocked(id);
+    if (wait !== undefined) {
+      return reply
+        .code(429)
+        .send({ error: `Too many tries. Wait ${Math.ceil(wait / 60)} min and try again.` });
+    }
+    const ok = locks.unlock(id, body.data.pin);
+    if (ok === undefined) return reply.code(404).send({ error: 'This panel has no PIN' });
+    if (!ok) {
+      unlockLimiter.hit(id);
+      log.info(`Wrong PIN on panel "${name}" from ${request.ip}`);
+      return reply.code(403).send({ error: 'Wrong PIN' });
+    }
+    unlockLimiter.reset(id);
+    log.info(`Panel "${name}" opened with its PIN`);
+    return reply.code(204).send();
+  });
+
+  /** End what the PIN opened early: the Lock button on a panel its PIN opened. */
+  app.post('/api/panel/lock', { config: { access: 'signed-in' } }, async (request, reply) => {
+    if (request.principal?.kind === 'panel') locks.lockAgain(request.principal.panel.id);
+    return reply.code(204).send();
+  });
 
   // Theme stylesheets, wallpapers and fonts from the dashboards folder. YAML is never served.
   app.get<{ Params: { '*': string } }>(
@@ -724,9 +766,9 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
       automations?.devicesChanged();
       dashboards?.devicesChanged();
     }
-    // Dashboards and the service lock list panels by name.
+    // Dashboards and variables list panels by name.
     if (request.method !== 'GET' && route.startsWith('/api/panels')) {
-      lock.panelsChanged();
+      locks.refresh();
       variables.panelsChanged();
       dashboards?.panelsChanged();
     }
@@ -736,7 +778,6 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
 
   app.get('/api/automations', async () => ({
     items: automations?.list() ?? [],
-    lockEntityId: system.entityId('service-lock'),
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     ...(automations?.issues() ?? { issues: [], loadedAt: 0 }),
   }));
@@ -889,12 +930,11 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     relabel();
     for (const session of sessions) session.push({ type: 'entity-labels-changed' });
   };
-  /** Rooms changed: config naming them is checked again, and the service lock's rooms. */
+  /** Rooms changed: config naming them is checked again. */
   const roomsChanged = () => {
     labelsChanged();
     automations?.roomsChanged();
     dashboards?.devicesChanged();
-    lock.panelsChanged();
   };
 
   /** Every entity the server knows now, and those with a stored label whose device is quiet. */
@@ -1052,7 +1092,6 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     const panelList = auth.listPanels();
     const deviceList = devices.list();
     const snapshots = state.snapshot('*');
-    const lockOn = lock.isOn;
     const card = (roomId: string | null, name: string, zones: NamedRef[]): OverviewRoom => {
       const inRoom = snapshots.filter((s) => (s.definition.room?.id ?? null) === roomId);
       const own = inRoom.filter((s) => s.definition.deviceId === SYSTEM_DEVICE_ID);
@@ -1086,17 +1125,9 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
           .filter((s) => 'checklist' in s.definition.capabilities)
           .map((s) => s.definition.id),
         quickActions,
-        lock: !roomId
-          ? lockOn && lock.holds({ id: '', name: '' })
-            ? 'held'
-            : lockOn
-              ? 'free'
-              : 'off'
-          : !lockOn
-            ? 'off'
-            : lock.holdsRoom(roomId, panelList)
-              ? 'held'
-              : 'free',
+        lockedPanels: panelList.filter(
+          (p) => (p.room ?? null) === roomId && locks.info(p.id)?.locked,
+        ).length,
         panels: panelList.filter((p) => (p.room ?? null) === roomId).length,
       };
     };
@@ -1107,13 +1138,18 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     }
     return {
       site,
-      lockEntityId: system.entityId('service-lock') as EntityId,
       rooms: cards,
     };
   });
 
   // --- variables ------------------------------------------------------------------------------
   // Definitions are changed here, by admins; values change through commands like any entity's.
+
+  /** The panels a device, or one entity of it, locks. */
+  const panelsLockedBy = (deviceId: string, key?: string): DeviceUse[] =>
+    locks
+      .usedBy(deviceId, key)
+      .map((id) => ({ kind: 'panel' as const, name: auth.getPanel(id)?.name ?? id }));
 
   app.get('/api/variables', async () => variables.list());
 
@@ -1167,6 +1203,7 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
         name: d.title,
       })),
       ...(automations?.usesOf(SYSTEM_DEVICE_ID, { key }) ?? []),
+      ...panelsLockedBy(SYSTEM_DEVICE_ID, key),
     ];
     return uses;
   });
@@ -1215,6 +1252,7 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     const uses: DeviceUse[] = [
       ...(dashboards?.usesOf(id) ?? []).map((d) => ({ kind: 'dashboard' as const, name: d.title })),
       ...(automations?.usesOf(id) ?? []),
+      ...panelsLockedBy(id),
       ...devices.poweredFrom(id).map((name) => ({ kind: 'device' as const, name })),
     ];
     return uses;
@@ -1443,15 +1481,19 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
   };
   dashboards?.on('changed', configChanged);
   automations?.on('changed', configChanged);
-  // Panels learn at once when the service lock starts or stops holding them.
-  lock.on('changed', () => {
-    for (const session of sessions) session.refreshLock();
+  // Panels learn at once when they lock or open.
+  locks.on('changed', () => {
+    for (const session of sessions) {
+      session.refreshLock();
+      session.push({ type: 'panel-locks-changed' });
+    }
   });
   // A variable added, removed or renamed changes what `variable.x` names in config; pages that
   // list them refetch, and panels learn which they may only look at.
   // Before start (demo mode adding the example's), loading at start sees them all at once.
   let started = false;
   variables.on('changed', () => {
+    locks.refresh();
     if (started) automations?.reload();
     for (const session of sessions) session.push({ type: 'variables-changed' });
   });
@@ -1496,7 +1538,7 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
       log: log.child({ client: id, [actor.kind]: actor.name }),
       room: () => config.getSettings(),
       configVersion: configVersion(),
-      lockState: (who) => lock.stateFor(who),
+      lockState: (who) => locks.stateFor(who),
       readOnly: () => variables.readOnlyFor(actor),
     });
     sessions.add(session);
@@ -1641,7 +1683,7 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
     auth,
     dashboards,
     automations,
-    lock,
+    locks,
     variables,
     video,
     discovery,
@@ -1649,6 +1691,7 @@ export async function createServer(options: ServerOptions): Promise<EnlightenSer
       discovery.stop();
       clearInterval(revalidateTimer);
       clearInterval(pingTimer);
+      locks.close();
       video.close();
       automations?.stop();
       dashboards?.stop();

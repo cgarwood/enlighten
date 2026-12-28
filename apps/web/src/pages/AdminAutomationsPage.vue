@@ -2,7 +2,7 @@
 /**
  * Automations, scripts, scenes and checklists are YAML files in the config folder; this page
  * lists what loaded with its live state, lets an admin run, stop, turn on and off, reset, opens the files in the
- * YAML editor, and shows the service lock, every problem the server found and past versions.
+ * YAML editor, and shows every problem the server found and past versions.
  */
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
@@ -11,7 +11,6 @@ import type { Issue } from '@enlighten/core/dashboard';
 import {
   automationApi,
   editLink,
-  LOCK_FILE,
   type AutomationFile,
   type AutomationVersion,
 } from '../automation/api.ts';
@@ -36,7 +35,7 @@ async function load() {
     list.value = items;
     files.value = found;
     history.value = versions;
-    subscribe([list.value.lockEntityId, ...list.value.items.map((i) => i.entityId)]);
+    subscribe(list.value.items.map((i) => i.entityId));
     error.value = undefined;
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
@@ -51,9 +50,7 @@ const draftOf = (file: string) => files.value.find((f) => f.file === file)?.draf
 const draftText = (draft: NonNullable<AutomationFile['draft']>) =>
   `Draft by ${draft.updatedBy}, ${dateTime(draft.updatedAt)}`;
 /** Files nothing above comes from: new drafts, pieces for !include, and ones that don't load. */
-const others = computed(() =>
-  files.value.filter((f) => f.items.length === 0 && f.file !== LOCK_FILE),
-);
+const others = computed(() => files.value.filter((f) => f.items.length === 0));
 const describeFile = (f: AutomationFile) =>
   f.hash === null
     ? 'New, not published'
@@ -114,11 +111,6 @@ const enabled = (item: AutomationSummary) =>
 function command(entityId: string, capability: string, action: string, params = {}) {
   sendCommand({ entityId, capability, action, params } as never);
 }
-
-const lockOn = computed(() => {
-  const id = list.value?.lockEntityId;
-  return id ? (live.entities.get(id)?.state.switch as { on: boolean } | undefined)?.on : undefined;
-});
 
 const STATE_LABEL: Record<RunState['state'], string> = {
   idle: 'Not run yet',
@@ -187,34 +179,6 @@ const where = (issue: Issue) =>
         >
       </p>
       <p v-if="error" class="text-live">{{ error }}</p>
-
-      <div
-        v-if="list"
-        class="flex items-center justify-between gap-4 rounded-xl border px-4 py-3"
-        :class="lockOn ? 'border-live/60 bg-live/10' : 'border-ink-700 bg-ink-850'"
-      >
-        <div>
-          <div class="font-semibold">Service lock {{ lockOn ? 'on' : 'off' }}</div>
-          <div class="text-sm text-ink-400">
-            While on, the panels its rules name can't change anything but their emergency button.
-            People who sign in are never locked.
-          </div>
-          <div v-if="failure(list.lockEntityId)" class="text-sm text-live" role="alert">
-            {{ failure(list.lockEntityId) }}
-          </div>
-          <RouterLink :to="editLink(LOCK_FILE)" class="text-sm text-accent hover:underline">
-            Edit its rules{{ draftOf(LOCK_FILE) ? ' (draft)' : '' }}
-          </RouterLink>
-        </div>
-        <button
-          type="button"
-          class="shrink-0 rounded-lg border px-4 py-2 font-semibold"
-          :class="lockOn ? 'border-live bg-live text-white' : 'border-ink-600 hover:border-ink-500'"
-          @click="command(list.lockEntityId, 'switch', 'set', { on: !lockOn })"
-        >
-          {{ lockOn ? 'Unlock panels' : 'Lock panels' }}
-        </button>
-      </div>
     </section>
 
     <section v-for="section in SECTIONS" :key="section.kind">

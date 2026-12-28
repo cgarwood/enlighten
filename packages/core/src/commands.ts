@@ -37,7 +37,7 @@ export const CommandErrorCodes = [
   'timeout',
   /** A browse path or asset that does not exist (any more). */
   'not_found',
-  /** The room is in service lock and this panel may not change this entity. */
+  /** The panel is locked (see Admin › Panels). */
   'locked',
   /** The command was valid but can't be done now, e.g. a routine that is already running. */
   'busy',

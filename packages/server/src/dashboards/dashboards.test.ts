@@ -6,7 +6,6 @@ import type { NamedDevice } from '@enlighten/core/dashboard';
 import type { AuthPrincipal } from '../auth/principal.ts';
 import { EXAMPLE_VARIABLES } from '../automation/example-variables.ts';
 import { AutomationService } from '../automation/service.ts';
-import { ServiceLock } from '../automation/service-lock.ts';
 import { SystemDevice } from '../automation/system-device.ts';
 import { silentLogger } from '../logger.ts';
 import { StateStore } from '../state/store.ts';
@@ -340,20 +339,13 @@ describe('example dashboards', () => {
     const root = path.join(import.meta.dirname, '../../../../examples/dashboards');
     const room = () => ({ site: { id: 'demo' }, room: { id: 'main' } });
     const devices = () => labels.map((label, i) => ({ id: `d${i}`, label }));
-    // As the server does: automations give dashboards `service-lock`, `script.x`…
+    // As the server does: automations give dashboards `script.x`…
     const store = new StateStore({ site: 'demo', room: 'main' });
     const system = new SystemDevice(store);
-    const lock = new ServiceLock({
-      device: system,
-      log: silentLogger,
-      load: () => undefined,
-      save: () => {},
-    });
     const automations = new AutomationService({
       root,
       store,
       device: system,
-      lock,
       execute: async () => ({ ok: true }),
       room,
       devices,
@@ -401,26 +393,5 @@ describe('example dashboards', () => {
       'Using the room',
       'Troubleshooting',
     ]);
-  });
-  it('never serves the lock PIN, and checks it', () => {
-    write(
-      'main/dashboard.yaml',
-      [
-        'title: Main',
-        'access: { panels: [stage] }',
-        "lock: { pin: '2468' }",
-        'pages: [{ id: audio, title: Audio, widgets: [] }]',
-      ].join('\n'),
-    );
-    const dashboards = service();
-    dashboards.reload();
-    const served = dashboards.get('main', panel('stage'));
-    expect(served?.lock).toEqual({ pin_length: 4 });
-    expect(JSON.stringify(served)).not.toContain('2468');
-    expect(dashboards.checkPin('main', panel('stage'), '2468')).toBe(true);
-    expect(dashboards.checkPin('main', panel('stage'), '1111')).toBe(false);
-    expect(dashboards.checkPin('main', panel('stage'), '24680')).toBe(false);
-    // Only for those who may see the dashboard.
-    expect(dashboards.checkPin('main', panel('booth'), '2468')).toBeUndefined();
   });
 });

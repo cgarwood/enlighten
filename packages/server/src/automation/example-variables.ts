@@ -5,6 +5,8 @@
 import type { VariableDefinitionInput } from '@enlighten/core';
 
 export const EXAMPLE_VARIABLES: VariableDefinitionInput[] = [
+  // For panels to lock by, under Admin › Panels.
+  { id: 'panels_locked', name: 'Stage panels locked', type: 'boolean' },
   { id: 'walk_in_music', name: 'Walk-in music', type: 'boolean', initial: true },
   {
     id: 'service_type',

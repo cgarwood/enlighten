@@ -94,5 +94,5 @@ kids-amp-rack: kids-power-sim/switch.amp_rack
 kids-stage-rack: kids-power-sim/switch.stage_rack
 kids-projector: kids-power-sim/media_player.side_projector
 
-# Built in, no alias needed: `service-lock` (the room's service lock), and every automation,
+# Built in, no alias needed: every variable (`variable.panels_locked`), automation,
 # script and scene by its key, e.g. `script.sunday_service`, `scene.service_defaults`.

@@ -62,7 +62,7 @@ export interface CommandRouterOptions {
   timeoutMs?: number;
   log?: Logger;
   /**
-   * Called for every valid command before it is sent; a failure refuses it. The service lock
+   * Called for every valid command before it is sent; a failure refuses it. A panel's lock
    * uses this to refuse locked panels.
    */
   guard?: (command: RawCommand, origin: CommandOrigin) => CommandFailure | undefined;

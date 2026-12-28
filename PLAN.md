@@ -29,7 +29,7 @@ One server runs one room or several; phase 1 is one main room. A building’s ot
 **Deployment model**
 
 - One server per building (or per part of it), with its own devices, dashboards, users and automations. Admin › Rooms lists the rooms and their zones; a device is put in a room or zone, its entities follow it, and an entity can be put somewhere else.
-- A building overview shows each room’s device health, what is on, running scripts, checklist progress, the service lock and quick actions, and leads into each room.
+- A building overview shows each room’s device health, what is on, running scripts, checklist progress, locked panels and quick actions, and leads into each room.
 - Entity IDs are namespaced (`site/room/device/entity`). The `room` part names the server, not one of its rooms, so moving a device between rooms never changes an id. A second server could still be linked later without a data migration.
 - No redundancy or failover is required.
 
@@ -67,7 +67,7 @@ Kiosk lockdown uses Guided Access on iPad and a kiosk browser (for example Fully
 
 **Safeguards**
 
-- **Panel lock.** A room-wide “service lock” disables chosen controls on chosen panels, so they cannot override the booth. Locks can be set by hand, by schedule or by automation. Locked controls show their live state but do not respond. A technician can unlock with a PIN or from their account.
+- **Panel lock.** Each panel locks by a variable (or another entity) being in a chosen state, or never, so stage panels cannot override the booth while the booth’s own panel stays open. The variable can be set by hand, by schedule or by automation. A PIN opens one panel for a while without changing the variable; people who sign in are never locked.
 - **Fader ceilings.** Each level control has a maximum (and optional minimum) set by the admin.
 - **Confirmations.** Scene recalls and other disruptive actions can require a confirm tap.
 - **Reset room.** A “service defaults” action returns mutes, levels, sources and looks to a known state.
@@ -223,7 +223,7 @@ Admins build dashboards in a grid editor by placing widgets and binding each one
 - Grid layout that adapts to tablet, phone and desktop sizes, with a preview of each.
 - Per-dashboard themes (colours, size of touch targets, light or dark) with no Material styling.
 - Dashboards are assigned to adopted devices and granted to technician accounts.
-- Lock rules are set per control: which controls go read-only when the room is in service lock.
+- Lock rules are set per control: which controls go read-only when the panel is locked.
 
 **Operator experience**
 
@@ -250,8 +250,8 @@ Automations are ordered step sequences with triggers and conditions, built in a 
 **Building blocks**
 
 - **Triggers:** schedule (time, day of week), panel button, entity state change, server startup, device connected or disconnected.
-- **Conditions:** entity state, time window, room lock state.
-- **Steps:** set an entity, recall a scene, press a Companion button, wait a fixed time, wait until a state is true (with a timeout), set or clear the panel lock, run another automation.
+- **Conditions:** entity state (including the variables that lock panels), time window.
+- **Steps:** set an entity, recall a scene, press a Companion button, wait a fixed time, wait until a state is true (with a timeout), set a variable (such as one that locks panels), run another automation.
 - **Failure handling:** each wait-until step chooses what happens on timeout: continue, retry or abort. Aborts show on the status widget and in the log. Each device stores a default start-up wait and timeout, which sequences use unless a step overrides them.
 - **Run modes:** an automation cannot start twice at once unless the admin allows it. A running sequence can be cancelled from a panel.
 
@@ -269,7 +269,7 @@ Trigger: Sunday at 7:00, or the “Room on” button.
 
 A matching “Room off” runs in reverse with longer delays before amplifier and DMX power-down. Each computer asks whoever is using it before it sleeps or shuts down, and one that is kept on doesn’t hold up the rest. Every wait and timeout is configurable per device and per step, because a PC or Mac that decides to install updates can take minutes, while the NX-Wing is up in seconds. A step that times out follows its failure rule instead of stalling the whole sequence.
 
-**Service lock example:** at 9:55 on Sundays, set the service lock; at 11:30, release it.
+**Panel lock example:** at 9:55 on Sundays, turn on the variable the stage panels lock by; at 11:30, turn it off.
 
 ## Roadmap
 

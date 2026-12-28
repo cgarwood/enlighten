@@ -168,7 +168,7 @@ export const HINTS: Record<string, string> = {
   entity: 'Fills the widget’s slots unless Bind names another entity.',
   visibility: 'Hide the widget unless this is true.',
   disabled: 'Grey the widget out and ignore taps while this is true.',
-  lock: 'readonly: the control stops responding while the room is in service lock.',
+  lock: 'readonly: the control stops responding while the panel is locked. Not used yet.',
   confirm: 'Ask before acting: “true”, or the question to ask.',
   tap: 'What a tap does. Leave empty for the widget’s own behaviour.',
   color: 'Accent colour: a token like $c-audio, or #rrggbb.',
