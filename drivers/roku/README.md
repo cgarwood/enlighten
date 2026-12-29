@@ -67,15 +67,13 @@ From a dashboard, buttons can press keys:
 
 ## Not verified
 
-Power, inputs, apps and keys work on a real PN70-R851-26U with Roku OS 16.0.4 (2026-12-22); the
-details are in [TESTING.md](TESTING.md#findings). Still to check:
+Power, inputs, apps and keys work on a real PN70-R851-26U with Roku OS 16.0.4 (2026-12-22).
+Still to check:
 
 - other models: the `power-mode` each reports when off, and waking into an input;
 - a TV that has been off for a long time;
 - the IDs that `/query/apps` gives renamed inputs;
 - whether every repeated volume press counts (the Roku reports no volume).
-
-See [TESTING.md](TESTING.md) for the plan to check these.
 
 ## Discovery
 

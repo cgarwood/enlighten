@@ -25,8 +25,8 @@ on, or "audio follow video"; off is shown as muted, and unmuting restores what i
 already off when Enlighten connected, unmuting sets it to on. A source that follows video counts as
 unmuted even while its input isn't on program.
 
-There are no audio meters. See [TESTING.md](TESTING.md) for what was tried on a real switcher:
-keyers, macros and audio are not verified yet.
+There are no audio meters. Program, preview, cut, auto and reconnecting work on a real ATEM 1 M/E
+Production Studio 4K (2026-12-22); controlling keyers, macros and audio is not verified yet.
 
 ## Discovery
 

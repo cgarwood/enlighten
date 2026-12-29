@@ -147,5 +147,3 @@ Against fakes only; **never with real equipment**, and not in Docker.
   modules only.
 - `test/driver.test.ts` runs a made-up 1.x and 2.x module; `packages/server/test/companion-modules.test.ts`
   installs one and uses it through the server.
-
-To try a module on its equipment, see [TESTING.md](TESTING.md).

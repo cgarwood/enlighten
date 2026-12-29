@@ -1,7 +1,7 @@
 /**
  * ATEM driver tests against a fake switcher that stands in for `atem-connection`'s `Atem`.
  * They check the driver's mapping and lifecycle, not the ATEM protocol itself (that is the
- * library's job). See TESTING.md for what was tried on a real switcher.
+ * library's job). See the README for what was tried on a real switcher.
  */
 import { EventEmitter } from 'node:events';
 import { beforeEach, describe, expect, it } from 'vitest';

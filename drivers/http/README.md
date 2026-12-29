@@ -49,5 +49,3 @@ isn't supported yet.
 
 `src/request.test.ts` covers how requests are built, including that a path can't leave the
 device; `test/driver.test.ts` runs the driver against a local web server.
-
-See [TESTING.md](TESTING.md) for trying it with a real device.

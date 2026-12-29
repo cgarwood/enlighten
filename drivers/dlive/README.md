@@ -84,4 +84,4 @@ On 2026-12-22, against a real dLive (model and firmware not noted yet), base MID
 
 - After 130 s without a network: shown offline in 13 s, back by itself 14 s after the network returned.
 
-Not checked yet: a scene recalled on the desk itself, and the Surface switched off. See [TESTING.md](TESTING.md) for the plan.
+Not checked yet: a scene recalled on the desk itself, and the Surface switched off.

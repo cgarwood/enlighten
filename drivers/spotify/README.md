@@ -8,7 +8,7 @@ free accounts. When the internet is down or the account is signed out, the entit
 unavailable with the reason, and everything else in Enlighten keeps running.
 
 Not tried on a real account yet 🧪: it was written from Spotify's reference (including the
-February and December 2026 changes) and tested against a fake. See [TESTING.md](TESTING.md).
+February and December 2026 changes) and tested against a fake.
 
 ## Setting it up
 

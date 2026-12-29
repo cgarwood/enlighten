@@ -78,8 +78,9 @@ triggers:
 ## Tests
 
 `src/lists.test.ts` covers the settings; `test/driver.test.ts` runs the driver against a fake
-written from the source of Companion 5.1.5. It has not been tried with a real Companion: see
-[TESTING.md](TESTING.md).
+written from the source of Companion 5.1.5. The connection list, presses and live
+buttons also work with a real Companion 5.1.2 (2026-12-22). Not checked there yet: variables, and
+the down, up, rotate and set-step actions.
 
 ## Discovery
 

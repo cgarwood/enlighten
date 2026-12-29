@@ -27,7 +27,7 @@ every cuelist then shows as off until it is used.
   Panels don't connect to ONYX themselves: Enlighten makes the one connection for all of them.
 
 OSC, MIDI and MIDI Show Control need a NOVA+ or better ONYX licence; whether telnet does is not
-documented (see [TESTING.md](TESTING.md)). This driver uses only telnet, to work on as many
+documented. This driver uses only telnet, to work on as many
 installations as possible.
 
 ## Config
@@ -101,4 +101,4 @@ On 2026-12-22, against ONYX Manager v4.0.1010 build 0 on a real show, with Compa
   House Worship, and both showed correctly.
 
 Not checked yet: levels, pause, release all, long fades, ONYX's own telnet server, and closing ONYX or
-Manager. See [TESTING.md](TESTING.md) for the plan.
+Manager.

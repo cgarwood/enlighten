@@ -5,7 +5,7 @@ A webcam or USB capture card plugged into the Enlighten server, shown live on pa
 is low resolution and a second or more behind the room, and always marked **Delayed**.
 
 🧪 Built from ffmpeg's documentation and tested with ffmpeg's test pattern and fake device
-lists. Not yet tried on a real capture card, on macOS or on Linux; see [TESTING.md](TESTING.md).
+lists. Not yet tried on a real capture card, on macOS or on Linux.
 
 ## What it needs
 

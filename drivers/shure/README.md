@@ -64,5 +64,3 @@ Shure's documents, and the driver against a fake made from them. Most likely to 
 - the steps for the RF bars, which Shure's documents don't give (they are close to Companion's);
 - whether metering set by one controller affects others, and how many may connect at once;
 - whether newer firmware needs network control allowed in the receiver's menu.
-
-See [TESTING.md](TESTING.md).

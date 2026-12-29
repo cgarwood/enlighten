@@ -8,7 +8,7 @@ This file is what an agent needs that the code doesn't say. Read next:
   work.** `../notes/SITE-VISIT.md` is the checklist for testing at the church. The notes are a
   separate private repository beside this one; without it, skip them.
 - [docs/](docs): driver interface, protocol, dashboards, automations. Each driver's README covers
-  its device, and its `TESTING.md` how to test it on real hardware.
+  its device; `../notes/testing/<driver>.md` is how to test it on real hardware.
 
 ## Real equipment: rules
 
@@ -22,7 +22,8 @@ The equipment on the AV network runs a live room. These rules come before finish
 5. Never store or overwrite scenes, shows, cues or macros on a console, or change its settings.
    Ask the person to do it.
 6. Don't scan the network or try addresses you weren't given.
-7. Art-Net sends whole universes: read [its warning](drivers/artnet/TESTING.md) first.
+7. Art-Net sends whole universes: never send to one a console also uses, and read the warning in
+   `../notes/testing/artnet.md` first.
 8. Say plainly what was checked on hardware and what wasn't. "Accepted" isn't "it happened": have
    someone look.
 
@@ -36,9 +37,10 @@ photos belong in that server's own config folder (`ENLIGHTEN_DASHBOARDS`), which
 ### Recording findings
 
 Follow the ProPresenter driver: record what was verified, with date, model and firmware, in the
-driver's README ("Verified so far") or its `TESTING.md` ("Findings"). Fix the code where reality
-differs, make the fake device in `test/` behave like the real one, and add a test. Commit as
-"ATEM: findings from …". Then change the 🧪 in STATUS.md, only for what was really tried.
+driver's README ("Verified so far"), and the details in `../notes/testing/<driver>.md` ("Findings").
+The README is public and must stand alone: don't link to the notes from it. Fix the
+code where reality differs, make the fake device in `test/` behave like the real one, and add a test.
+Commit as "ATEM: findings from …". Then change the 🧪 in STATUS.md, only for what was really tried.
 
 ## Running it
 

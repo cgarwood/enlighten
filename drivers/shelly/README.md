@@ -67,7 +67,7 @@ types (checked 2026-12-21).
 
 Built from Shelly's [Gen2+](https://shelly-api-docs.shelly.cloud/gen2/) and
 [Gen1](https://shelly-api-docs.shelly.cloud/gen1/) documentation and tested against fakes built
-from the same documentation. **Not yet run against a real Shelly.** See [TESTING.md](TESTING.md).
+from the same documentation. **Not yet run against a real Shelly.**
 
 ## Discovery
 

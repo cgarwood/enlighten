@@ -166,25 +166,25 @@ http://localhost:3000, keeping the database, dashboards and automations in the
 
 ## Repository layout
 
-| Path                       | Contents                                                                                                                                                                             |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `packages/core`            | Shared types: entities, capabilities, commands, the WS protocol                                                                                                                      |
-| `packages/driver-kit`      | What drivers share: connecting, HTTP requests, error texts, and test helpers                                                                                                         |
-| `packages/server`          | Fastify server: state store, command routing, driver processes                                                                                                                       |
-| `drivers/simulator`        | Fake devices for development, mirroring the real drivers' entities                                                                                                                   |
-| `drivers/videohub`         | Blackmagic Videohub routers (TCP 9990) ([hardware tests](drivers/videohub/TESTING.md))                                                                                               |
-| `drivers/atem`             | Blackmagic ATEM switchers (via `atem-connection`) ([entities](drivers/atem/README.md), [hardware tests](drivers/atem/TESTING.md))                                                    |
-| `drivers/propresenter`     | ProPresenter 7 over its network API ([setup and entities](drivers/propresenter/README.md))                                                                                           |
-| `drivers/dlive`            | Allen & Heath dLive over MIDI/TCP ([setup](drivers/dlive/README.md), [hardware tests](drivers/dlive/TESTING.md))                                                                     |
-| `drivers/homeassistant`    | Home Assistant over its WebSocket API ([setup and entities](drivers/homeassistant/README.md))                                                                                        |
-| `drivers/roku`             | Roku TVs and players over ECP (HTTP 8060) ([setup and entities](drivers/roku/README.md), [hardware tests](drivers/roku/TESTING.md))                                                  |
-| `drivers/shure`            | Shure ULX-D, QLX-D, SLX-D and Axient Digital wireless receivers (TCP 2202) ([setup and entities](drivers/shure/README.md), [hardware tests](drivers/shure/TESTING.md))               |
-| `drivers/shelly`           | Shelly relays, switches and plugs over the local network ([setup and entities](drivers/shelly/README.md), [hardware tests](drivers/shelly/TESTING.md))                               |
-| `drivers/planning-center`  | Planning Center Services: the order of service, its notes and Services Live ([setup and entities](drivers/planning-center/README.md))                                                |
-| `drivers/video-capture`    | Webcams and USB capture cards on the server, as live video for panels, through ffmpeg ([setup](drivers/video-capture/README.md), [hardware tests](drivers/video-capture/TESTING.md)) |
-| `drivers/companion-module` | Runs Bitfocus Companion modules as drivers ([setup and limits](drivers/companion-module/README.md), [testing](drivers/companion-module/TESTING.md))                                  |
-| `apps/web`                 | Browser UI: operator panel and admin pages (Vue 3, Tailwind)                                                                                                                         |
-| `docs/`                    | [Driver interface](docs/driver-interface.md), [client protocol](docs/protocol.md), [dashboards](docs/dashboards.md), [automations](docs/automations.md)                              |
+| Path                       | Contents                                                                                                                                                |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/core`            | Shared types: entities, capabilities, commands, the WS protocol                                                                                         |
+| `packages/driver-kit`      | What drivers share: connecting, HTTP requests, error texts, and test helpers                                                                            |
+| `packages/server`          | Fastify server: state store, command routing, driver processes                                                                                          |
+| `drivers/simulator`        | Fake devices for development, mirroring the real drivers' entities                                                                                      |
+| `drivers/videohub`         | Blackmagic Videohub routers (TCP 9990)                                                                                                                  |
+| `drivers/atem`             | Blackmagic ATEM switchers (via `atem-connection`) ([entities](drivers/atem/README.md))                                                                  |
+| `drivers/propresenter`     | ProPresenter 7 over its network API ([setup and entities](drivers/propresenter/README.md))                                                              |
+| `drivers/dlive`            | Allen & Heath dLive over MIDI/TCP ([setup](drivers/dlive/README.md))                                                                                    |
+| `drivers/homeassistant`    | Home Assistant over its WebSocket API ([setup and entities](drivers/homeassistant/README.md))                                                           |
+| `drivers/roku`             | Roku TVs and players over ECP (HTTP 8060) ([setup and entities](drivers/roku/README.md))                                                                |
+| `drivers/shure`            | Shure ULX-D, QLX-D, SLX-D and Axient Digital wireless receivers (TCP 2202) ([setup and entities](drivers/shure/README.md))                              |
+| `drivers/shelly`           | Shelly relays, switches and plugs over the local network ([setup and entities](drivers/shelly/README.md))                                               |
+| `drivers/planning-center`  | Planning Center Services: the order of service, its notes and Services Live ([setup and entities](drivers/planning-center/README.md))                   |
+| `drivers/video-capture`    | Webcams and USB capture cards on the server, as live video for panels, through ffmpeg ([setup](drivers/video-capture/README.md))                        |
+| `drivers/companion-module` | Runs Bitfocus Companion modules as drivers ([setup and limits](drivers/companion-module/README.md))                                                     |
+| `apps/web`                 | Browser UI: operator panel and admin pages (Vue 3, Tailwind)                                                                                            |
+| `docs/`                    | [Driver interface](docs/driver-interface.md), [client protocol](docs/protocol.md), [dashboards](docs/dashboards.md), [automations](docs/automations.md) |
 
 Each configured device runs its driver in a separate process, so a crashing or hung driver
 takes only its own device offline. See [docs/driver-interface.md](docs/driver-interface.md)

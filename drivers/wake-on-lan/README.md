@@ -50,4 +50,4 @@ Wake-on-LAN has to be turned on in each computer's BIOS/UEFI and network adapter
 Windows' fast start-up turned off, or the card sleeps too deeply to hear the packet. Some
 switches drop broadcasts. Check each machine once by hand.
 
-Not yet tried on a real computer: see [TESTING.md](TESTING.md) for the plan.
+Not yet tried on a real computer.
