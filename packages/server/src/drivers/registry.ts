@@ -18,6 +18,7 @@ import { manifest as homeassistant } from '@enlighten/driver-homeassistant/manif
 import { manifest as http } from '@enlighten/driver-http/manifest';
 import { manifest as midi } from '@enlighten/driver-midi/manifest';
 import { manifest as onyx } from '@enlighten/driver-onyx/manifest';
+import { manifest as planningCenter } from '@enlighten/driver-planning-center/manifest';
 import { manifest as propresenter } from '@enlighten/driver-propresenter/manifest';
 import { manifest as rosstalk } from '@enlighten/driver-rosstalk/manifest';
 import { manifest as roku } from '@enlighten/driver-roku/manifest';
@@ -100,6 +101,7 @@ export function builtInDrivers(): DriverRegistry {
     { manifest: companion, entry: entryOf('@enlighten/driver-companion') },
     { manifest: shelly, entry: entryOf('@enlighten/driver-shelly') },
     { manifest: shure, entry: entryOf('@enlighten/driver-shure') },
+    { manifest: planningCenter, entry: entryOf('@enlighten/driver-planning-center') },
     { manifest: videoCapture, entry: entryOf('@enlighten/driver-video-capture') },
   ]);
 }

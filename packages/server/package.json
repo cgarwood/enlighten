@@ -25,6 +25,7 @@
     "@enlighten/driver-kit": "workspace:*",
     "@enlighten/driver-midi": "workspace:*",
     "@enlighten/driver-onyx": "workspace:*",
+    "@enlighten/driver-planning-center": "workspace:*",
     "@enlighten/driver-propresenter": "workspace:*",
     "@enlighten/driver-roku": "workspace:*",
     "@enlighten/driver-rosstalk": "workspace:*",

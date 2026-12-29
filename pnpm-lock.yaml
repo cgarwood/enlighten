@@ -225,6 +225,15 @@ importers:
         specifier: workspace:*
         version: link:../../packages/driver-kit
 
+  drivers/planning-center:
+    dependencies:
+      '@enlighten/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@enlighten/driver-kit':
+        specifier: workspace:*
+        version: link:../../packages/driver-kit
+
   drivers/propresenter:
     dependencies:
       '@enlighten/core':
@@ -375,6 +384,9 @@ importers:
       '@enlighten/driver-onyx':
         specifier: workspace:*
         version: link:../../drivers/onyx
+      '@enlighten/driver-planning-center':
+        specifier: workspace:*
+        version: link:../../drivers/planning-center
       '@enlighten/driver-propresenter':
         specifier: workspace:*
         version: link:../../drivers/propresenter
