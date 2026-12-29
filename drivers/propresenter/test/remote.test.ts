@@ -293,8 +293,17 @@ describe('ProPresenter remote control', () => {
         {
           path: 'media:MPL-1:MEDIA-1',
           label: 'Clouds',
-          detail: '0:30',
+          media: 'video',
+          durationMs: 30_000,
           image: 'media/MEDIA-1',
+          fire: true,
+        },
+        // A still has no length: ProPresenter gives 0.
+        {
+          path: 'media:MPL-1:MEDIA-2',
+          label: 'Welcome',
+          media: 'image',
+          image: 'media/MEDIA-2',
           fire: true,
         },
       ]);

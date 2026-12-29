@@ -57,6 +57,17 @@ export function useFollow(
   );
 }
 
+/** The item after the live one, passing over headings and items that can't be gone to. */
+export function nextItem(items: SequenceItem[], live: number | null): SequenceItem | undefined {
+  if (live === null) return undefined;
+  return items.slice(live + 1).find((item) => !item.header && item.enabled !== false);
+}
+
+/** Where the live item is, counting from 1 and leaving out headings. */
+export function positionOf(items: SequenceItem[], live: number): number {
+  return live + 1 - items.slice(0, live).filter((item) => item.header).length;
+}
+
 interface Listed {
   label: string;
   header?: boolean | undefined;

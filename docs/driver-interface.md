@@ -268,7 +268,8 @@ describe an `option` of an action (its type, choices and default), which the mod
 the editors their forms.
 
 Pictures (slide thumbnails, artwork) go in `image` on a browse item or a sequence item, as a
-path into the device: `presentation/<uuid>/3/<version>`. Implement `fetchAsset(path)` to return
+path into the device: `presentation/<uuid>/3/<version>`. A media bin's items can also say what they
+are with `media` (`video`, `image` or `audio`) and `durationMs`, which panels show on the tile. Implement `fetchAsset(path)` to return
 `{ contentType, data }`; the server serves it at `/api/devices/<device>/assets/<path>`, caches
 it for an hour (64 MB in all) and allows only images, up to 8 MB each. Put a version in the
 path, such as a hash of the content, whenever the picture can change, because panels cache it

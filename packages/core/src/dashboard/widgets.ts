@@ -272,6 +272,10 @@ export const WIDGETS = {
           ),
         ])
         .optional(),
+      /** A slider for any level, above the level buttons. Like a fader, it never asks `confirm`. */
+      slider: z.boolean().optional(),
+      /** How the slider follows a finger, as on a fader: `relative` (default) or `jump`. */
+      touch: z.enum(['relative', 'jump']).optional(),
     },
   },
   preset: {
@@ -315,6 +319,22 @@ export const WIDGETS = {
       sections: z.boolean().optional(),
       /** Keep the live slide in view (default true). */
       follow: z.boolean().optional(),
+    },
+  },
+  'now-next': {
+    description:
+      'The slide on screen beside the one that comes next. With a playlist bound, the last ' +
+      'slide shows which item follows. Works with any sequence that has items.',
+    slots: {
+      sequence: slot(['sequence'], 'The slides, e.g. a ProPresenter `slides`'),
+      playlist: slot(['sequence'], 'What the slides belong to, e.g. a `playlist`', false),
+    },
+    size: [6, 4],
+    props: {
+      /** `image` (default): the slide's picture. `text`: its words, larger. */
+      show: z.enum(['image', 'text']).optional(),
+      /** Previous and next buttons below. */
+      controls: z.boolean().optional(),
     },
   },
   'cue-list': {
@@ -452,6 +472,10 @@ export const WIDGETS = {
       controls: z.boolean().optional(),
       /** One row (name, time, small buttons) for a list of timers inside a group. */
       compact: z.boolean().optional(),
+      /** A bar that fills as the time goes, for clocks with a known length. */
+      progress: z.boolean().optional(),
+      /** Turn the time amber when this many seconds or fewer are left. */
+      warn_at: z.number().positive().optional(),
     },
   },
 } satisfies Record<string, WidgetSpec>;

@@ -1,6 +1,6 @@
 /** Logic shared by several widgets. */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import type { CapabilityType, PowerStateValue } from '@enlighten/core';
+import type { CapabilityType, ClockState, PowerStateValue } from '@enlighten/core';
 import { serverNow } from '../../lib/live.ts';
 import type { SlotHandle } from '../runtime.ts';
 
@@ -125,6 +125,23 @@ export function useNow() {
   onMounted(() => (frame = requestAnimationFrame(tick)));
   onBeforeUnmount(() => cancelAnimationFrame(frame));
   return now;
+}
+
+/**
+ * For a clock whose value is now `value`: how far through it is (0–1, when its length is known)
+ * and how long is left (when it ends).
+ */
+export function clockSpan(
+  state: Pick<ClockState, 'kind' | 'durationMs'>,
+  value: number,
+): { progress?: number; leftMs?: number } {
+  const { kind, durationMs } = state;
+  if (kind === 'time-of-day' || kind === 'timecode') return {};
+  const length = durationMs !== undefined && durationMs > 0 ? durationMs : undefined;
+  const leftMs = kind === 'countdown' ? value : length === undefined ? undefined : length - value;
+  if (leftMs === undefined) return {};
+  if (length === undefined) return { leftMs };
+  return { leftMs, progress: Math.max(0, Math.min(1, 1 - leftMs / length)) };
 }
 
 /** `m:ss` or `h:mm:ss`. Countdowns round up, as a stage timer does. */

@@ -67,6 +67,9 @@ const TREE_LISTS: Record<Tree, { list: string; one: string; title: string }> = {
   'audio-library': { list: '/v1/audio/playlists', one: '/v1/audio/playlist', title: 'Audio' },
 };
 
+/** The types a media item can have. The API doesn't say whether a video loops. */
+const MEDIA_KINDS = ['video', 'image', 'audio'] as const;
+
 /** ProPresenter's media and audio playlists answer at most 100 items per request. */
 const PAGE = 100;
 const MAX_ITEMS = 5_000;
@@ -331,13 +334,13 @@ export class Library implements Part {
           ...(playing !== undefined && item.id.name === playing ? { active: true } : {}),
         };
       }
-      const detail = [item.artist, item.durationMs ? formatDuration(item.durationMs) : undefined]
-        .filter(Boolean)
-        .join(' · ');
+      const media = MEDIA_KINDS.find((kind) => kind === item.type);
       return {
         path: `media:${uuid}:${item.id.uuid}`,
         label: item.id.name,
-        ...(detail ? { detail } : {}),
+        ...(item.artist ? { detail: item.artist } : {}),
+        ...(media ? { media } : {}),
+        ...(item.durationMs ? { durationMs: item.durationMs } : {}),
         // Media items have thumbnails, by their own UUID.
         ...(SAFE.test(item.id.uuid) ? { image: `media/${item.id.uuid}` } : {}),
         fire: true,

@@ -25,6 +25,7 @@ import LightWidget from './widgets/LightWidget.vue';
 import LiveButtonWidget from './widgets/LiveButtonWidget.vue';
 import MessageWidget from './widgets/MessageWidget.vue';
 import MusicLibraryWidget from './widgets/MusicLibraryWidget.vue';
+import NowNextWidget from './widgets/NowNextWidget.vue';
 import NowPlayingWidget from './widgets/NowPlayingWidget.vue';
 import PresetWidget from './widgets/PresetWidget.vue';
 import SlideGridWidget from './widgets/SlideGridWidget.vue';
@@ -49,6 +50,7 @@ const COMPONENTS: Record<string, Component> = {
   light: LightWidget,
   preset: PresetWidget,
   'slide-grid': SlideGridWidget,
+  'now-next': NowNextWidget,
   'cue-list': CueListWidget,
   browser: BrowserWidget,
   'live-button': LiveButtonWidget,

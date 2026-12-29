@@ -66,10 +66,11 @@ const DECK_ITEM = 4;
 
 const ANNOUNCEMENTS = ['Family Sunday is next week', 'Serve on the welcome team', 'Pray with us'];
 
-const MEDIA = [
-  { name: 'Worship background', duration: '0:45' },
-  { name: 'Countdown video', duration: '5:00' },
-  { name: 'Announcements loop', duration: '1:30' },
+const MEDIA: { name: string; media: 'video' | 'image'; seconds?: number }[] = [
+  { name: 'Worship background', media: 'video', seconds: 45 },
+  { name: 'Countdown video', media: 'video', seconds: 300 },
+  { name: 'Announcements loop', media: 'video', seconds: 90 },
+  { name: 'Series title', media: 'image' },
 ];
 /** The audio bin, in the shared music shape: playlists of files with their length. */
 const AUDIO_BIN = [
@@ -446,7 +447,8 @@ export function createRemote(env: SimEnv, deck: SimDeck) {
           items: MEDIA.map((item, i) => ({
             path: `media:${i}`,
             label: item.name,
-            detail: item.duration,
+            media: item.media,
+            ...(item.seconds ? { durationMs: item.seconds * 1000 } : {}),
             image: `media/${i}`,
             fire: true,
           })),

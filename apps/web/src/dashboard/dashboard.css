@@ -1009,8 +1009,33 @@ button.logo {
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
 }
-.clock-w .time.over {
+.clock-w.low .time {
+  color: var(--warn);
+}
+.clock-w.over .time {
   color: var(--danger);
+}
+.clock-bar {
+  flex: none;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.clock-bar i {
+  display: block;
+  height: 100%;
+  background: var(--on);
+}
+.clock-w.low .clock-bar i {
+  background: var(--warn);
+}
+.clock-w.over .clock-bar i {
+  background: var(--danger);
+}
+.clock-w.compact .clock-bar {
+  grid-column: 1 / -1;
+  height: 4px;
 }
 .clock-w .controls {
   display: flex;
@@ -1788,6 +1813,10 @@ button.logo {
 .light-w .t span {
   color: var(--muted);
   font-size: 14px;
+}
+.light-w .fader.bar {
+  flex: none;
+  height: 64px;
 }
 .light-w .levels {
   display: grid;
@@ -2596,6 +2625,12 @@ button.logo {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Only to read, such as a note: all of it shows. */
+.browser-w .row.plain .n {
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
 .row .k {
   max-width: 40%;
   font-size: 12px;
@@ -2784,6 +2819,137 @@ button.logo {
   cursor: pointer;
 }
 
+/* On a media tile: what it is, and how long it plays */
+.browser-w .sl .pic {
+  position: relative;
+}
+.media-tag {
+  position: absolute;
+  bottom: 5px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.7);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.media-tag.kind {
+  left: 5px;
+}
+.media-tag.len {
+  right: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.media-tag svg.i {
+  width: 11px;
+  height: 11px;
+}
+
+/* The slide on screen and the next one, side by side; stacked where that is too narrow */
+.w-now-next {
+  container-type: inline-size;
+}
+.nownext-w {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+}
+.nownext-w .pair {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.nownext-w .half {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+/* 16:9 where there is room; in a short box it gets lower, and the picture keeps its shape. */
+.nownext-w .frame {
+  flex: 0 1 auto;
+  min-height: 0;
+  aspect-ratio: 16 / 9;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  padding: 0 14px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  background:
+    radial-gradient(circle at 30% 20%, #3a2a6a, transparent 60%),
+    linear-gradient(135deg, #111827, #1e1b4b);
+  color: #fff;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: center;
+}
+.nownext-w .frame.photo {
+  padding: 0;
+  background: #000;
+}
+.nownext-w .frame.blank {
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 500;
+}
+.nownext-w .frame img {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+}
+.nownext-w .frame .pic-text {
+  white-space: pre-line;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+}
+.nownext-w .live .frame {
+  border-color: var(--c);
+  box-shadow: 0 0 28px -8px var(--c);
+}
+.nownext-w .next .frame:not(.blank) {
+  opacity: 0.75;
+}
+.nownext-w .cap {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 18px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.nownext-w .cap span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nownext-w .cap i {
+  flex: none;
+  width: 14px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--g);
+}
+@container (max-width: 360px) {
+  .nownext-w .pair {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Chips, Show / Clear, what is showing */
 .chips {
   display: flex;
@@ -2869,6 +3035,9 @@ button.logo {
 }
 .clock-w.compact.run .t {
   color: var(--text);
+}
+.clock-w.compact.low .t {
+  color: var(--warn);
 }
 .clock-w.compact.over .t {
   color: var(--danger);

@@ -179,11 +179,12 @@ shows its error on the widget for a few seconds.
 | `channel-strip` | `level`, `mute`, `meter`; `battery`, `rf`, `pack` (sensors, only through `bind`)                                                                    | as `fader`, plus `low_battery` (default 20)                                                             |
 | `source-picker` | `select` (source-select)                                                                                                                            | `options` (ids or `{id, label, icon, visibility}`), `columns`, `tone`, `compact`                        |
 | `status`        | `target` (status, sensor, power, switch, transport, number, text, source-select, datetime, run)                                                     | `text`, `severity` (ok/warning/error)                                                                   |
-| `clock`         | `clock`                                                                                                                                             | `format` (auto/mm:ss/h:mm:ss), `controls`, `compact`                                                    |
-| `light`         | `level`, `power` (power or switch)                                                                                                                  | `label`, `levels` (% list, `{value, label}` items, or `false`)                                          |
+| `clock`         | `clock`                                                                                                                                             | `format` (auto/mm:ss/h:mm:ss), `controls`, `compact`, `progress`, `warn_at` (s)                         |
+| `light`         | `level`, `power` (power or switch)                                                                                                                  | `label`, `levels` (% list, `{value, label}` items, or `false`), `slider`, `touch` (relative/jump)       |
 | `preset`        | `run` (run)                                                                                                                                         | `steps`, `page`, `note`, `open_label`                                                                   |
 | `now-playing`   | `track` (now-playing), `transport`, `clock` (playhead), `playlist` (source-select); `volume` (level), `output` (source-select, only through `bind`) | `layout` (card/bar), `playlists`, `volume`, `note`                                                      |
 | `slide-grid`    | `sequence` (sequence)                                                                                                                               | `columns`, `show` (image/text/both), `controls`, `sections`, `follow`                                   |
+| `now-next`      | `sequence` (sequence), `playlist` (sequence, only through `bind`)                                                                                   | `show` (image/text), `controls`                                                                         |
 | `cue-list`      | `sequence` (sequence)                                                                                                                               | `controls`, `numbers`, `search`, `follow`                                                               |
 | `browser`       | `browse` (browse)                                                                                                                                   | `root`, `columns`, `search`                                                                             |
 | `music-library` | `browse` (browse)                                                                                                                                   | `sources` (`{entity, title?}` list), `search` (default true)                                            |
@@ -203,10 +204,15 @@ and Next below. `sections: true` puts group headings between runs of slides inst
 `cue-list` shows a sequence as rows under its headings (a ProPresenter `playlist` or
 `announcement`). `browser` walks a `browse` entity a level at a time: a folder opens, an item
 fires, and one that is both (a presentation) opens on tap and fires from its ▶ button; it shows
-pictures as tiles when the items have them. `root` starts it at a path the device gave and
+pictures as tiles when the items have them, tagged Video, Still or Audio and with their length
+when the device says (ProPresenter does; it doesn't say whether a video loops). `root` starts it at a path the device gave and
 stops "back" there. `search` adds a box that filters either list. `message` fills in an
 audience message's fields and shows or hides it; `text-entry` shows a text such as a stage
 message, and a tap on one of its `presets` puts it in the box to show.
+
+`now-next` shows the slide on screen beside the next one, under the presentation's name and
+"Slide 3 of 12". With `bind: { playlist: pp-playlist }` the last slide's Next names the playlist
+item that follows. Tapping a slide does nothing; `controls` adds Previous and Next below.
 
 `now-playing` shows the track, artist and artwork with play/pause and next/previous, and a
 progress bar from the playhead clock that seeks when dragged (if the transport lists `seek`).
@@ -289,11 +295,15 @@ touch and up on letting go, for buttons that act while held (`confirm` turns tha
 `group` with `tabs: true` shows one of its widgets at a time, with a tab for each named by its
 title, e.g. Playlist and Library, or Macros, Looks and Stage. A `clock` with `compact: true` is
 one row (name, `subtitle`, time, small start/stop and reset buttons), for a list of timers in
-a group.
+a group. `progress: true` adds a bar that fills as the time goes, for a clock whose length is known
+(a ProPresenter timer, a playhead; not ProPresenter's video countdown, which has none), and
+`warn_at: 60` turns the time amber when 60 seconds or fewer are left. Past zero it is red.
 
 `light` is the standby screen's house-lights card: a bulb that glows while on, the level in
 words, an on/off switch and level buttons (default Off, 25%, 50%, 75%, Full). Without a power
-or switch capability the switch sets the level to 0 or full.
+or switch capability the switch sets the level to 0 or full. `slider: true` adds a slider for any
+level in between; moving it up from Off turns the light on. Like a fader it acts straight away,
+without asking `confirm` or running `tap`, and moves with the finger unless `touch: jump`.
 
 `preset` is a large "start the room" button. It starts a script on the server (`entity`), or
 its own `steps` run one after another, while a progress

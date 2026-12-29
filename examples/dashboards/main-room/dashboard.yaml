@@ -46,6 +46,7 @@ standby:
       entity: house-lights
       label: House lights
       title: House lights
+      slider: true
     - type: group
       title: Start the room
       defaults:
@@ -357,32 +358,29 @@ pages:
         at: { tablet: [11, 1, 2, 2] }
       - type: group
         title: ProPresenter
-        at: { tablet: [9, 3, 4, 4] }
+        at: { tablet: [9, 3, 4, 2] }
         columns: 2
         widgets:
-          - type: label
-            entity: pp-slide
-            size: lg
-            text: "{{ state('pp-slide') | default('Nothing on screen') }}"
-            at: [1, 1, 2, 1]
-          - type: label
-            size: sm
-            text: "{{ state('pp-presentation') }}"
-            at: [1, 2, 2, 1]
-          - { type: button, entity: pp-previous, title: Back, icon: left, at: [1, 3, 1, 1] }
+          - { type: button, entity: pp-previous, title: Back, icon: left, at: [1, 1, 1, 1] }
           - type: button
             entity: pp-next
             title: Next
             icon: right
             variant: solid
             color: $c-video
-            at: [2, 3, 1, 1]
-          - { type: button, entity: pp-clear, title: Clear slide, icon: eraser, at: [1, 4, 2, 1] }
+            at: [2, 1, 1, 1]
+          - { type: button, entity: pp-clear, title: Clear slide, icon: eraser, at: [1, 2, 2, 1] }
+      - type: now-next
+        entity: pp-slides
+        bind: { playlist: pp-playlist }
+        at: { tablet: [1, 5, 8, 2] }
       - type: clock
         entity: service-countdown
         title: Service countdown
         controls: true
-        at: { tablet: [1, 5, 8, 2] }
+        progress: true
+        warn_at: 60
+        at: { tablet: [9, 5, 4, 2] }
 
   # The program output from a capture card, a second or so behind the room.
   - id: cameras
@@ -426,6 +424,7 @@ pages:
         widgets:
           - { type: cue-list, entity: pp-playlist, title: Playlist, search: true }
           - { type: browser, entity: pp-library, title: Library, search: true }
+          - { type: browser, entity: pp-media, title: Media, columns: 1 }
       - type: slide-grid
         entity: pp-slides
         controls: true
@@ -458,7 +457,7 @@ pages:
         style: { padding: 14px, gap: 8px }
         at: { tablet: [18, 1, 7, 3] }
         defaults:
-          clock: { compact: true, controls: true, size: [1, 1] }
+          clock: { compact: true, controls: true, progress: true, warn_at: 60, size: [1, 1] }
         widgets:
           - { type: clock, entity: service-countdown, title: Service start, subtitle: Countdown }
           - { type: clock, entity: sermon-timer, title: Sermon, subtitle: 30 min }

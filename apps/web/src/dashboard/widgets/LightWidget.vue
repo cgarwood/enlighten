@@ -1,13 +1,14 @@
 <script setup lang="ts">
 /**
  * A light: a bulb that glows while it's on, the level in words, an on/off switch and buttons
- * for set levels. On/off uses the power (or switch) slot when there is one, otherwise the
+ * for set levels, with a slider if asked for. On/off uses the power (or switch) slot when there is one, otherwise the
  * level: 0 or full.
  */
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import type { WidgetConfig } from '@enlighten/core/dashboard';
 import DashIcon from '../DashIcon.vue';
-import type { WidgetContext } from '../runtime.ts';
+import type { SlotHandle, WidgetContext } from '../runtime.ts';
+import FaderControl from './FaderControl.vue';
 import { useToggle } from './shared.ts';
 
 const props = defineProps<{ widget: WidgetConfig; ctx: WidgetContext }>();
@@ -84,6 +85,28 @@ async function setLevel(percentValue: number) {
   sendLevel(percentValue / 100);
 }
 
+/**
+ * The level as the slider sees it: 0 while the light is off, and moving it up from there turns
+ * the light on first. Dragging to 0 only turns it off once let go, so that passing through 0
+ * doesn't switch a relay off and on.
+ */
+const slider: SlotHandle = {
+  ...level,
+  state: <T,>(capability: Parameters<SlotHandle['state']>[0]) =>
+    capability === 'level'
+      ? ({ value: on.value ? value.value : 0 } as T)
+      : level.state<T>(capability),
+  send(capability, action, params, options) {
+    if (hasPower.value && !toggle.on.value && Number(params?.value) > 0) toggle.set(true);
+    level.send(capability, action, params, options);
+  },
+};
+const lastDragged = ref<number | undefined>();
+function dragged(position: number | undefined) {
+  if (position === undefined && lastDragged.value === 0 && hasPower.value) toggle.set(false);
+  lastDragged.value = position;
+}
+
 async function flip() {
   if (!(await props.ctx.confirmed())) return;
   if (hasPower.value) toggle.set(!on.value);
@@ -110,6 +133,13 @@ async function flip() {
         @click="flip"
       />
     </div>
+    <FaderControl
+      v-if="widget.slider"
+      :handle="slider"
+      orientation="horizontal"
+      :jump="widget.touch === 'jump'"
+      @dragging="dragged"
+    />
     <div
       v-if="levels.length"
       class="levels"

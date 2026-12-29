@@ -56,6 +56,10 @@ fired with `browse.fire`, so a big library is never pushed to every panel.
 the `music-library` widget can show it: each file's artist and length, the one playing lit,
 search across every audio playlist, and firing a playlist plays its first file.
 
+`media-library` items say whether they are a video, a still or audio, and their length. The API has
+nothing about looping. 🧪 The item types follow the document and haven't been checked against a real
+ProPresenter.
+
 Slide and media thumbnails are served through the server at
 `/api/devices/<device>/assets/<path>`, from `GET /v1/presentation/{uuid}/thumbnail/{i}` and
 `GET /v1/playlist/{id}/{item}/thumbnail/{cue}` (`?quality=400`). Slide paths end with a hash

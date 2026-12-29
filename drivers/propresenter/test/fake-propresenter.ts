@@ -152,7 +152,10 @@ export class FakeProPresenter {
       'media/playlist/MPL-1',
       {
         id: id('MPL-1', 'Backgrounds', 0),
-        items: [{ id: id('MEDIA-1', 'Clouds', 0), type: 'video', artist: '', duration: 30 }],
+        items: [
+          { id: id('MEDIA-1', 'Clouds', 0), type: 'video', artist: '', duration: 30 },
+          { id: id('MEDIA-2', 'Welcome', 1), type: 'image', artist: '', duration: 0 },
+        ],
       },
     ],
     ['audio/playlists', [{ id: id('APL-1', 'Walk-in', 0), type: 'playlist', children: [] }]],

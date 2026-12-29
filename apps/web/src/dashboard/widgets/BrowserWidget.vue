@@ -10,6 +10,7 @@ import { browse, live } from '../../lib/live.ts';
 import DashIcon from '../DashIcon.vue';
 import type { WidgetContext } from '../runtime.ts';
 import { filterRows } from './sequence.ts';
+import { formatClock } from './shared.ts';
 
 const props = defineProps<{ widget: WidgetConfig; ctx: WidgetContext }>();
 const slot = props.ctx.slot('browse');
@@ -98,8 +99,19 @@ function tap(item: BrowseItem) {
 /** Folders, presentations (open and fire), media and plain items each have their own icon. */
 const icon = (item: BrowseItem) => {
   if (item.folder) return item.fire ? 'layers' : 'folder';
-  return item.image ? 'film' : 'present';
+  return kind(item)?.icon ?? (item.image ? 'film' : 'present');
 };
+
+const KINDS = {
+  video: { label: 'Video', icon: 'film' },
+  image: { label: 'Still', icon: 'graphics' },
+  audio: { label: 'Audio', icon: 'music' },
+} as const;
+const kind = (item: BrowseItem) => (item.media ? KINDS[item.media] : undefined);
+const length = (item: BrowseItem) =>
+  item.durationMs ? formatClock(Math.round(item.durationMs / 1000) * 1000) : undefined;
+/** The end of a row: its second line and how long it plays. */
+const rowDetail = (item: BrowseItem) => [item.detail, length(item)].filter(Boolean).join(' · ');
 
 const lit = (item: BrowseItem) => item.active === true || item.path === fired.value;
 // Read once so a disconnect shows as offline rather than as an error here.
@@ -167,6 +179,10 @@ const connected = computed(() => live.connection === 'connected');
             <span class="pic" :class="{ photo: image(item) }">
               <img v-if="image(item)" :src="image(item)" alt="" loading="lazy" draggable="false" />
               <span v-else class="pic-text">{{ item.label }}</span>
+              <span v-if="kind(item)" class="media-tag kind">
+                <DashIcon :name="kind(item)!.icon" />{{ kind(item)!.label }}
+              </span>
+              <span v-if="length(item)" class="media-tag len">{{ length(item) }}</span>
             </span>
             <span class="grp">{{ item.label }}</span>
           </button>
@@ -184,15 +200,19 @@ const connected = computed(() => live.connection === 'connected');
           <button
             type="button"
             class="row"
-            :class="{ live: lit(item) }"
+            :class="{ live: lit(item), plain: !item.folder && !item.fire }"
             :style="{ '--g': item.color }"
             :disabled="!item.folder && !item.fire"
             @click="tap(item)"
           >
-            <DashIcon :name="icon(item)" :class="{ tinted: item.color }" />
+            <DashIcon
+              v-if="item.folder || item.fire"
+              :name="icon(item)"
+              :class="{ tinted: item.color }"
+            />
             <span class="n">{{ item.label }}</span>
             <span v-if="lit(item)" class="livedot" />
-            <span v-else-if="item.detail" class="k">{{ item.detail }}</span>
+            <span v-else-if="rowDetail(item)" class="k">{{ rowDetail(item) }}</span>
             <DashIcon v-else-if="item.folder && !item.fire" name="right" class="chev" />
           </button>
           <button

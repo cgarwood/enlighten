@@ -53,6 +53,8 @@ export const BrowseItem = z.strictObject({
   active: z.boolean().optional(),
   /** How long it plays, e.g. a track's length. */
   durationMs: z.number().nonnegative().optional(),
+  /** What kind of media it is, when the device says: panels tag its tile Video, Still or Audio. */
+  media: z.enum(['video', 'image', 'audio']).optional(),
 });
 export type BrowseItem = z.infer<typeof BrowseItem>;
 
